@@ -31,7 +31,7 @@ function form(attempt, button, action, done, ...fields) {
 export const shortName = (value) => value.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-')
 	.replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
 
-export function setupPage(attempt, auth, done) {
+export function setupPage(attempt, auth, done, needsCode = false) {
 	return [
 		h('h1', {}, 'Set up your journal'),
 		h('p', {}, 'This is done once. You can change the journal’s details later.'),
@@ -42,6 +42,8 @@ export function setupPage(attempt, auth, done) {
 				slug: shortName(name).length > 1 ? shortName(name) : 'journal'});
 			done();
 		}, 'Your journal is ready.',
+		needsCode && field('Set-up code', h('input', {name: 'code', required: true, maxlength: 40, autocomplete: 'off'}),
+			'Shown at the end of the installation. On the server, “sudo plainjournal setup-code” shows it again.'),
 		field('Name of the journal', h('input', {name: 'journal', required: true, maxlength: 200, dir: 'auto'})),
 		field('How reviewing works', h('select', {name: 'review_model'},
 			h('option', {value: 'double_anonymous'}, 'Authors and reviewers do not see each other’s names'),

@@ -22,7 +22,7 @@ const env = {SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: tmpdir()
 before(async () => {
 	if (skip) return;
 	folder = await mkdtemp(path.join(tmpdir(), 'pj package '));
-	({zip} = await build({out: path.join(folder, 'built')}));
+	({file: zip} = await build({out: path.join(folder, 'built')}));
 	const target = path.join(folder, 'some where else');
 	await mkdir(target);
 	execFileSync(path.join(SystemRoot, 'System32', 'tar.exe'), ['-xf', zip, '-C', target]);

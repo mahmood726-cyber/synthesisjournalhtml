@@ -94,8 +94,8 @@ describe('a running journal', () => {
 		await manager.auth.setup(setup);
 		await assert.rejects(visitor(running.address).auth.setup({...setup, slug: 'two', email: 'x@example.org'}),
 			/already set up/);
-		assert.deepEqual(await manager.site(),
-			{setup: false, journal: {slug: 'test', name: 'Test Journal'}, mail: false});
+		assert.deepEqual(await manager.site(), {setup: false, code: false,
+			journal: {slug: 'test', name: 'Test Journal'}, mail: false, public: '/journal/'});
 		[journal] = await manager.store.select('journals', {slug: 'test'});
 	});
 
@@ -272,15 +272,27 @@ describe('a running journal', () => {
 		assert.equal(kept.includes(both[0].status === 'fulfilled' ? '\na\n' : '\nb\n'), true);
 	});
 
-	test('can only be set up from the computer itself', async () => {
+	test('on a public address, set-up needs the code from the server', async () => {
 		const data = await openDatabase(place('public'), {log: quiet});
-		const site = await serve({data, port: 0, publicAddress: 'https://journal.example/'});
+		const publicAddress = 'https://journal.example/';
+		let site = await serve({data, port: 0, publicAddress});
 		try {
+			const code = (await readFile(path.join(place('public'), 'setup-code'), 'utf8')).trim();
+			assert.match(code, /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/);
+			// The code stays the same if the program restarts before it is used
+			await site.close();
+			site = await serve({data, port: 0, publicAddress});
 			const at = `http://127.0.0.1:${site.server.address().port}`;
-			const send = (host) => raw(at, {path: '/api/setup', method: 'POST', body: JSON.stringify(setup),
-				headers: {host, 'content-type': 'application/json'}});
-			assert.equal((await send('journal.example')).status, 403);
-			assert.equal((await send(new URL(at).host)).status, 200);
+			const send = (host, more) => raw(at, {path: '/api/setup', method: 'POST',
+				body: JSON.stringify({...setup, ...more}), headers: {host, 'content-type': 'application/json'}});
+			for (const host of ['journal.example', new URL(at).host]) {
+				assert.equal((await send(host, {})).status, 403, host);
+				assert.equal((await send(host, {code: 'aaaa-bbbb-cccc-dddd'})).status, 403, host);
+			}
+			assert.equal((await send('journal.example', {code: ` ${code.toUpperCase()} `})).status, 200);
+			await assert.rejects(readFile(path.join(place('public'), 'setup-code')), /ENOENT/);
+			// Further guesses are slowed
+			assert.equal((await send('journal.example', {code})).status, 429);
 		} finally {
 			await site.close();
 			await data.close();

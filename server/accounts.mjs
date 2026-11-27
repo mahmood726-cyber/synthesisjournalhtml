@@ -64,7 +64,10 @@ export function limiter(most, minutes, now = Date.now) {
 }
 
 export function accounts({own, db}, {now} = {}) {
+	// Per person and place, so that a stranger's wrong guesses do not lock out the
+	// owner; and a wider limit per account against guessing from many places
 	const guesses = limiter(8, 15, now);
+	const everywhere = limiter(60, 15, now);
 	// Compared against when no account exists, so both answers take as long
 	const nobody = hashPassword(newToken());
 
@@ -104,14 +107,16 @@ export function accounts({own, db}, {now} = {}) {
 			return row ?? null;
 		},
 
-		async signIn(emailTyped, password) {
+		async signIn(emailTyped, password, from = '') {
 			const email = address(emailTyped);
-			guesses.take(email);
+			guesses.take(`${from} ${email}`);
+			everywhere.take(email);
 			const user = await byAddress(email);
 			const [kept] = user ? await own('select hash from local.passwords where user_id = $1', [user.id]) : [];
 			const right = await matches(String(password ?? ''), kept?.hash ?? await nobody);
 			if (!kept || !right) throw new Refused('the address or password is wrong', 403);
-			guesses.forget(email);
+			guesses.forget(`${from} ${email}`);
+			everywhere.forget(email);
 			return startSession(user);
 		},
 
@@ -175,7 +180,7 @@ export function accounts({own, db}, {now} = {}) {
 				await tx.query('delete from local.sessions where user_id = $1', [existing.id]);
 				return existing;
 			});
-			guesses.forget(user.email);
+			everywhere.forget(user.email);
 			return {session: await startSession(user), grant};
 		},
 	};

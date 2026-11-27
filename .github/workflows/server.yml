@@ -1,0 +1,38 @@
+name: server
+# Builds the server package, installs it on this throwaway machine with its own
+# installer, and uses it over HTTPS.
+on:
+  push:
+    paths: ['app/**', 'db/**', 'server/**', 'scripts/**', 'tests/server-install.test.mjs', 'package*.json', '.github/workflows/server.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Build the server package
+        run: npm run package -- linux
+      - name: Install it
+        run: |
+          echo "127.0.0.1 journal.test" | sudo tee -a /etc/hosts
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf dist-local/plainjournal-linux.tar.gz -C "$RUNNER_TEMP/unpacked"
+          sudo bash "$RUNNER_TEMP/unpacked/plainjournal/install.sh" --domain journal.test --local-certificate
+      - name: Trust the test certificate
+        run: |
+          root=/var/lib/plainjournal-https/caddy/pki/authorities/local/root.crt
+          for _ in $(seq 1 30); do sudo test -f "$root" && break; sleep 1; done
+          sudo cat "$root" > "$RUNNER_TEMP/root.crt"
+          echo "NODE_EXTRA_CA_CERTS=$RUNNER_TEMP/root.crt" >> "$GITHUB_ENV"
+          echo "INSTALL_DIR=$RUNNER_TEMP/unpacked/plainjournal" >> "$GITHUB_ENV"
+      - run: npm run test:server
+      - name: Show service logs
+        if: failure()
+        run: sudo journalctl -u plainjournal -u plainjournal-https -n 150 --no-pager

@@ -1,14 +1,16 @@
 // The web server: the pages, and a small interface the pages talk to. It listens
 // on this computer only. To put it on the internet, run it behind an HTTPS proxy
-// that forwards to it.
+// that forwards to it, as the server install does.
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {randomBytes, timingSafeEqual} from 'node:crypto';
+import {readFile, writeFile, rm} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {makeVerbs, name} from '../app/sql-verbs.js';
 import {MAX_STORED_BYTES} from '../app/filetype.js';
 import {accounts, address as checkAddress, checkPassword, hashPassword, limiter, Refused} from './accounts.mjs';
 import {files} from './files.mjs';
+import {publicSite} from './public-site.mjs';
 
 const app = fileURLToPath(new URL('../app/', import.meta.url));
 const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -48,11 +50,20 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 	const store = files(data);
 	const mailing = limiter(5, 60);
 	const allMailing = limiter(100, 60);
+	// One place asking for many addresses
+	const asking = limiter(20, 60);
+	const codes = limiter(5, 15);
+	const codeFile = path.join(data.dataDir, 'setup-code');
+	let setupCode = null;
 	let hosts;
 	let own;
 	let home;
+	let pages;
 
 	const journal = async () => (await data.own('select id, slug, name from public.journals order by slug limit 1'))[0];
+	/** Who is asking. A forwarding proxy on this computer says; nobody else can. */
+	const from = (request) => (publicAddress && request.headers['x-forwarded-for']?.split(',').at(-1).trim())
+		|| request.socket.remoteAddress;
 	const linkFor = (token) => `${home}#/link/${token}`;
 
 	/** The signed-in person, or null for a visitor; a stale token is refused */
@@ -91,13 +102,23 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 	const actions = {
 		'GET site': async () => {
 			const found = await journal();
-			return {setup: !found, journal: found && {slug: found.slug, name: found.name}, mail: Boolean(post)};
+			return {setup: !found, code: Boolean(!found && publicAddress),
+				journal: found && {slug: found.slug, name: found.name}, mail: Boolean(post),
+				public: found ? '/journal/' : null};
 		},
 
 		// Only once: afterwards a journal exists and this is refused
 		'POST setup': async ({request, input}) => {
-			// Whoever sets up becomes the manager, so it must be done at this computer
-			if (!own.has(request.headers.host)) {
+			// Whoever sets up becomes the manager. On a public address they must show
+			// the code only the installer can read; otherwise they must be here.
+			if (publicAddress) {
+				codes.take('setup');
+				const given = Buffer.from(String(input.code ?? '').replace(/[\s-]/g, '').toLowerCase());
+				const wanted = Buffer.from(String(setupCode ?? '').replaceAll('-', ''));
+				if (!setupCode || given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
+					throw new Refused('the set-up code is wrong', 403);
+				}
+			} else if (!own.has(request.headers.host)) {
 				throw new Refused('set the journal up from the computer it runs on', 403);
 			}
 			const email = checkAddress(input.email);
@@ -114,10 +135,12 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 					values ($1, $2, 'manager'), ($1, $2, 'editor')`, [made.id, account.id]);
 				return account;
 			});
+			setupCode = null;
+			await rm(codeFile, {force: true});
 			return people.startSession(user);
 		},
 
-		'POST sign-in': ({input}) => people.signIn(input.email, input.password),
+		'POST sign-in': ({request, input}) => people.signIn(input.email, input.password, from(request)),
 		'POST sign-out': async ({request}) => {
 			const header = request.headers.authorization ?? '';
 			if (header.startsWith('Bearer ')) await people.signOut(header.slice(7));
@@ -166,9 +189,10 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		},
 
 		// Asking for a link: to join, or for a new password. The answer is the same.
-		'POST email-link': async ({input}) => {
+		'POST email-link': async ({request, input}) => {
 			if (!post) throw new Refused('this journal cannot send e-mail; ask its manager for a link', 409);
 			const email = checkAddress(input.email);
+			asking.take(from(request));
 			mailing.take(email);
 			allMailing.take('all');
 			const purpose = await people.byAddress(email) ? 'reset' : 'join';
@@ -231,6 +255,12 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			const url = new URL(request.url, home);
 			if (!url.pathname.startsWith('/api/')) {
 				if (request.method !== 'GET' && request.method !== 'HEAD') return json(405, {message: 'GET only'});
+				if (url.pathname === '/journal' || url.pathname.startsWith('/journal/')) {
+					if (url.pathname === '/journal') return send(308, 'text/plain', '', {Location: '/journal/'});
+					const found = await pages.get(url.pathname.slice('/journal/'.length));
+					return found ? send(200, found.type, found.content, found.headers)
+						: send(404, 'text/plain', 'not found');
+				}
 				let pathname = null;
 				try {
 					pathname = decodeURIComponent(url.pathname);
@@ -261,6 +291,8 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 				if (!input || typeof input !== 'object') return json(400, {message: 'not understood'});
 			}
 			const result = await actions[route]({request, url, input});
+			// Anything that may change what readers see
+			if (route === 'POST rpc' || route === 'POST setup') pages.changed();
 			if (route === 'GET file') {
 				return send(200, 'application/octet-stream', result, {'Content-Disposition': 'attachment'});
 			}
@@ -285,6 +317,14 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 	home = publicAddress ?? `http://127.0.0.1:${actual}/`;
 	own = new Set([`127.0.0.1:${actual}`, `localhost:${actual}`]);
 	hosts = new Set([...own, new URL(home).host]);
+	pages = publicSite({data, store, base: () => `${home}journal/`});
+	if (publicAddress && !await journal()) {
+		setupCode = (await readFile(codeFile, 'utf8').catch(() => '')).trim();
+		if (!setupCode) {
+			setupCode = randomBytes(8).toString('hex').match(/.{4}/g).join('-');
+			await writeFile(codeFile, `${setupCode}\n`, {mode: 0o600});
+		}
+	}
 	post?.start({own: data.own, address: home});
 
 	return {server, address: home, people,

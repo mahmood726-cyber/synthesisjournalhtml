@@ -21,8 +21,13 @@ const stamp = (now = new Date()) =>
  */
 export async function lock(dataDir) {
 	const id = createHash('sha256').update(path.resolve(dataDir).toLowerCase()).digest('hex').slice(0, 24);
-	const place = process.platform === 'win32'
-		? `\\\\.\\pipe\\plainjournal-${id}` : path.join(tmpdir(), `plainjournal-${id}.sock`);
+	// In the data folder itself, so that a service and a command typed by hand see
+	// the same lock even when each has its own temporary folder. Socket names have
+	// a short limit, so a very deep folder falls back to the temporary one.
+	const inside = path.join(path.resolve(dataDir), 'lock.sock');
+	const place = process.platform === 'win32' ? `\\\\.\\pipe\\plainjournal-${id}`
+		: inside.length < 100 ? inside : path.join(tmpdir(), `plainjournal-${id}.sock`);
+	if (place === inside) await mkdir(path.resolve(dataDir), {recursive: true});
 	const busy = () => new Error('the journal is already running with this data folder; stop it first');
 	const listen = () => new Promise((resolve, reject) => {
 		const holder = createServer((socket) => socket.destroy());

@@ -26,7 +26,7 @@ async function start() {
 		$('#main').replaceChildren(...setupPage(once, auth, () => {
 			location.hash = '#/todo';
 			location.reload();
-		}));
+		}, about.code).flat(Infinity).filter(Boolean));
 		return;
 	}
 	$('#brand').textContent = about.journal.name;
