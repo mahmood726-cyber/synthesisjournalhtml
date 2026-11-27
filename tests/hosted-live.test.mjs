@@ -383,7 +383,7 @@ describe('the built site in a browser', () => {
 		await message('E-mail sent');
 		await page.goto((await letter(address('bea'))).link);
 		await message('Signed in.');
-		await heading('Your manuscripts').waitFor();
+		await heading('To do').waitFor();
 		assert.doesNotMatch(page.url(), /code=/);
 		await page.getByRole('link', {name: 'Start a submission'}).click();
 		await page.getByLabel('Title').fill('Hosted browser test');
@@ -414,7 +414,8 @@ describe('the built site in a browser', () => {
 		await message('E-mail sent');
 		await page.getByLabel('Code from the e-mail').fill((await letter(address('bea'))).code);
 		await page.getByRole('button', {name: 'Sign in with the code'}).click();
-		await heading('Your manuscripts').waitFor();
+		await heading('To do').waitFor();
+		await page.locator('#nav').getByRole('link', {name: 'Your manuscripts'}).click();
 		await page.getByRole('link', {name: 'Hosted browser test'}).waitFor();
 	});
 

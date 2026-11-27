@@ -69,6 +69,17 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		return user;
 	};
 
+	/** Gives a part in the journal, as the inviter and under the usual rules */
+	async function give({role, name: fullName, email, by}) {
+		const found = await journal();
+		const {rpc} = makeVerbs((sql, params) => data.asUser(by, sql, params));
+		if (role === 'reviewer') {
+			await rpc('add_reviewer', {p_journal: found.id, p_email: email, p_name: fullName});
+		} else {
+			await rpc('appoint', {p_journal: found.id, p_email: email, p_role: role});
+		}
+	}
+
 	async function sendLink(email, purpose, token) {
 		const title = (await journal()).name;
 		await post.send({to: email,
@@ -121,19 +132,28 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		'POST invite': async ({request, input}) => {
 			const user = await signedIn(request);
 			const found = await journal();
-			const [role] = await data.asUser(user.id,
+			const [manages] = await data.asUser(user.id,
 				`select 1 from public.journal_roles where journal_id = $1 and user_id = $2 and role = 'manager'`,
 				[found.id, user.id]);
-			if (!role) throw new Refused('not allowed', 403);
+			if (!manages) throw new Refused('not allowed', 403);
 			const email = checkAddress(input.email);
-			if (await people.byAddress(email)) throw new Refused('this address already has an account', 409);
+			const role = String(input.role ?? 'author');
+			if (!['author', 'reviewer', 'editor', 'manager'].includes(role)) throw new Refused('choose what they will do');
+			const fullName = String(input.name ?? '').trim();
+			if (role === 'reviewer' && (!fullName || fullName.length > 200)) throw new Refused('give the reviewer’s name');
+			const part = role === 'author' ? {} : {role, name: fullName.slice(0, 200) || null, invitedBy: user.id};
+			if (await people.byAddress(email)) {
+				if (role === 'author') throw new Refused('this address already has an account', 409);
+				await give({role, name: fullName, email, by: user.id});
+				return {added: true};
+			}
 			if (post) {
 				mailing.take(email);
 				allMailing.take('all');
 			}
-			const token = await people.link(email, 'join');
+			const token = await people.link(email, 'join', part);
 			await data.own('insert into public.audit_log (actor, journal_id, action) values ($1, $2, $3)',
-				[user.id, found.id, `account invitation: ${email}`]);
+				[user.id, found.id, `account invitation (${role}): ${email}`]);
 			if (!post) return {link: linkFor(token)};
 			// E-mailed only, so that the person who invites cannot use it themselves
 			try {
@@ -159,7 +179,12 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		},
 
 		'POST link': ({input}) => people.look(input.token),
-		'POST link/accept': ({input}) => people.accept(input.token, input.password),
+		'POST link/accept': async ({input}) => {
+			const {session, grant} = await people.accept(input.token, input.password);
+			// The account stands even if the inviter may no longer give the part
+			if (grant) await give(grant).catch((error) => log(`Could not make ${grant.email} ${grant.role}: ${error.message}`));
+			return session;
+		},
 
 		'POST select': async ({request, input}) => {
 			const user = await who(request);

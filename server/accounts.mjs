@@ -131,12 +131,13 @@ export function accounts({own, db}, {now} = {}) {
 		},
 
 		/** A new one-time link; any earlier one for the same purpose stops working */
-		async link(email, purpose) {
+		async link(email, purpose, {role = null, name = null, invitedBy = null} = {}) {
 			const token = newToken();
 			const life = purpose === 'join' ? '7 days' : '1 hour';
 			await own('delete from local.links where email = $1 and purpose = $2', [email, purpose]);
-			await own(`insert into local.links (token_sha, email, purpose, expires_at)
-				values ($1, $2, $3, now() + interval '${life}')`, [sha(token), email, purpose]);
+			await own(`insert into local.links (token_sha, email, purpose, expires_at, role, name, invited_by)
+				values ($1, $2, $3, now() + interval '${life}', $4, $5, $6)`,
+			[sha(token), email, purpose, role, name, invitedBy]);
 			return token;
 		},
 
@@ -147,20 +148,25 @@ export function accounts({own, db}, {now} = {}) {
 			return found;
 		},
 
-		/** Uses a link: makes the account or replaces its password, then signs in */
+		/**
+		 * Uses a link: makes the account or replaces its password, then signs in.
+		 * `grant`, if the invitation named a part to play, still has to be given.
+		 */
 		async accept(token, password) {
 			const hash = await hashPassword(checkPassword(password));
+			let grant = null;
 			const user = await db.transaction(async (tx) => {
 				// Marked first and in one step, so a link cannot be used twice
 				const {rows: [link]} = await tx.query(`update local.links set used_at = now()
 					where token_sha = $1 and used_at is null and expires_at > now()
-					returning email, purpose`, [sha(token)]);
+					returning email, purpose, role, name, invited_by`, [sha(token)]);
 				if (!link) throw new Refused('this link has been used or has run out; ask for a new one', 410);
 				const {rows: [existing]} = await tx.query(
 					'select id, email from auth.users where lower(trim(email)) = $1', [link.email]);
 				if (link.purpose === 'join') {
 					// A "join" link must never take over an account that exists
 					if (existing) throw new Refused('this address already has an account; sign in instead', 409);
+					if (link.role) grant = {role: link.role, name: link.name, email: link.email, by: link.invited_by};
 					return create(tx, link.email, hash);
 				}
 				if (!existing) throw new Refused('there is no account for this link', 410);
@@ -170,7 +176,7 @@ export function accounts({own, db}, {now} = {}) {
 				return existing;
 			});
 			guesses.forget(user.email);
-			return startSession(user);
+			return {session: await startSession(user), grant};
 		},
 	};
 }

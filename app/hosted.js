@@ -8,7 +8,7 @@ import {signInPage} from './views/sign-in.js';
 import {h, friendly, clearAllDrafts} from './ui.js';
 
 const $ = (selector) => document.querySelector(selector);
-const PRIVATE = ['author', 'reviews', 'editor'];
+const PRIVATE = ['todo', 'author', 'reviews', 'editor'];
 
 async function start() {
 	document.documentElement.dataset.theme = saved('theme', config.theme);
@@ -25,7 +25,7 @@ async function start() {
 		problem = error;
 	}
 	if (arrived || problem) {
-		history.replaceState(null, '', `${location.pathname}${auth.user() ? '#/author' : '#/sign-in'}`);
+		history.replaceState(null, '', `${location.pathname}${auth.user() ? '#/todo' : '#/sign-in'}`);
 	}
 
 	let shell;

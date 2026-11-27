@@ -2,6 +2,7 @@
 // The demo (main.js) and the hosted site (hosted.js) both use it.
 import {h, friendly, faultyField, keepDraft, savedDraft} from './ui.js';
 import {journalHome, aboutPage, articlePage} from './views/public.js';
+import {todoPage} from './views/todo.js';
 import {messagesPage, peoplePage, journalPage} from './views/manage.js';
 import {authorHome, newPaper, authorPaper} from './views/author.js';
 import {reviewHome, reviewOne} from './views/reviewer.js';
@@ -41,7 +42,7 @@ export function say(message, kind = 'ok', extra) {
  * @param {(person: object|null) => Array} [site.links]  this site's own menu links
  * @param {() => boolean} [site.halted]  true while nothing should be drawn
  * @param {boolean} [site.mail]  whether this site can send e-mail
- * @param {{invite: (email: string) => Promise<{link?: string}>}} [site.accounts]  on sites
+ * @param {{invite: (email: string, as?: object) => Promise<object>}} [site.accounts]  on sites
  *   that keep their own accounts
  */
 export function createShell({viewer, journalKey, name, page = () => null, links: ownLinks = () => [],
@@ -84,7 +85,8 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 				savedDraft: (name) => savedDraft(key(name))};
 			const [, area = '', part, extra] = location.hash.split('/');
 
-			const links = [['#/', 'Journal', true],
+			const links = [['#/todo', 'To do', person],
+				['#/', 'Journal', true],
 				['#/author', 'Your manuscripts', person],
 				['#/reviews', 'Your reviews', person],
 				['#/editor', 'Editorial desk', roles.length > 0],
@@ -92,6 +94,8 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 			let view = page(area, ctx);
 			if (view) {
 				// one of this site's own pages
+			} else if (area === 'todo' && person) {
+				view = todoPage(ctx);
 			} else if (area === 'author' && person) {
 				view = part === 'new' ? newPaper(ctx) : part ? authorPaper(ctx, part) : authorHome(ctx);
 			} else if (area === 'reviews' && person) {
@@ -113,6 +117,8 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 				h('a', {href, 'aria-current': (href === '#/' ? ['', 'article', 'about'].includes(area)
 					: location.hash.startsWith(href)) ? 'page' : null}, label)));
 			$('#main').replaceChildren(...content.flat(Infinity).filter(Boolean));
+			// Signed-in people get a side menu; readers see a journal
+			document.body.dataset.signed = person ? 'yes' : 'no';
 			document.title = `${$('#main h1')?.textContent ?? 'Journal'} | ${name}`;
 			document.body.dataset.ready = String(mine);
 			if (fresh) $('#main').focus();
@@ -185,6 +191,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 		memory.desk = '#/editor';
 		memory.search = '';
 		memory.mine = false;
+		memory.invited = null;
 		say('');
 		// Focus stays where it is, so arrow keys can keep moving through a list
 		if (location.hash === next) render();

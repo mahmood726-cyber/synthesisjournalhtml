@@ -85,7 +85,7 @@ export async function openDatabase(dataDir, {log = console.log, rules} = {}) {
 		}
 		const pending = wanted.filter((s) => !done.has(s.name));
 		if (done.size && pending.length) {
-			log(`Updating your data (${pending.length} changes). A backup is made first.`);
+			log(`Updating your data (${pending.length === 1 ? '1 change' : `${pending.length} changes`}). A backup is made first.`);
 			await backup(db, dataDir, 'before-update');
 		}
 		for (const {name, sql, sha} of pending) {

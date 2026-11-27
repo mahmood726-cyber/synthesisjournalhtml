@@ -63,17 +63,19 @@ test('the first visit sets up the journal', async () => {
 	await manager.getByLabel('Your e-mail address').fill('manager@example.org');
 	await manager.getByLabel('Choose a password').fill(PASSWORD);
 	await manager.getByRole('button', {name: 'Create the journal'}).click();
-	await heading(manager, 'Editorial desk');
+	await heading(manager, 'To do');
 	assert.match(await manager.locator('#brand').innerText(), /Journal of Local Trials/);
-	await shot(manager, '2-desk');
+	await manager.getByText('Add your reviewers').waitFor();
+	await shot(manager, '2-todo');
 });
 
-test('the manager invites an author, who makes an account', async () => {
-	await manager.getByRole('link', {name: 'People'}).click();
-	await manager.getByLabel('E-mail address of the new person').fill('ada@example.org');
-	await manager.getByRole('button', {name: 'Make an invitation'}).click();
-	await message(manager, 'Invitation made.');
-	link = await manager.locator('#main .note').innerText();
+test('the manager adds an author, who is given a link', async () => {
+	await manager.getByRole('link', {name: 'Go: Add your reviewers'}).click();
+	await manager.getByLabel('Name', {exact: true}).fill('Ada Author');
+	await manager.getByLabel('E-mail address of the person').fill('ada@example.org');
+	await manager.getByRole('button', {name: 'Add this person'}).click();
+	await message(manager, 'Done.');
+	link = await manager.locator('#main .link').innerText();
 	await shot(manager, '3-invite');
 	assert.ok(link.startsWith(`${running.address}#/link/`));
 });
@@ -88,7 +90,8 @@ test('the author submits a manuscript', async () => {
 	await message(page, 'different');
 	await page.getByLabel('The same password again').fill(PASSWORD);
 	await page.getByRole('button', {name: 'Make my account'}).click();
-	await heading(page, 'Your manuscripts');
+	await heading(page, 'To do');
+	await page.getByText('Nothing is waiting on you.').waitFor();
 	await page.getByRole('link', {name: 'Start a submission'}).click();
 	await page.getByLabel('Title').fill('A local trial');
 	await page.getByLabel('Abstract').fill('Made up.');
@@ -111,22 +114,46 @@ test('the author submits a manuscript', async () => {
 	await page.getByLabel('E-mail address').fill('ada@example.org');
 	await page.getByLabel('Password').fill(PASSWORD);
 	await page.getByRole('button', {name: 'Sign in', exact: true}).click();
-	await heading(page, 'Your manuscripts');
+	await heading(page, 'To do');
+	await page.locator('#nav').getByRole('link', {name: 'Your manuscripts'}).click();
 	await page.getByRole('link', {name: 'A local trial'}).waitFor();
 	await page.getByRole('link', {name: 'ada@example.org'}).click();
 	await heading(page, 'Your account');
 });
 
 test('the manager sees the manuscript', async () => {
-	await manager.getByRole('link', {name: 'Editorial desk'}).click();
-	await manager.getByRole('link', {name: 'A local trial'}).click();
+	// The new manuscript is waiting on the manager's first page
+	await manager.locator('#nav').getByRole('link', {name: 'To do'}).click();
+	await shot(manager, '5b-todo-with-work');
+	await manager.getByRole('link', {name: 'Open: A local trial'}).click();
 	await heading(manager, 'A local trial');
+	await manager.getByRole('button', {name: 'Choose a reviewer'}).click();
+	assert.equal(await manager.evaluate(() => document.activeElement.name), 'reviewer');
 	await shot(manager, '6-editor-paper');
+});
+
+test('a reviewer added in one step is on the list once they join', async () => {
+	await manager.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
+	await manager.getByRole('link', {name: 'People'}).click();
+	await manager.getByLabel('Name', {exact: true}).fill('Rui Reviewer');
+	await manager.getByLabel('E-mail address of the person').fill('rui@example.org');
+	await manager.getByLabel('What they will do').selectOption('reviewer');
+	await manager.getByRole('button', {name: 'Add this person'}).click();
+	await message(manager, 'Done.');
+	const page = await person();
+	await page.goto(await manager.locator('#main .link').innerText());
+	await page.getByLabel('Password', {exact: true}).fill(PASSWORD);
+	await page.getByLabel('The same password again').fill(PASSWORD);
+	await page.getByRole('button', {name: 'Make my account'}).click();
+	await heading(page, 'To do');
+	await manager.reload();
+	await manager.getByRole('heading', {name: 'Reviewers: 1'}).waitFor();
+	await shot(manager, '7-people');
 });
 
 test('it fits a phone screen', async () => {
 	await manager.setViewportSize({width: 360, height: 800});
-	for (const route of ['#/', '#/editor', '#/editor/people', '#/account']) {
+	for (const route of ['#/', '#/todo', '#/editor', '#/editor/people', '#/account', '#/author/new']) {
 		await manager.goto(`${running.address}${route}`);
 		await manager.getByRole('heading', {level: 1}).waitFor();
 		assert.equal(await manager.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);

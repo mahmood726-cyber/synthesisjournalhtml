@@ -1,4 +1,4 @@
-import {h, field, due, day, empty, RECOMMENDATION} from '../ui.js';
+import {h, field, due, day, empty, goTo, step, daysLeft, RECOMMENDATION} from '../ui.js';
 import {fileList} from './files.js';
 
 async function myAssignments({store}) {
@@ -92,33 +92,44 @@ export async function reviewOne(ctx, id) {
 	if (a.open && a.status === 'accepted') draft = ctx.keepDraft(form, `review.${id}`);
 	const unsent = ctx.savedDraft(`review.${id}`).toAuthor?.[0];
 
-	return [
-		h('p', {}, h('a', {href: '#/reviews'}, 'Your reviews')),
-		h('h1', {class: 'title', dir: 'auto'}, nameOf(a)),
-		a.open ? h('p', {class: 'next'}, a.status === 'invited' ? 'You are invited. ' : 'To review. ', due(a.due_date))
-			: h('p', {class: 'next'}, CLOSED[a.status] ?? 'The editor has decided. Nothing more to do.'),
-		a.open && a.status === 'invited' && answerButtons(ctx, a),
+	const writing = a.open && a.status === 'accepted';
+	const next = !a.open
+		? step(CLOSED[a.status] ?? 'The editor has decided. Nothing more to do.', {waiting: true})
+		: step([a.status === 'invited' ? 'You are invited. ' : 'To review. ', due(a.due_date)], {
+			urgent: daysLeft(a.due_date) < 0,
+			action: a.status === 'invited' ? answerButtons(ctx, a)
+				: h('button', {type: 'button', onclick: () => goTo('review')}, 'Write your review'),
+		});
+	const work = [
 		hidden && h('p', {class: 'muted'}, 'The authors’ names are hidden from you.'),
 		names.length > 0 && h('p', {class: 'by', dir: 'auto'}, `By ${names.map((n) => n.author_names ?? n).join(', ')}`),
 		h('p', {class: 'prose', dir: 'auto'}, a.paper.abstract),
-		['accepted', 'submitted'].includes(a.status) && [h('h2', {}, 'Files'), fileList(ctx, files)],
 		replies.filter((r) => r.round <= a.round).sort((x, y) => y.round - x.round).map((r) => [
 			h('h2', {}, `The authors\u2019 reply with version ${r.round}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
-		a.open && a.status === 'accepted' && [h('h2', {}, 'Your review'), form],
+		writing && h('section', {id: 'review'}, h('h2', {}, 'Your review'), form),
 		// A review that can no longer be sent is still there to copy
 		!a.open && !mine && unsent && [h('h2', {}, 'Your unsent text'), h('p', {class: 'prose', dir: 'auto'}, unsent)],
 		mine && [h('h2', {}, `What you sent on ${day(mine.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, mine.comments_to_author),
 			mine.comments_to_editor && h('p', {class: 'prose muted', dir: 'auto'}, `Private note: ${mine.comments_to_editor}`),
 			h('p', {}, `Recommendation: ${RECOMMENDATION[mine.recommendation]}`)],
-		a.status !== 'declined' && a.status !== 'recused' && h('p', {class: 'danger-zone'},
-			h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
-				`Declare a conflict of interest for “${a.paper.title}”? You will lose access to it, and this cannot be undone.`,
-				'Declare conflict',
-				() => ctx.attempt(async () => {
-					await ctx.store.rpc('declare_conflict', {p_submission: a.submission_id});
-					location.hash = '#/reviews';
-				}, {done: 'Conflict recorded.'}))}, 'Declare a conflict of interest')),
+	];
+	return [
+		h('p', {}, h('a', {href: '#/reviews'}, 'Your reviews')),
+		h('h1', {class: 'title', dir: 'auto'}, nameOf(a)),
+		next,
+		h('div', {class: 'layout'}, h('div', {}, work),
+			h('aside', {class: 'side', 'aria-label': 'Files and conflicts'},
+				['accepted', 'submitted'].includes(a.status)
+					&& h('section', {}, h('h2', {}, 'Files'), fileList(ctx, files)),
+				a.status !== 'declined' && a.status !== 'recused' && h('p', {class: 'danger-zone'},
+					h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
+						`Declare a conflict of interest for “${a.paper.title}”? You will lose access to it, and this cannot be undone.`,
+						'Declare conflict',
+						() => ctx.attempt(async () => {
+							await ctx.store.rpc('declare_conflict', {p_submission: a.submission_id});
+							location.hash = '#/reviews';
+						}, {done: 'Conflict recorded.'}))}, 'Declare a conflict of interest')))),
 	];
 }

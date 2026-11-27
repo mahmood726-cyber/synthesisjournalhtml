@@ -32,8 +32,9 @@ Stop the journal. Replace this folder with the new one. Start it. Your data is
 backed up before it is updated.
 
 BRINGING PEOPLE IN
-Editorial desk, People, "Invite someone to make an account". Without e-mail set
-up, copy the link shown and send it to the person yourself. A link works on this
+Editorial desk, People, "Add a person": give their name, address and what they
+will do. Without e-mail set up, copy the link shown and send it to the person
+yourself. Their part is given when they make the account. A link works on this
 computer only while the journal runs.
 
 OTHER TASKS

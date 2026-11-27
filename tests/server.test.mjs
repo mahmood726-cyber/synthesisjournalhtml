@@ -123,6 +123,38 @@ describe('a running journal', () => {
 		await assert.rejects(visitor(running.address).auth.emailLink('author@example.org'), /cannot send e-mail/);
 	});
 
+	test('adds a person and their part in one step', async () => {
+		const parts = async () => Object.fromEntries((await manager.store.rpc('journal_people', {p_journal: journal.id}))
+			.map((p) => [`${p.email} ${p.role}`, p.name]));
+		await assert.rejects(manager.auth.invite('rev@example.org', {role: 'reviewer'}), /name/);
+		await assert.rejects(manager.auth.invite('rev@example.org', {role: 'owner'}), /what they will do/);
+		const asReviewer = await manager.auth.invite('rev@example.org', {role: 'reviewer', name: 'Rev One'});
+		const asEditor = await manager.auth.invite('ed@example.org', {role: 'editor', name: 'Ed Two'});
+		assert.ok(!('rev@example.org reviewer' in await parts()), 'listed before the account exists');
+		for (const {link} of [asReviewer, asEditor]) {
+			await visitor(running.address).auth.accept(tokenIn(link), PASSWORD);
+		}
+		assert.equal((await parts())['rev@example.org reviewer'], 'Rev One');
+		assert.ok('ed@example.org editor' in await parts());
+		// Somebody with an account already is added at once
+		assert.deepEqual(await manager.auth.invite('rev@example.org', {role: 'editor', name: 'Rev One'}), {added: true});
+		const editor = visitor(running.address);
+		await editor.auth.signIn('ed@example.org', PASSWORD);
+		await assert.rejects(editor.auth.invite('x@example.org', {role: 'manager', name: 'X'}), /not allowed/);
+	});
+
+	test('an invitation gives nothing if its sender has since lost the right', async () => {
+		await manager.auth.invite('second@example.org', {role: 'manager', name: 'Second'})
+			.then(({link}) => visitor(running.address).auth.accept(tokenIn(link), PASSWORD));
+		const second = visitor(running.address);
+		await second.auth.signIn('second@example.org', PASSWORD);
+		const {link} = await second.auth.invite('puppet@example.org', {role: 'editor', name: 'P'});
+		await manager.store.rpc('revoke_role', {p_journal: journal.id, p_user: second.auth.user().id, p_role: 'manager'});
+		await visitor(running.address).auth.accept(tokenIn(link), PASSWORD);
+		const people = await manager.store.rpc('journal_people', {p_journal: journal.id});
+		assert.deepEqual(people.filter((p) => p.email === 'puppet@example.org'), []);
+	});
+
 	test('a second link replaces the first, and old links run out', async () => {
 		const one = tokenIn((await manager.auth.invite('late@example.org')).link);
 		const two = tokenIn((await manager.auth.invite('late@example.org')).link);

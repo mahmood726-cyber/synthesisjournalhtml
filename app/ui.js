@@ -80,6 +80,23 @@ export function track(status) {
 
 export const empty = (message) => h('p', {class: 'empty'}, message);
 
+/** Whose move it is on a manuscript; "you" stands out */
+export const turn = (text) => text && h('span', {class: text === 'Your move' ? 'turn turn-you' : 'turn'}, text);
+
+/** Goes to a part of this page without changing the address */
+export function goTo(id) {
+	const target = document.getElementById(id);
+	target?.scrollIntoView({block: 'center'});
+	(target?.matches('input, select, textarea, button') ? target
+		: target?.querySelector('input:not([type="hidden"]), select, textarea, button'))?.focus({preventScroll: true});
+}
+
+/** The one thing to do next, or what is being waited for */
+export function step(text, {waiting = false, urgent = false, action} = {}) {
+	return h('div', {class: `step${waiting ? ' waiting' : ''}${urgent ? ' urgent' : ''}`},
+		h('p', {}, text), action);
+}
+
 let fields = 0;
 // The label points at the control, so a list's choices do not become part of its name
 export function field(label, control, hint) {

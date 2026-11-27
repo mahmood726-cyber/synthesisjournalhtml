@@ -148,6 +148,14 @@ Author, reviewer, editor, manager and public pages for the whole journey from
 submission through revision to publication, correction and retraction, plus a
 static website export. `npm run test:ui` runs it in Edge.
 
+After signing in, "To do" lists what is waiting on the person in every role, and
+what a new manager still has to set up. Each manuscript page opens with the next
+step and shows files and particulars beside the work; lists say whose move it is.
+A side menu appears once signed in. The everyday theme follows the computer's
+light or dark setting. No fonts, styles or scripts come from elsewhere. Looks and
+ease of use have not been tried with users, and no accessibility audit has been
+run.
+
 ## Second review round (2026-11-27)
 
 Findings and their state are in `docs/reviews.md`.

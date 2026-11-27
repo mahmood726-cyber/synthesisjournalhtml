@@ -55,7 +55,7 @@ export function setupPage(attempt, auth, done) {
 export function signInPage(ctx, auth, mail) {
 	const signIn = form(ctx.attempt, 'Sign in', async (value) => {
 		await auth.signIn(value.email, value.password);
-		location.hash = '#/author';
+		location.hash = '#/todo';
 	}, 'Signed in.',
 	field('E-mail address', email()),
 	field('Password', h('input', {type: 'password', name: 'password', required: true, autocomplete: 'current-password'})));
@@ -85,7 +85,7 @@ export async function linkPage(ctx, auth, token) {
 		form(ctx.attempt, joining ? 'Make my account' : 'Save the new password', async (value) => {
 			if (value.password !== value.again) throw new Error('the two passwords are different');
 			await auth.accept(token, value.password);
-			location.hash = '#/author';
+			location.hash = '#/todo';
 		}, joining ? 'Your account is ready.' : 'Password changed.',
 		field('Password', password('password', 'new-password'), 'At least 10 characters.'),
 		field('The same password again', password('again', 'new-password'))),

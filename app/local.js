@@ -5,7 +5,7 @@ import {setupPage, signInPage, linkPage, accountPage} from './local-pages.js';
 import {h, friendly, clearAllDrafts, field} from './ui.js';
 
 const $ = (selector) => document.querySelector(selector);
-const PRIVATE = ['author', 'reviews', 'editor', 'account'];
+const PRIVATE = ['todo', 'author', 'reviews', 'editor', 'account'];
 
 /** Runs one step on the set-up page, which has no journal to draw yet */
 async function once(action) {
@@ -24,7 +24,7 @@ async function start() {
 
 	if (about.setup) {
 		$('#main').replaceChildren(...setupPage(once, auth, () => {
-			location.hash = '#/editor';
+			location.hash = '#/todo';
 			location.reload();
 		}));
 		return;

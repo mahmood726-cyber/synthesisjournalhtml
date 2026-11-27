@@ -8,9 +8,10 @@ export async function journalHome({store, journal}) {
 	articles.sort((a, b) => b.published_at - a.published_at);
 	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
 	return [
-		h('h1', {}, journal.name),
-		h('p', {class: 'lead'}, 'Open-access articles. Anyone can read this page without signing in.'),
-		journal.issn && h('p', {}, `ISSN ${journal.issn}`),
+		h('div', {class: 'masthead'},
+			h('h1', {dir: 'auto'}, journal.name),
+			h('p', {class: 'lead'}, 'Open-access articles. Anyone can read this page without signing in.'),
+			journal.issn && h('p', {class: 'muted'}, `ISSN ${journal.issn}`)),
 		h('h2', {}, 'Published articles'),
 		articles.length === 0 && empty('Nothing has been published yet.'),
 		h('ul', {class: 'articles'}, articles.map((a) =>

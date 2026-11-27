@@ -1,4 +1,4 @@
-import {h, field, track, statusMark, empty, day, NEXT} from '../ui.js';
+import {h, field, track, statusMark, empty, day, NEXT, turn, goTo, step} from '../ui.js';
 import {fileList, addFile, readFile, KIND, ACCEPT} from './files.js';
 
 async function myPapers({store, journal}) {
@@ -11,6 +11,10 @@ async function myPapers({store, journal}) {
 		.sort((a, b) => b.created_at - a.created_at);
 }
 
+/** Who has to act next, seen by an author */
+const WHOSE = {draft: 'Your move', revisions_requested: 'Your move', submitted: 'With the journal',
+	under_review: 'With the journal', accepted: 'With the journal'};
+
 export async function authorHome(ctx) {
 	const papers = await myPapers(ctx);
 	return [
@@ -21,6 +25,7 @@ export async function authorHome(ctx) {
 			h('li', {},
 				h('a', {class: 'title', dir: 'auto', href: `#/author/${s.id}`}, s.title),
 				statusMark(s.shown),
+				turn(WHOSE[s.shown]),
 				s.shown !== 'draft' && track(s.shown),
 				h('p', {class: 'muted'}, NEXT[s.shown])))),
 	];
@@ -31,6 +36,8 @@ const FILE_HINT = 'PDF, Word (.docx), ODT, RTF or text, up to 5 MB.';
 const BLIND_HINT = 'Reviewers see only this copy. Remove names from the text, the headers and the file’s properties (in Word: File, Info, Check for Issues, Inspect Document).';
 
 const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
+
+const part = (title, ...fields) => h('div', {class: 'group'}, h('h2', {}, title), fields);
 
 export async function newPaper(ctx) {
 	const rows = h('div', {class: 'coauthors'});
@@ -109,20 +116,24 @@ export async function newPaper(ctx) {
 		}, {stay: true});
 	}},
 		h('p', {class: 'muted'}, 'All boxes are needed unless marked optional. Your text is saved in this browser as you type; files are not.'),
+		part('The paper',
+		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto'})),
+		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto'}))),
+		part('Authors',
 		field('Your name as it should appear', h('input', {name: 'myName', required: true, maxlength: 200, dir: 'auto', value: ctx.person.name}),
 			'You are listed first. Any writing system is fine.'),
 		h('div', {class: 'pair'},
 			field('Your affiliation (optional)', h('input', {name: 'myAffiliation', maxlength: 300, dir: 'auto'})),
 			field('Your ORCID (optional)', h('input', {name: 'myOrcid', placeholder: '0000-0000-0000-0000'}))),
-		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto'})),
-		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto'})),
 		rows,
-		add,
+		add),
+		part('Statements',
 		field('Competing interests', h('textarea', {name: 'competing', rows: 2, required: true, maxlength: 5000, dir: 'auto'}),
 			'Published with the article. If there are none, write "None".'),
-		field('Funding (optional)', h('textarea', {name: 'funding', rows: 2, maxlength: 5000, dir: 'auto'})),
+		field('Funding (optional)', h('textarea', {name: 'funding', rows: 2, maxlength: 5000, dir: 'auto'}))),
+		part('Files',
 		field('Manuscript', fileInput('manuscript'), FILE_HINT),
-		field('Manuscript with names removed', fileInput('anonymised'), BLIND_HINT),
+		field('Manuscript with names removed', fileInput('anonymised'), BLIND_HINT)),
 		h('button', {type: 'submit'}, 'Check and submit'));
 	const earlier = ctx.savedDraft('new-submission').coName?.length ?? 0;
 	for (let i = 0; i < earlier; i++) addRow();
@@ -217,7 +228,7 @@ function draftEditor(ctx, paper, authors, files, statement) {
 		upload('manuscript', FILE_HINT),
 		upload('anonymised_manuscript', BLIND_HINT),
 		h('h2', {}, 'Send it'),
-		h('button', {type: 'button', onclick: send}, 'Submit manuscript'));
+		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }
 
 function revisionForm(ctx, paper, authors, statement) {
@@ -273,37 +284,50 @@ export async function authorPaper(ctx, id) {
 	authors.sort((a, b) => a.position - b.position);
 	const draft = paper.status === 'draft';
 
-	return [
+	const revising = paper.status === 'revisions_requested';
+	const top = [
 		h('p', {}, h('a', {href: '#/author'}, 'Your manuscripts')),
 		h('h1', {class: 'title', dir: 'auto'}, paper.title),
 		statusMark(paper.shown),
 		!draft && track(paper.shown),
-		h('p', {class: 'next'}, paper.status === 'revisions_requested'
-			? 'The editor asked for changes. Read the comments below, then send your revised version.' : NEXT[paper.shown]),
-		h('p', {class: 'muted'}, `Started ${day(paper.created_at)}. Reference ${paper.id.slice(0, 8)}.`),
-		!draft && h('p', {class: 'by', dir: 'auto'}, authors.map((a) => a.full_name).join(', ')),
+		step(revising ? 'The editor asked for changes. Read the comments below, then send your revised version.'
+			: NEXT[paper.shown], {
+			waiting: !revising && !draft,
+			action: revising ? h('button', {type: 'button', onclick: () => goTo('revise')}, 'Go to the revision form')
+				: draft && h('button', {type: 'button', onclick: () => goTo('send')}, 'Go to the end'),
+		}),
+	];
+	const reference = h('p', {class: 'muted'}, `Started ${day(paper.created_at)}. Reference ${paper.id.slice(0, 8)}.`);
+	if (draft) {
+		return [top, reference, h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
+			draftEditor(ctx, paper, authors, files, statement)];
+	}
+	const work = [
+		h('p', {class: 'by', dir: 'auto'}, authors.map((a) => a.full_name).join(', ')),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
-		draft ? draftEditor(ctx, paper, authors, files, statement) : [
-			h('h2', {}, 'Files'),
-			fileList(ctx, files),
-			h('h2', {}, 'Decision and reviewer comments'),
-			feedback.length === 0
-				? empty('Nothing to show yet. Comments appear here when the editor decides.')
-				: feedback.map((f) => h('article', {class: 'note'},
-					h('h3', {}, f.source.startsWith('Decision: ')
-						? `Decision: ${DECISION[f.source.slice(10)]}` : f.source),
-					h('p', {class: 'prose', dir: 'auto'}, f.body))),
-			// What to change comes first; the form to send it follows
-			paper.status === 'revisions_requested' && revisionForm(ctx, paper, authors, statement),
-			replies.sort((a, b) => b.round - a.round).map((r) => [
-				h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
-				h('p', {class: 'prose', dir: 'auto'}, r.response)]),
-			WITHDRAWABLE.includes(paper.status) && h('p', {class: 'danger-zone'},
-				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
-					`Withdraw \u201c${paper.title}\u201d? The journal stops considering it, and this cannot be undone.`,
-					'Withdraw manuscript',
-					() => ctx.attempt(() => ctx.store.rpc('withdraw_submission', {p_submission: id}),
-						{done: 'Withdrawn.'}))}, 'Withdraw this manuscript')),
-		],
+		h('h2', {}, 'Decision and reviewer comments'),
+		feedback.length === 0
+			? empty('Nothing to show yet. Comments appear here when the editor decides.')
+			: feedback.map((f) => h('article', {class: 'note'},
+				h('h3', {}, f.source.startsWith('Decision: ')
+					? `Decision: ${DECISION[f.source.slice(10)]}` : f.source),
+				h('p', {class: 'prose', dir: 'auto'}, f.body))),
+		// What to change comes first; the form to send it follows
+		revising && h('div', {id: 'revise'}, revisionForm(ctx, paper, authors, statement)),
+		replies.sort((a, b) => b.round - a.round).map((r) => [
+			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
+			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
+	];
+	return [top,
+		h('div', {class: 'layout'}, h('div', {}, work),
+			h('aside', {class: 'side', 'aria-label': 'Files and details'},
+				h('section', {}, h('h2', {}, 'Files'), fileList(ctx, files)),
+				h('section', {}, reference),
+				WITHDRAWABLE.includes(paper.status) && h('p', {class: 'danger-zone'},
+					h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
+						`Withdraw \u201c${paper.title}\u201d? The journal stops considering it, and this cannot be undone.`,
+						'Withdraw manuscript',
+						() => ctx.attempt(() => ctx.store.rpc('withdraw_submission', {p_submission: id}),
+							{done: 'Withdrawn.'}))}, 'Withdraw this manuscript')))),
 	];
 }

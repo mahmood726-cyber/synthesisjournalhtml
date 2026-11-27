@@ -1,4 +1,4 @@
-import {h, field, due, day, isoDay, daysLeft, empty, statusMark, track, STATUS, RECOMMENDATION, dayFromNow} from '../ui.js';
+import {h, field, due, day, isoDay, daysLeft, empty, statusMark, track, STATUS, RECOMMENDATION, dayFromNow, turn, goTo, step} from '../ui.js';
 import {fileList, addFile, ACCEPT} from './files.js';
 import {tabs} from './manage.js';
 
@@ -26,7 +26,7 @@ function needs(s, reviews) {
 }
 
 /** The manuscripts this person edits: never their own, never ones they review */
-async function desk({store, journal}) {
+export async function desk({store, journal}) {
 	const [submissions, authors, assignments, articles] = await Promise.all([
 		store.select('submissions', {journal_id: journal.id}),
 		store.select('submission_authors'),
@@ -74,6 +74,7 @@ export async function editorHome(ctx, filter) {
 			'data-mine': handled.get(p.id) === ctx.person.id ? 'yes' : null},
 			h('a', {class: 'title', dir: 'auto', href: `#/editor/${p.id}`}, p.title),
 			statusMark(p.shown),
+			turn(whose(p)),
 			p.need && h('span', {class: p.need.late ? 'need late' : 'need'}, p.need.text),
 			h('p', {class: 'muted', dir: 'auto'},
 				`${p.names.join(', ')}. Started ${day(p.created_at)}. ${sent} ${sent === 1 ? 'review' : 'reviews'} in, ${waiting} awaited.`));
@@ -125,6 +126,38 @@ export async function editorHome(ctx, filter) {
 		list,
 		more,
 	];
+}
+
+/** Who has to act next, seen from the editorial desk */
+function whose(paper) {
+	if (paper.need) return 'Your move';
+	if (paper.shown === 'revisions_requested') return 'With the authors';
+	return LIVE.includes(paper.status) ? 'With reviewers' : null;
+}
+
+/** What the editor can do next on one manuscript */
+function nextStep(paper) {
+	const jump = (id, label) => h('button', {type: 'button', onclick: () => goTo(id)}, label);
+	const need = paper.need;
+	if (need?.late) {
+		return step(`${need.text}. Give more time, or cancel and ask someone else.`,
+			{urgent: true, action: jump('reviewers', 'See the reviewers')});
+	}
+	if (paper.shown === 'accepted') {
+		return step('Accepted. Upload the final file, then publish.', {action: jump('publish', 'Go to publishing')});
+	}
+	if (need?.rank === 2) return step('The reviews are in.', {action: jump('decide', 'Write the decision')});
+	if (need) return step(`${need.text}.`, {action: jump('invite', 'Choose a reviewer')});
+	if (paper.shown === 'revisions_requested') {
+		return step('Waiting for the authors’ revised version.', {waiting: true});
+	}
+	if (LIVE.includes(paper.status)) {
+		const open = paper.reviews.filter((a) => OPEN.includes(a.status)).sort((a, b) => a.due_date - b.due_date);
+		return step(`Waiting for ${open.length} ${open.length === 1 ? 'review' : 'reviews'}. The next is due ${day(open[0].due_date)}.`,
+			{waiting: true});
+	}
+	return step({published: 'Published.', rejected: 'Closed: not accepted.', withdrawn: 'The authors withdrew it.'}[paper.shown],
+		{waiting: true});
 }
 
 function reviewerRow(ctx, paper, a, review, name, declared) {
@@ -312,45 +345,32 @@ export async function editorPaper(ctx, id) {
 	const cleaned = h('input', {type: 'file', accept: ACCEPT});
 	const revisable = ['accepted', 'rejected', 'revisions_requested'].includes(paper.status) && paper.shown !== 'published';
 
-	return [
-		h('p', {}, h('a', {href: ctx.memory.desk}, 'Editorial desk')),
-		h('h1', {class: 'title', dir: 'auto'}, paper.title),
-		statusMark(paper.shown),
-		paper.need && h('span', {class: paper.need.late ? 'need late' : 'need'}, paper.need.text),
-		track(paper.shown),
-		h('p', {class: 'by', dir: 'auto'}, authors.sort((a, b) => a.position - b.position).map((a) => a.full_name).join(', ')),
+	const names = authors.sort((a, b) => a.position - b.position).map((a) => a.full_name).join(', ');
+	const heading = (text, id) => h('h2', {id}, text);
+
+	const work = [
+		h('p', {class: 'by', dir: 'auto'}, names),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract),
-		h('details', {open: paper.shown === 'accepted'}, h('summary', {}, 'Author details and statements'),
-			h('ul', {class: 'authors'}, authors.map((a) => h('li', {dir: 'auto'}, a.full_name, a.email && ` (${a.email})`,
-				a.affiliation && `, ${a.affiliation}`, a.orcid && `, ORCID ${a.orcid}`))),
-			h('p', {class: 'prose', dir: 'auto'}, `Competing interests: ${statement?.competing_interests || 'not given'}`),
-			h('p', {class: 'prose', dir: 'auto'}, `Funding: ${statement?.funding || 'none stated'}`)),
-		handlingChoice(ctx, id, people, conflicts, handling),
-		fileList(ctx, files),
-		canInvite && h('details', {}, h('summary', {}, 'Replace the copy reviewers see'),
-			field('New copy with names removed', cleaned),
-			h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
-				() => addFile(ctx.store, id, 'anonymised_manuscript', cleaned.files[0]), {done: 'File saved.'})}, 'Upload copy')),
 		replies.sort((a, b) => b.round - a.round).map((r) => [
-			h('h2', {}, `The authors\u2019 reply with version ${r.round}`),
+			heading(`The authors\u2019 reply with version ${r.round}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
-		h('h2', {}, paper.round > 1 ? `Reviewers of version ${paper.round}` : 'Reviewers'),
+		heading(paper.round > 1 ? `Reviewers of version ${paper.round}` : 'Reviewers', 'reviewers'),
 		thisRound.length === 0 && empty('No reviewer has been invited for this version yet.'),
 		rows(thisRound),
 		earlier.length > 0 && h('details', {}, h('summary', {}, 'Reviews of earlier versions'), rows(earlier)),
-		ctx.roles.includes('manager') && others.length > 0 && [h('h2', {}, 'Declared conflicts'),
+		ctx.roles.includes('manager') && others.length > 0 && [heading('Declared conflicts'),
 			h('ul', {class: 'rows'}, others.map((c) => h('li', {}, `${nameOf(c.user_id)}, ${day(c.recorded_at)} `,
 				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
 					`Lift the conflict declared by ${nameOf(c.user_id)} on \u201c${paper.title}\u201d? Do this only if it was recorded by mistake.`,
 					'Lift conflict',
 					() => ctx.attempt(() => ctx.store.rpc('lift_conflict', {p_submission: id, p_user: c.user_id}),
 						{done: 'Conflict lifted.'}))}, `Lift: ${nameOf(c.user_id)}`))))],
-		canInvite && [h('h2', {}, 'Invite a reviewer'), invite],
-		current && [h('h2', {}, `Decision letter, ${day(current.decided_at)}`),
+		canInvite && h('section', {id: 'invite'}, heading('Invite a reviewer'), invite),
+		current && [heading(`Decision letter, ${day(current.decided_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, current.letter_to_author)],
-		canInvite && [h('h2', {}, 'Decide'), decisionForm(ctx, paper, received)],
-		paper.status === 'revisions_requested' && [h('h2', {}, 'Close this manuscript'), decisionForm(ctx, paper, received)],
-		paper.shown === 'accepted' && publishForm(ctx, paper, files),
+		canInvite && h('section', {id: 'decide'}, heading('Decide'), decisionForm(ctx, paper, received)),
+		paper.status === 'revisions_requested' && [heading('Close this manuscript'), decisionForm(ctx, paper, received)],
+		paper.shown === 'accepted' && h('div', {id: 'publish'}, publishForm(ctx, paper, files)),
 		paper.shown === 'published' && noticeForm(ctx, paper, notices),
 		revisable && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
 			`Take back the decision on “${paper.title}”? The authors will no longer see it. Reviewers who had not finished must be invited again.`,
@@ -358,9 +378,26 @@ export async function editorPaper(ctx, id) {
 			() => ctx.attempt(() => ctx.store.rpc('reopen_decision', {p_submission: id, p_expected_version: paper.version}),
 				{done: 'Decision taken back.'}))}, 'Take back this decision')),
 		paper.shown === 'published' && h('p', {}, h('a', {href: `#/article/${id}`}, 'See the public article page')),
-		log.length > 0 && h('details', {}, h('summary', {}, 'History'),
-			h('ol', {class: 'history'}, log.sort((a, b) => a.at - b.at).map((e) =>
-				h('li', {}, `${e.action}, ${day(e.at)}`)))),
+	];
+
+	const particulars = [
+		h('section', {}, h('h2', {}, 'Files'),
+			fileList(ctx, files),
+			canInvite && h('details', {}, h('summary', {}, 'Replace the copy reviewers see'),
+				field('New copy with names removed', cleaned),
+				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
+					() => addFile(ctx.store, id, 'anonymised_manuscript', cleaned.files[0]), {done: 'File saved.'})},
+				'Upload copy'))),
+		h('section', {}, handlingChoice(ctx, id, people, conflicts, handling)),
+		h('section', {},
+			h('details', {open: paper.shown === 'accepted'}, h('summary', {}, 'Author details and statements'),
+				h('ul', {class: 'authors'}, authors.map((a) => h('li', {dir: 'auto'}, a.full_name, a.email && ` (${a.email})`,
+					a.affiliation && `, ${a.affiliation}`, a.orcid && `, ORCID ${a.orcid}`))),
+				h('p', {class: 'prose', dir: 'auto'}, `Competing interests: ${statement?.competing_interests || 'not given'}`),
+				h('p', {class: 'prose', dir: 'auto'}, `Funding: ${statement?.funding || 'none stated'}`)),
+			log.length > 0 && h('details', {}, h('summary', {}, 'History'),
+				h('ol', {class: 'history'}, log.sort((a, b) => a.at - b.at).map((e) =>
+					h('li', {}, `${e.action}, ${day(e.at)}`))))),
 		h('p', {class: 'danger-zone'}, h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
 			`Declare a conflict of interest for “${paper.title}”? You will lose access to it, and this cannot be undone.`,
 			'Declare conflict',
@@ -368,5 +405,14 @@ export async function editorPaper(ctx, id) {
 				await ctx.store.rpc('declare_conflict', {p_submission: id});
 				location.hash = '#/editor';
 			}, {done: 'Conflict recorded.'}))}, 'Declare a conflict of interest')),
+	];
+
+	return [
+		h('p', {}, h('a', {href: ctx.memory.desk}, 'Editorial desk')),
+		h('h1', {class: 'title', dir: 'auto'}, paper.title),
+		statusMark(paper.shown),
+		track(paper.shown),
+		nextStep(paper),
+		h('div', {class: 'layout'}, h('div', {}, work), h('aside', {class: 'side', 'aria-label': 'Files and details'}, particulars)),
 	];
 }

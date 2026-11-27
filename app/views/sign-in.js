@@ -24,7 +24,7 @@ export function signInPage(ctx, auth, returnTo) {
 			const digits = code.value.replace(/\s/g, '');
 			if (!digits) throw new Error('enter the code from the e-mail');
 			await auth.useCode(address(), digits);
-			location.hash = '#/author';
+			location.hash = '#/todo';
 		}, {done: 'Signed in.'});
 	}},
 	field('Code from the e-mail', code, 'Use this if you read the e-mail on another device.'),

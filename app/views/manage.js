@@ -100,26 +100,45 @@ export async function messagesPage(ctx) {
 	];
 }
 
-/** Where the site keeps its own accounts, a manager brings people in by link */
-function inviteForm(ctx) {
-	const email = h('input', {type: 'email', name: 'invite', required: true, maxlength: 254});
-	const result = h('div', {});
-	const form = h('form', {onsubmit: (event) => {
+const ROLES = {author: 'Write and submit', reviewer: 'Review manuscripts', editor: 'Edit the journal',
+	manager: 'Manage the journal'};
+
+/** What came of the last person added, kept so that a link can be copied */
+function invited(ctx) {
+	const last = ctx.memory.invited;
+	if (!last) return null;
+	if (last.added) return h('p', {class: 'note', dir: 'auto'}, `${last.to} already had an account and has been added.`);
+	if (!last.link) return h('p', {class: 'note', dir: 'auto'}, `A link has been e-mailed to ${last.to}.`);
+	return h('div', {class: 'note'},
+		h('p', {dir: 'auto'}, `Send this link to ${last.to} yourself. It works once, for seven days. Anyone who has it can make that account.`),
+		h('p', {class: 'prose link', dir: 'ltr'}, last.link),
+		h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
+			() => navigator.clipboard.writeText(last.link), {stay: true, done: 'Copied.'})}, 'Copy link'));
+}
+
+/** Where the site keeps its own accounts, a manager adds anyone in one step */
+function addPerson(ctx) {
+	const form = h('form', {class: 'group', onsubmit: (event) => {
 		event.preventDefault();
-		ctx.attempt(async () => {
-			const to = email.value.trim();
-			const {link} = await ctx.accounts.invite(to);
-			result.replaceChildren(...link ? [
-				h('p', {}, `Send this link to ${to} yourself. It works once, for seven days. Anyone who has it can make that account.`),
-				h('p', {class: 'prose note', dir: 'ltr'}, link),
-				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
-					() => navigator.clipboard.writeText(link), {stay: true, done: 'Copied.'})}, 'Copy link'),
-			] : [h('p', {}, `A link has been e-mailed to ${to}.`)]);
-		}, {stay: true, done: 'Invitation made.'});
+		const data = new FormData(form);
+		const to = data.get('email').trim();
+		const role = data.get('role');
+		const add = () => ctx.attempt(async () => {
+			ctx.memory.invited = null;
+			ctx.memory.invited = {to, ...await ctx.accounts.invite(to, {role, name: data.get('name').trim()})};
+		}, {done: 'Done.'});
+		if (role === 'editor' || role === 'manager') {
+			ctx.confirm(`Make ${to} ${role === 'manager' ? 'a manager' : 'an editor'}? They will be able to read manuscripts and reviews.`,
+				'Appoint', add);
+		} else add();
 	}},
-	field('E-mail address of the new person', email),
-	h('button', {type: 'submit', class: 'quiet'}, 'Make an invitation'));
-	return [h('h2', {}, 'Invite someone to make an account'), form, result];
+	h('div', {class: 'pair'},
+		field('Name', h('input', {name: 'name', required: true, maxlength: 200, dir: 'auto'})),
+		field('E-mail address of the person', h('input', {type: 'email', name: 'email', required: true, maxlength: 254}))),
+	field('What they will do', h('select', {name: 'role'},
+		Object.entries(ROLES).map(([value, label]) => h('option', {value}, label)))),
+	h('button', {type: 'submit'}, 'Add this person'));
+	return [h('h2', {}, 'Add a person'), form, invited(ctx)];
 }
 
 export async function peoplePage(ctx) {
@@ -153,19 +172,20 @@ export async function peoplePage(ctx) {
 	return [
 		h('h1', {}, 'People'),
 		tabs('#/editor/people'),
-		h('p', {class: 'muted'}, 'A person needs an account before they can be added.'),
-		manager && ctx.accounts && inviteForm(ctx),
+		manager && ctx.accounts
+			? addPerson(ctx)
+			: h('p', {class: 'muted'}, 'A person needs an account before they can be added.'),
 		h('h2', {}, 'Editors and managers'),
-		h('ul', {class: 'rows'}, staff.map((p) => h('li', {},
+		h('ul', {class: 'rows people'}, staff.map((p) => h('li', {},
 			h('span', {dir: 'auto'}, p.name ?? p.email), ` (${p.role}) `,
 			manager && h('button', {type: 'button', class: 'quiet', 'aria-label': `Remove ${p.role} role from ${p.email}`,
 				onclick: () => ctx.confirm(`Remove the ${p.role} role from ${p.email}?`, 'Remove role',
 					() => ctx.attempt(() => ctx.store.rpc('revoke_role',
 						{p_journal: ctx.journal.id, p_user: p.user_id, p_role: p.role}), {done: 'Role removed.'}))}, 'Remove')))),
-		manager && appoint,
+		manager && !ctx.accounts && appoint,
 		h('h2', {}, `Reviewers: ${reviewers.length}`),
-		reviewer,
-		h('ul', {class: 'rows'}, reviewers.map((p) => h('li', {},
+		!(manager && ctx.accounts) && reviewer,
+		h('ul', {class: 'rows people'}, reviewers.map((p) => h('li', {},
 			h('span', {dir: 'auto'}, p.name), ` (${p.email}) `,
 			manager && h('button', {type: 'button', class: 'quiet', 'aria-label': `Remove reviewer ${p.name}`,
 				onclick: () => ctx.confirm(`Remove ${p.name} from the reviewer list? Existing review requests stay.`, 'Remove reviewer',
