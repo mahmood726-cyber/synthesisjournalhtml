@@ -208,7 +208,8 @@ describe('a manuscript on the real service', () => {
 		await reviewer.store.rpc('respond_to_invitation', {p_assignment: assignment, p_accept: true});
 		assert.deepEqual(await reviewer.store.download(paths.anonymised_manuscript), blind);
 		await assert.rejects(reviewer.store.download(paths.manuscript), /not allowed/);
-		assert.deepEqual(await reviewer.store.rpc('author_names', {p_submission: paper}), []);
+		// Double-anonymous: asking for the authors is refused outright
+		await assert.rejects(reviewer.store.rpc('author_names', {p_submission: paper}), /not allowed/);
 		await reviewer.store.rpc('submit_review', {p_assignment: assignment, p_to_author: 'Report drop-outs.',
 			p_to_editor: 'PRIVATE', p_recommendation: 'accept'});
 		const [mine] = await reviewer.store.select('review_assignments', {id: assignment});
