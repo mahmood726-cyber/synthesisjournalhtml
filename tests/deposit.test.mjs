@@ -14,7 +14,7 @@ const article = (n, extra = {}) => ({submission_id: `a${n}`, title: `Title <${n}
 	published_at: new Date('2026-03-04T10:00:00Z'), ...extra});
 const data = {journal, articles: [article(1), article(2, {doi: null}), article(3)],
 	notices: [{submission_id: 'a3', kind: 'retraction'}]};
-const depositor = {depositor: 'Desk', email: 'desk@example.org', registrant: 'A Society', batch: 'b1'};
+const depositor = {depositor: 'Desk', email: 'desk@example.org', registrant: 'A Society', batch: 'batch-1'};
 
 test('DOAJ records are escaped, share affiliations and leave out retracted work', async () => {
 	const {xml, count, left} = doajXml(data, base);

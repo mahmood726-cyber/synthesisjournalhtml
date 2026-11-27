@@ -85,6 +85,7 @@ export function crossrefXml({journal, articles, notices = []}, base,
 		throw new Error('give the depositor name, registrant and a contact e-mail');
 	}
 	if (!journal.issn) throw new Error('add the journal ISSN first');
+	if (batch.length < 4 || batch.length > 100) throw new Error('the batch name needs 4 to 100 characters');
 	const {ready, left} = sift(articles, notices, (a) => (a.doi ? null : 'no DOI has been entered'));
 	if (!ready.length) throw new Error('no article has a DOI to register');
 	const person = (x, i) => `<person_name sequence="${i ? 'additional' : 'first'}" contributor_role="author">${element('surname', x.name.slice(0, 60))}${x.affiliation
