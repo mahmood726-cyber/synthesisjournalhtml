@@ -1,0 +1,85 @@
+# Benchmark against OJS and Janeway (2026-11-27)
+
+**What this is.** A feature comparison. OJS 3.5.0-6 and Janeway 1.8.4 were judged
+from their release source and official documentation; neither was installed or
+run for this. plainjournal was built and tested locally and has **never run on a
+hosted service**, so no row here shows it can yet run a real journal. No tasks
+were timed and no users took part, so nothing here shows it is faster or easier.
+
+"Yes / Partly / No" for plainjournal means: built and covered by local tests.
+
+## Feature by feature
+
+| Need | OJS | Janeway | plainjournal | Note on plainjournal |
+|---|---|---|---|---|
+| Install | PHP, database, web server | Python/Django, database, web server | **Not yet possible** | Aim: hosted store plus static pages. No setup guide or hosted adapter |
+| Sign-in | Yes | Yes | **No** | Needs the hosted service |
+| Submission with metadata | Yes | Yes | Yes | Fixed fields; no custom metadata |
+| Revision rounds | Yes | Yes | Yes | |
+| Anonymity models | Three | Four | Three | Chosen per journal |
+| Reviewer joins by one-click link | Yes (optional) | Yes (default) | **No** | Needs the hosted service |
+| Automatic e-mail and reminders | Yes | Yes | **No** | Messages are prepared; an editor sends them |
+| Custom review forms | Yes | Yes | No | Not added: two boxes and a recommendation cover the basic need |
+| Conflicts of interest | Partly (statements) | Partly (statements) | Yes | Statements, plus enforced recusal of editors and reviewers. Editor recusal handling was not found in the other two |
+| Handling editor | Yes, with auto-assign | Yes, with auto-assign | Partly | Manual only |
+| Copyediting and production stages | Yes | Yes | No | Not added: small journals can do this outside and upload the final file |
+| Published formats | PDF, HTML, XML, others | PDF, HTML, JATS | Partly | One file per article; no HTML full text or JATS |
+| Issues | Yes | Yes | Partly | Volume and issue numbers only; no issue pages |
+| Corrections and retractions | Partly (new versions) | Partly (notes, article types) | Yes, as notices | No replacement versions of the file |
+| DOI registration | Crossref, DataCite | Crossref, DataCite | No | A DOI can be entered; registration is manual |
+| Google Scholar tags | Plugin | Yes | Yes | In the exported site; not yet checked by Scholar |
+| OAI-PMH | Yes | Yes | No | Needs a server function |
+| DOAJ export | Yes | Plugin | No | A website checklist only; metadata upload not built |
+| ORCID | Verified sign-in | Verified sign-in | Partly | Typed in, not verified |
+| ROR, CRediT, funding | Mostly yes | Yes | Partly | Free-text affiliation and funding |
+| Multilingual and right-to-left | Yes | Partly | **No** | Right-to-left layout preview only; English text |
+| Usage statistics | Yes | Yes | No | Static hosts or an analytics service can count visits |
+| Import from another system | Yes | Includes an OJS importer | **No** | Needed before moving any existing journal |
+| Long-term preservation | LOCKSS, CLOCKSS, PKP PN | LOCKSS, Portico | No | Exported files can be deposited by hand |
+| Accessibility | Own report lists critical gaps in 3.5 editor screens | No report found for 1.8.4 | Untested | Some checks only; no screen reader testing |
+| Payments | Yes | Partly | No | Not added: not needed by journals without charges |
+| Plugins | Yes | Yes | No | Deliberately left out |
+| Discussions within a paper | Yes | Partly | No | Not added: e-mail serves a small team |
+| Public site works without a running application | No | No | Yes | Plain files from the export |
+
+## What indexes ask for
+
+DOAJ (https://doaj.org/apply/guide/) and Google Scholar
+(https://scholar.google.com/intl/en/scholar/inclusion.html), as read on the date
+above.
+
+| Requirement | plainjournal export |
+|---|---|
+| One address per article, full text free | Yes |
+| Plain HTML links to every article | Yes |
+| `citation_title`, author, date, journal, ISSN, volume, issue, pages | Yes |
+| `citation_pdf_url`, absolute, same folder | Yes, for PDF files |
+| PDF searchable and at most 5 MB | Size limited to 5 MB; searchability not checked |
+| ISSN, publisher, board, peer review, licence, fees shown | Pages exist; the journal must write them, and the screen lists what is missing |
+| Dates received and accepted | Yes |
+| At least two reviewers per article (DOAJ) | **Not enforced** |
+| Publishing history, endogeny limits | Not checked |
+| Archiving, persistent identifiers (recommended) | Manual |
+
+## What was added from this comparison, and what was not
+
+Added because a small journal needs it: revision rounds, published file and
+article pages, corrections and retractions, Scholar tags and static site, journal
+statements, affiliations, ORCID, competing interests, funding, reviewer and staff
+management, handling editor, prepared messages.
+
+Still needed before real use, in order: hosted service with sign-in and file
+storage; automatic e-mail; import from OJS; DOI deposit and DOAJ metadata export;
+translation. Left out on purpose: payments, plugins, production stages, in-system
+discussions, custom review forms.
+
+## Sources
+
+OJS: https://pkp.sfu.ca/software/ojs/download/ ,
+https://docs.pkp.sfu.ca/learning-ojs/editorial-workflow/en/review ,
+https://docs.pkp.sfu.ca/learning-ojs/journal-managers/en/ ,
+https://docs.pkp.sfu.ca/acr-vpat/en/ , https://github.com/pkp/ojs/tree/3_5_0-6
+
+Janeway: https://github.com/openlibhums/janeway/releases ,
+https://janeway.readthedocs.io/en/latest/ ,
+https://github.com/openlibhums/janeway/tree/v1.8.4/src

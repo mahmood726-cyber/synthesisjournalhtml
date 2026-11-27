@@ -53,8 +53,18 @@ covered by the local tests; the fixes have not been reviewed again.
 | Errors not tied to the field that caused them | **Open** |
 | Screen reader behaviour, text spacing | **Not tested** |
 
-## Also open
+## Later changes (same day)
 
-Sign-in, inviting people and managing the reviewer list, e-mail and reminders,
-resubmission after revisions (the largest gap for real use), published full text,
-withdrawal, lifting a conflict, translations, and a slow first load of the demo.
+Since these tables were written, the following open items were addressed and are
+covered by local tests, without a further independent review: revised versions and
+withdrawal; corrections and retractions; appointments traced through a second
+manager; invitations overtaking a decision; unanswered invitations; paging for
+long lists; handling editor; error messages marking the box at fault; reviewer
+list and staff management; prepared e-mails; published file and public website.
+
+## Still open
+
+Sign-in and a hosted service, sending e-mail, row estimates revealing review
+volume, linking the withheld-paper alert, screen reader and text-spacing testing,
+translations, lifting an authorship conflict, a slow first load of the demo, and
+the gaps listed in `docs/benchmark.md`.

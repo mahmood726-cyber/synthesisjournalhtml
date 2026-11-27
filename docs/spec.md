@@ -48,31 +48,27 @@ Supabase is the intended first host; it has not been set up or tested.
   publication. A decision closes open review requests and is refused if the
   reviews changed since the editor looked, or if the version is stale.
 
-## Not covered by step 1
+## Not covered
 
 - Hosted service behaviour: sign-in, two-step verification, file storage
-  policies, the API layer, backups.
-- Hidden author names inside uploaded files, titles or abstracts.
+  policies, the API layer, backups. A hosted file store must enforce
+  `app.may_upload`, call `app.record_upload`, serve private files only to those
+  who can read them and published article files to everyone, check file contents,
+  and clean up replaced files.
+- Sending e-mail (messages are prepared only), account sign-up, invitations.
+- Hidden author names inside uploaded files, titles, abstracts or replies.
 - Linking a co-author's account to a paper (needs a verified e-mail).
-- Resubmission after "revisions requested"; withdrawing a paper.
-- Lifting a declared conflict; correcting or retracting a published article.
+- DOI registration, OAI-PMH, DOAJ metadata upload, JATS, HTML full text, issue
+  pages, import from other systems, translations.
 - Rate limits, data deletion and retention duties.
-- A conflict hidden behind a different e-mail address and not declared,
-  including plus-addresses and provider aliases.
-- A conflicted manager appointing a second manager who then appoints an editor
-  for the same paper. The log records the grants; the rules do not prevent it.
-- An author listing editors as co-authors shuts them out of that paper, and can
-  freeze a listed manager's role changes until it is decided. This is reported,
-  not prevented. A journal with one manager needs a second for these cases.
-- Addresses outside printable ASCII are refused.
+- A conflict hidden behind a different e-mail address and not declared.
+- If every manager is conflicted on an open paper, role changes need whoever runs
+  the database.
 - Unverified against a real hosted service: row estimates (`count=planned`) may
-  reveal how often a value occurs in rows the caller cannot read; two locking
-  rules cannot be tested on a single-connection database; table ownership and
-  default grants differ from the imitation.
-- A hosted file store must enforce `app.may_upload`, call `app.record_upload`,
-  serve only files the caller can read, never show uploader details to reviewers,
-  and clean up replaced files. Only the demo's stand-in does this so far.
-- Deleting accounts that records refer to.
+  reveal how often a value occurs in rows the caller cannot read; locking rules
+  cannot be tested on a single-connection database.
+- Rules added after the second review round (revisions, publishing, people,
+  messages) have had **no independent review**.
 
 ## Independent review of step 1 (2026-11-27)
 
@@ -92,24 +88,18 @@ the rules.
 
 | Target | Measure | Status |
 |---|---|---|
-| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 74 tests pass, 19 of 19 weakened rules caught, 15 browser tests pass; hosted: not run |
+| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 97 tests and 17 browser tests pass; hosted: not run |
 | Setup under 30 minutes | A non-technical person follows the guide, timed | not started |
 | Submission under 5 minutes | Timed with new users, same task in OJS | not started |
 | Reviewer accepts in 2 actions, phone friendly | Browser test and user trial | not started |
 | Accessibility WCAG 2.2 AA | Automated checks and keyboard review | not started |
 | Everything exportable | One action; re-import into an empty site | not started |
 
-## Step 2 screens (local, 2026-11-27)
+## Screens (local)
 
-Author, reviewer, editor and public pages for submit, invite, review, decide and
-publish. `npm run test:ui` (11 tests, Edge) passes, including: no author names on
-the reviewer's page, a conflicted editor not listing the paper, typed HTML shown
-as text, no outside requests, and fit on a phone in dark and right-to-left looks.
-
-Not built: sign-in, inviting people or managing the reviewer list, e-mails and
-reminders, resubmission after revisions, a published file (only title, abstract
-and authors become public), deleting drafts, translations (right-to-left is a
-layout preview with English text), and a full accessibility audit.
+Author, reviewer, editor, manager and public pages for the whole journey from
+submission through revision to publication, correction and retraction, plus a
+static website export. `npm run test:ui` runs it in Edge.
 
 ## Second review round (2026-11-27)
 
@@ -172,6 +162,8 @@ Net-new: all of step 1. No OJS, Janeway or other system's code is copied.
 | People, journals, papers in tests | Made up, created per test run |
 | Hosted-service grants and `auth.uid()` | Imitated by `tests/hosted-shim.sql` |
 | Comparison table | Fixed text from research on the date above |
+
+A comparison with OJS and Janeway is in `docs/benchmark.md`.
 
 ## Open decisions
 

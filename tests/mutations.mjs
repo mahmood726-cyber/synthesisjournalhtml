@@ -43,6 +43,11 @@ const mutations = {
 		language sql stable security definer set search_path = pg_catalog, pg_temp
 		as 'select app.is_author(p_submission) or app.has_role((select journal_id from public.submissions
 		where id = p_submission), array[''manager'', ''editor''])'`,
+	'unsent revisions visible': `create policy weak on public.files for select to authenticated
+		using (app.can_edit(submission_id))`,
+	'messages readable': 'create policy weak on public.messages for select to authenticated using (true)',
+	'handling editor readable': 'create policy weak on public.handling for select to authenticated using (true)',
+	'statements readable': 'create policy weak on public.statements for select to authenticated using (true)',
 	'new function left open': `create function public.leak() returns setof public.reviews
 		language sql security definer as 'select * from public.reviews'`,
 };

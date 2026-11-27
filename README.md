@@ -2,9 +2,11 @@
 
 Early work on a journal system: plain HTML in front of a secure hosted store.
 
-**What exists:** the access rules for submission, peer review and publication,
-screens for authors, reviewers, editors and the public, and a demo that runs the
-rules inside your browser. Nothing is deployed and it has not been run on a
+**What exists:** the access rules for submission, peer review, revision and
+publication; screens for authors, reviewers, editors, managers and the public; an
+export of the public journal as plain web pages; and a demo that runs the rules
+inside your browser. See `docs/benchmark.md` for what OJS and Janeway do that this
+does not. Nothing is deployed and it has not been run on a
 hosted service. **Do not put real manuscripts in it.**
 
 ## Try the demo
@@ -25,7 +27,7 @@ everything, including the other people's records, is inside your own browser.
 ```
 npm test             # access rules, in-memory Postgres (about a minute)
 npm run test:ui      # one manuscript's journey in Edge (set BROWSER_CHANNEL=chrome for Chrome)
-npm run test:teeth   # weakens rules in turn; tests must fail (about 25 minutes)
+npm run test:teeth   # weakens rules in turn; tests must fail (about 45 minutes)
 ```
 
 `db/migrations/` holds the rules. `db/local/hosted-shim.sql` imitates a Supabase
