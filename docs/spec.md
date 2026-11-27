@@ -104,8 +104,8 @@ as text, no outside requests, and fit on a phone in dark and right-to-left looks
 Not built: sign-in, inviting people or adding reviewers, e-mails and reminders,
 resubmission after revisions, a published file (only title, abstract and authors
 become public), editing or deleting drafts, translations (right-to-left is a
-layout preview with English text), any accessibility audit beyond labels and
-keyboard-usable controls.
+layout preview with English text), and any accessibility audit: only form labels
+are checked; keyboard use and screen readers are untested.
 
 The reviewer list and publication rules (migration 0004) have not had the
 independent review.
