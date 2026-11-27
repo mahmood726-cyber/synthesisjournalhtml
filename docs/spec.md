@@ -59,8 +59,8 @@ Supabase is the intended first host; it has not been set up or tested.
 - Rate limits, data deletion and retention duties.
 - A conflict hidden behind a different e-mail address and not declared,
   including plus-addresses and provider aliases.
-- A manager appointing a friend or a second account BEFORE submitting. The log
-  records the grant; it cannot prevent it.
+- A conflicted manager appointing a second manager who then appoints an editor
+  for the same paper. The log records the grants; the rules do not prevent it.
 - An author listing editors as co-authors shuts them out of that paper, and can
   freeze a listed manager's role changes until it is decided. This is reported,
   not prevented. A journal with one manager needs a second for these cases.
@@ -69,9 +69,9 @@ Supabase is the intended first host; it has not been set up or tested.
   reveal how often a value occurs in rows the caller cannot read; two locking
   rules cannot be tested on a single-connection database; table ownership and
   default grants differ from the imitation.
-- File storage (step 2) must not show uploader details to reviewers, must serve
-  only the permitted file kind, must forbid overwriting after submission, and
-  submission must check that the file really exists.
+- A hosted file store must enforce `app.may_upload`, call `app.record_upload`,
+  serve only files the caller can read, never show uploader details to reviewers,
+  and clean up replaced files. Only the demo's stand-in does this so far.
 - Deleting accounts that records refer to.
 
 ## Independent review of step 1 (2026-11-27)
@@ -92,7 +92,7 @@ the rules.
 
 | Target | Measure | Status |
 |---|---|---|
-| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 57 tests pass; weakened rules caught (15 in a full run, the 2 newer ones run separately); hosted: not run |
+| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 74 tests pass, 19 of 19 weakened rules caught, 15 browser tests pass; hosted: not run |
 | Setup under 30 minutes | A non-technical person follows the guide, timed | not started |
 | Submission under 5 minutes | Timed with new users, same task in OJS | not started |
 | Reviewer accepts in 2 actions, phone friendly | Browser test and user trial | not started |
@@ -106,14 +106,10 @@ publish. `npm run test:ui` (11 tests, Edge) passes, including: no author names o
 the reviewer's page, a conflicted editor not listing the paper, typed HTML shown
 as text, no outside requests, and fit on a phone in dark and right-to-left looks.
 
-Not built: sign-in, inviting people or adding reviewers, e-mails and reminders,
-resubmission after revisions, a published file (only title, abstract and authors
-become public), editing or deleting drafts, translations (right-to-left is a
-layout preview with English text), and any accessibility audit: only form labels
-are checked; keyboard use and screen readers are untested.
-
-The reviewer list and publication rules (migration 0004) have not had the
-independent review.
+Not built: sign-in, inviting people or managing the reviewer list, e-mails and
+reminders, resubmission after revisions, a published file (only title, abstract
+and authors become public), deleting drafts, translations (right-to-left is a
+layout preview with English text), and a full accessibility audit.
 
 ## Second review round (2026-11-27)
 
