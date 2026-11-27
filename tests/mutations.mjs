@@ -58,11 +58,13 @@ const mutations = {
 	'upload slot for anyone': `create or replace function public.upload_slot(p_path text) returns text
 		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select ''pdf''::text'`,
 	'anyone takes mail': 'grant execute on function public.store_claim_mail(integer) to authenticated',
-	'anyone switches mail on': `create or replace function app.has_role(p_journal uuid, p_roles text[]) returns boolean
-		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select true'`,
+	'anyone switches mail on': `create or replace function public.set_automatic_mail(p_journal uuid, p_on boolean)
+		returns void language sql security definer set search_path = pg_catalog, pg_temp
+		as 'update public.journals set mail_since = case when p_on then clock_timestamp() end where id = p_journal'`,
 	'old mail sent too': `create function app.backdate() returns trigger language plpgsql security definer
 		set search_path = pg_catalog, pg_temp as $f$ begin
 		if new.mail_since is not null then new.mail_since := '2000-01-01'; end if; return new; end $f$;
+		revoke execute on function app.backdate() from public;
 		create trigger backdate before update on public.journals for each row execute function app.backdate()`,
 	'decisions not held': 'drop trigger hold_decision on public.messages',
 	'notices to anyone': `create or replace function app.handles(p_submission uuid, p_email text) returns boolean
