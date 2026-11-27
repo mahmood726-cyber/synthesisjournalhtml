@@ -200,8 +200,20 @@ h3.title { font-size: 1.35rem; }
 .masthead h1 { font-size: clamp(2rem, 5vw, 3.1rem); margin-block: 0 0.4rem; }
 .authors { list-style: none; padding: 0; }
 
+/* --- Tables, for reports */
+.scroll { overflow-x: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 0.75rem; box-shadow: var(--shade); }
+table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+caption { text-align: start; padding: 0.7rem 1rem 0.25rem; color: var(--quiet); }
+th, td { text-align: start; padding: 0.55rem 1rem; border-block-start: 1px solid var(--line); vertical-align: top; }
+thead th { font-weight: 650; }
+tbody th { font-weight: 500; }
+td { font-variant-numeric: tabular-nums; }
+.stops.figures li > div { padding: 0.65rem 0.8rem 0.75rem; }
+.stops strong { font-variant-numeric: lining-nums; }
+
 /* --- Forms and controls */
 form { display: grid; gap: 1.1rem; max-width: 42rem; justify-items: start; }
+form.group { max-width: 48rem; margin-block-end: 0.9rem; }
 form.inline { display: flex; flex-wrap: wrap; align-items: end; max-width: none; }
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.3rem; width: 100%; justify-items: start; }
 .field label { font-weight: 600; }

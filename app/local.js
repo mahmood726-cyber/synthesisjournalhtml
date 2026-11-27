@@ -48,6 +48,7 @@ async function start() {
 		name: about.journal.name,
 		mail: about.mail,
 		accounts: auth,
+		usage: () => (auth.user() ? auth.usage() : []),
 		viewer: () => {
 			const user = auth.user();
 			account(user);

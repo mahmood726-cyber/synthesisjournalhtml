@@ -31,7 +31,8 @@ test('visitors can read only journals and published articles', async () => {
 		join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
 		where c.relkind in ('r', 'v', 'm') and has_table_privilege('anon', c.oid, 'SELECT')
 		order by 1`),
-		[{relname: 'article_notices'}, {relname: 'articles'}, {relname: 'journals'}]);
+		[{relname: 'article_notices'}, {relname: 'articles'}, {relname: 'issues'}, {relname: 'journals'},
+			{relname: 'sections'}]);
 });
 
 test('visitors can run no function', async () => {
@@ -85,8 +86,10 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.author_names',
 		'public.cancel_assignment',
 		'public.change_due_date',
+		'public.classify',
 		'public.create_submission',
 		'public.declare_conflict',
+		'public.delete_section',
 		'public.describe_submission',
 		'public.grant_role',
 		'public.import_article',
@@ -107,6 +110,8 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.retry_message',
 		'public.reviewer_choices',
 		'public.revoke_role',
+		'public.save_issue',
+		'public.save_section',
 		'public.set_automatic_mail',
 		'public.submit_review',
 		'public.submit_revision',

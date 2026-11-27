@@ -58,6 +58,7 @@ export function createServerSite({base = '', storage = browserStorage(), fetch =
 		changePassword: async (current, next) => keep(await ask('password', {current, next})),
 		emailLink: (email) => ask('email-link', {email}),
 		invite: (email, {role = 'author', name = ''} = {}) => ask('invite', {email, role, name}),
+		usage: async () => (await ask('usage')).rows,
 	};
 
 	const store = {

@@ -69,6 +69,13 @@ const mutations = {
 	'decisions not held': 'drop trigger hold_decision on public.messages',
 	'notices to anyone': `create or replace function app.handles(p_submission uuid, p_email text) returns boolean
 		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select true'`,
+	'anyone arranges sections': `create or replace function public.save_section(p_journal uuid, p_section uuid,
+		p_name text, p_policy text, p_position integer, p_open boolean) returns uuid language sql security definer
+		set search_path = pg_catalog, pg_temp as 'insert into public.sections (journal_id, name) values (p_journal, p_name) returning id'`,
+	'anyone classifies': `create or replace function public.classify(p_submission uuid, p_section uuid, p_keywords text[])
+		returns void language sql security definer set search_path = pg_catalog, pg_temp
+		as 'update public.submissions set section_id = p_section, keywords = p_keywords where id = p_submission'`,
+	'sections optional': 'drop trigger require_section on public.submissions',
 	'new function left open': `create function public.leak() returns setof public.reviews
 		language sql security definer as 'select * from public.reviews'`,
 };
@@ -76,7 +83,7 @@ const mutations = {
 // Pass names as arguments to run only those
 const only = process.argv.slice(2);
 const FILES = ['tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs', 'tests/hosted.test.mjs',
-	'tests/mail.test.mjs'];
+	'tests/mail.test.mjs', 'tests/features.test.mjs'];
 
 /** Runs one test file and stops as soon as the answer is known */
 const run = (file, sql) => new Promise((resolve) => {

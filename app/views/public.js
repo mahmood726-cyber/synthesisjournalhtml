@@ -1,26 +1,36 @@
 import {h, day, empty} from '../ui.js';
-import {ABOUT} from '../site.js';
+import {ABOUT, heading} from '../site.js';
+import {issuesOf, issueName} from '../issues.js';
+import {ris} from '../cite.js';
 import {TYPES} from './files.js';
 
 export async function journalHome({store, journal}) {
-	const [articles, notices] = await Promise.all([
-		store.select('articles', {journal_id: journal.id}), store.select('article_notices')]);
+	const [articles, notices, notes] = await Promise.all([
+		store.select('articles', {journal_id: journal.id}), store.select('article_notices'),
+		store.select('issues', {journal_id: journal.id})]);
 	articles.sort((a, b) => b.published_at - a.published_at);
 	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
+	const list = (chosen) => h('ul', {class: 'articles'}, chosen.map((a) =>
+		h('li', {},
+			h('h3', {class: 'title', dir: 'auto'},
+				h('a', {href: `#/article/${a.submission_id}`},
+					retracted.has(a.submission_id) ? `Retracted: ${a.title}` : a.title)),
+			h('p', {class: 'by', dir: 'auto'}, a.authors.join(', ')),
+			h('p', {class: 'muted'}, `${a.section ? `${a.section}. ` : ''}Published ${day(a.published_at)}`))));
+	const issues = issuesOf(articles, notes);
+	const loose = articles.filter((a) => !a.volume && !a.issue);
 	return [
 		h('div', {class: 'masthead'},
 			h('h1', {dir: 'auto'}, journal.name),
 			h('p', {class: 'lead'}, 'Open-access articles. Anyone can read this page without signing in.'),
 			journal.issn && h('p', {class: 'muted'}, `ISSN ${journal.issn}`)),
-		h('h2', {}, 'Published articles'),
-		articles.length === 0 && empty('Nothing has been published yet.'),
-		h('ul', {class: 'articles'}, articles.map((a) =>
-			h('li', {},
-				h('h3', {class: 'title', dir: 'auto'},
-					h('a', {href: `#/article/${a.submission_id}`},
-						retracted.has(a.submission_id) ? `Retracted: ${a.title}` : a.title)),
-				h('p', {class: 'by', dir: 'auto'}, a.authors.join(', ')),
-				h('p', {class: 'muted'}, `Published ${day(a.published_at)}`)))),
+		journal.about?.news && h('section', {class: 'note'}, h('h2', {}, 'Announcements'),
+			h('p', {class: 'prose', dir: 'auto'}, journal.about.news)),
+		(loose.length > 0 || articles.length === 0) && [h('h2', {}, 'Published articles'),
+			articles.length === 0 ? empty('Nothing has been published yet.') : list(loose)],
+		issues.map((issue) => [h('h2', {dir: 'auto'}, issueName(issue)),
+			issue.description && h('p', {class: 'prose', dir: 'auto'}, issue.description),
+			list(issue.articles)]),
 		h('p', {}, h('a', {href: '#/about'}, 'About the journal')),
 	];
 }
@@ -29,8 +39,8 @@ export async function aboutPage({journal}) {
 	return [
 		h('h1', {}, `About ${journal.name}`),
 		journal.issn && h('p', {}, `ISSN ${journal.issn}`),
-		ABOUT.filter(([key]) => journal.about?.[key]).map(([key, label]) => [
-			h('h2', {}, label.split(':')[0].split(' (')[0]),
+		ABOUT.filter(([key]) => key !== 'news' && journal.about?.[key]).map(([key, label]) => [
+			h('h2', {}, heading(label)),
 			h('p', {class: 'prose', dir: 'auto'}, journal.about[key])]),
 		journal.contact_email && [h('h2', {}, 'Contact'), h('p', {}, journal.contact_email)],
 		Object.keys(journal.about ?? {}).length === 0 && empty('The journal has not written this page yet.'),
@@ -55,8 +65,18 @@ export async function articlePage(ctx, id) {
 		link.remove();
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}, {stay: true});
+	const cite = () => {
+		const text = ris(ctx.journal, article, '');
+		const url = URL.createObjectURL(new Blob([text], {type: 'application/x-research-info-systems'}));
+		const link = h('a', {href: url, download: 'citation.ris'});
+		document.body.append(link);
+		link.click();
+		link.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	};
 	return [
 		h('p', {}, h('a', {href: '#/'}, ctx.journal.name)),
+		article.section && h('p', {class: 'muted', dir: 'auto'}, article.section),
 		h('h1', {class: 'title', dir: 'auto'}, retracted ? `Retracted: ${article.title}` : article.title),
 		notices.map((n) => h('div', {class: n.kind === 'retraction' ? 'alert' : 'note'},
 			h('h2', {}, `${n.kind === 'retraction' ? 'Retraction' : 'Correction'}, ${day(n.published_at)}`),
@@ -68,8 +88,10 @@ export async function articlePage(ctx, id) {
 		article.file_path && h('p', {}, h('button', {type: 'button', onclick: download},
 			`Download article (${article.file_extension.toUpperCase()})`)),
 		article.imported && h('p', {class: 'muted'}, 'Imported from the journal’s earlier system.'),
-		[['Abstract', article.abstract], ['Competing interests', article.competing_interests], ['Funding', article.funding]]
+		[['Abstract', article.abstract], ['Keywords', (article.keywords ?? []).join(', ')],
+			['Competing interests', article.competing_interests], ['Funding', article.funding]]
 			.filter(([, text]) => text).map(([title, text]) => [h('h2', {}, title), h('p', {class: 'prose', dir: 'auto'}, text)]),
 		h('p', {}, `Licence: ${article.licence ?? 'not stated'}`),
+		h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: cite}, 'Download citation (RIS)')),
 	];
 }

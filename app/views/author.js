@@ -1,5 +1,6 @@
 import {h, field, track, statusMark, empty, day, NEXT, turn, goTo, step} from '../ui.js';
 import {fileList, addFile, readFile, KIND, ACCEPT} from './files.js';
+import {classFields} from './classify.js';
 
 async function myPapers({store, journal}) {
 	const mine = await store.select('submission_authors', {user_id: store.userId});
@@ -40,6 +41,8 @@ const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[
 const part = (title, ...fields) => h('div', {class: 'group'}, h('h2', {}, title), fields);
 
 export async function newPaper(ctx) {
+	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
+	const kind = classFields(sections.filter((x) => x.open));
 	const rows = h('div', {class: 'coauthors'});
 	let draft;
 	const renumber = () => rows.querySelectorAll('legend')
@@ -69,6 +72,7 @@ export async function newPaper(ctx) {
 		const data = new FormData(form);
 		const myName = data.get('myName');
 		const coauthors = data.getAll('coName').map((name, i) => ({name, email: data.getAll('coEmail')[i]}));
+		const chosen = kind.read(form);
 		// Everything is checked before anything is saved
 		ctx.attempt(async () => {
 			const emails = [ctx.person.email, ...coauthors.map((c) => c.email.trim().toLowerCase())];
@@ -102,6 +106,9 @@ export async function newPaper(ctx) {
 				}
 				draft.clear();
 				try {
+					if (chosen.p_section || chosen.p_keywords.length) {
+						await ctx.store.rpc('classify', {p_submission: id, ...chosen});
+					}
 					await addFile(ctx.store, id, 'manuscript', files[0]);
 					await addFile(ctx.store, id, 'anonymised_manuscript', files[1]);
 					await ctx.store.rpc('submit_submission', {p_submission: id});
@@ -116,9 +123,12 @@ export async function newPaper(ctx) {
 		}, {stay: true});
 	}},
 		h('p', {class: 'muted'}, 'All boxes are needed unless marked optional. Your text is saved in this browser as you type; files are not.'),
+		ctx.journal.about?.guidelines && h('details', {}, h('summary', {}, 'Author guidelines'),
+			h('p', {class: 'prose', dir: 'auto'}, ctx.journal.about.guidelines)),
 		part('The paper',
 		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto'})),
-		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto'}))),
+		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto'})),
+		kind.view),
 		part('Authors',
 		field('Your name as it should appear', h('input', {name: 'myName', required: true, maxlength: 200, dir: 'auto', value: ctx.person.name}),
 			'You are listed first. Any writing system is fine.'),
@@ -180,7 +190,7 @@ function detailsForm(ctx, paper, authors, statement) {
 	return {form, save, draft: () => draft, view: [h('h2', {}, 'Author details and statements'), form]};
 }
 
-function draftEditor(ctx, paper, authors, files, statement) {
+function draftEditor(ctx, paper, authors, files, statement, sections) {
 	const id = paper.id;
 	const upload = (kind, hint) => {
 		const current = files.find((f) => f.kind === kind);
@@ -202,19 +212,28 @@ function draftEditor(ctx, paper, authors, files, statement) {
 		field('Co-author e-mail', h('input', {name: 'email', type: 'email', required: true})),
 		h('button', {type: 'submit', class: 'quiet'}, 'Add co-author'));
 	const details = detailsForm(ctx, paper, authors, statement);
+	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
+	const classForm = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		ctx.attempt(saveKind, {done: 'Saved.'});
+	}}, kind.view, h('button', {type: 'submit', class: 'quiet'}, sections.length ? 'Save section and keywords' : 'Save keywords'));
+	const saveKind = () => ctx.store.rpc('classify', {p_submission: id, ...kind.read(classForm)});
 	// Sending saves what is in the boxes first, so nothing typed is left behind
 	const send = () => {
-		if (!details.form.reportValidity()) return;
+		if (!classForm.reportValidity() || !details.form.reportValidity()) return;
 		ctx.confirm(
 			`Send “${paper.title}” to the journal with these authors: ${authors.map((a) => a.full_name).join(', ')}? You cannot change it after sending.`,
 			'Submit manuscript',
 			() => ctx.attempt(async () => {
 				await details.save();
+				await saveKind();
 				await ctx.store.rpc('submit_submission', {p_submission: id});
 			}, {done: 'Submitted.', draft: details.draft()}));
 	};
 
 	return h('section', {},
+		h('h2', {}, sections.length ? 'Section and keywords' : 'Keywords'),
+		classForm,
 		h('h2', {}, 'Authors'),
 		h('ul', {class: 'rows'}, authors.map((a) => h('li', {},
 			h('span', {dir: 'auto'}, a.full_name), ` (${a.email}) `,
@@ -300,7 +319,8 @@ export async function authorPaper(ctx, id) {
 	const reference = h('p', {class: 'muted'}, `Started ${day(paper.created_at)}. Reference ${paper.id.slice(0, 8)}.`);
 	if (draft) {
 		return [top, reference, h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
-			draftEditor(ctx, paper, authors, files, statement)];
+			draftEditor(ctx, paper, authors, files, statement,
+				await ctx.store.select('sections', {journal_id: ctx.journal.id}))];
 	}
 	const work = [
 		h('p', {class: 'by', dir: 'auto'}, authors.map((a) => a.full_name).join(', ')),

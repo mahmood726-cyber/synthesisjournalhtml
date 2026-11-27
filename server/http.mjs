@@ -11,11 +11,14 @@ import {MAX_STORED_BYTES} from '../app/filetype.js';
 import {accounts, address as checkAddress, checkPassword, hashPassword, limiter, Refused} from './accounts.mjs';
 import {files} from './files.mjs';
 import {publicSite} from './public-site.mjs';
+import {oai} from './oai.mjs';
 
 const app = fileURLToPath(new URL('../app/', import.meta.url));
 const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
 	'.css': 'text/css; charset=utf-8'};
 const MAX_JSON_BYTES = 1024 * 1024;
+// Programs that fetch pages without a person reading them
+const ROBOT = /bot|crawl|spider|slurp|preview|fetch|curl|wget|python|monitor|^$/i;
 const HEADERS = {
 	'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 	'X-Content-Type-Options': 'nosniff',
@@ -59,7 +62,15 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 	let own;
 	let home;
 	let pages;
+	let harvest;
 
+	/** Adds one to an article's views or downloads for today; no reader is recorded */
+	async function counted(request, {id, kind}) {
+		if (request.method !== 'GET' || ROBOT.test(request.headers['user-agent'] ?? '')) return;
+		const column = kind === 'views' ? 'views' : 'downloads';
+		await data.own(`insert into local.usage (day, submission_id, ${column}) values (current_date, $1, 1)
+			on conflict (day, submission_id) do update set ${column} = local.usage.${column} + 1`, [id]);
+	}
 	const journal = async () => (await data.own('select id, slug, name from public.journals order by slug limit 1'))[0];
 	/** Who is asking. A forwarding proxy on this computer says; nobody else can. */
 	const from = (request) => (publicAddress && request.headers['x-forwarded-for']?.split(',').at(-1).trim())
@@ -210,6 +221,17 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			return session;
 		},
 
+		'POST usage': async ({request}) => {
+			const user = await signedIn(request);
+			const found = await journal();
+			const [staff] = await data.asUser(user.id,
+				'select 1 from public.journal_roles where journal_id = $1 and user_id = $2 limit 1', [found.id, user.id]);
+			if (!staff) throw new Refused('not allowed', 403);
+			return {rows: await data.own(`select submission_id, sum(views)::int as views, sum(downloads)::int as downloads,
+				coalesce(sum(views) filter (where day > current_date - 30), 0)::int as recent
+				from local.usage group by submission_id`)};
+		},
+
 		'POST select': async ({request, input}) => {
 			const user = await who(request);
 			const {select} = makeVerbs((sql, params) => data.asUser(user?.id, sql, params));
@@ -253,11 +275,24 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			// A web page elsewhere must not reach this server under another name
 			if (!hosts.has(request.headers.host)) return json(421, {message: 'unknown address'});
 			const url = new URL(request.url, home);
+			// The harvesting protocol allows a form to be posted as well as a GET
+			if (url.pathname === '/oai') {
+				let parameters = url.searchParams;
+				if (request.method === 'POST') {
+					parameters = new URLSearchParams(String(await body(request, 10_000)));
+				} else if (request.method !== 'GET' && request.method !== 'HEAD') {
+					return json(405, {message: 'GET or POST'});
+				}
+				const answered = await harvest(parameters);
+				return answered ? send(200, 'text/xml; charset=utf-8', answered)
+					: send(404, 'text/plain', 'The journal needs a contact address before indexes can collect its records.');
+			}
 			if (!url.pathname.startsWith('/api/')) {
 				if (request.method !== 'GET' && request.method !== 'HEAD') return json(405, {message: 'GET only'});
 				if (url.pathname === '/journal' || url.pathname.startsWith('/journal/')) {
 					if (url.pathname === '/journal') return send(308, 'text/plain', '', {Location: '/journal/'});
 					const found = await pages.get(url.pathname.slice('/journal/'.length));
+					if (found?.count) await counted(request, found.count);
 					return found ? send(200, found.type, found.content, found.headers)
 						: send(404, 'text/plain', 'not found');
 				}
@@ -294,6 +329,12 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			// Anything that may change what readers see
 			if (route === 'POST rpc' || route === 'POST setup') pages.changed();
 			if (route === 'GET file') {
+				// A reader taking a published article inside the app counts too
+				if (!request.headers.authorization) {
+					const [article] = await data.own('select submission_id as id from public.articles where file_path = $1',
+						[url.searchParams.get('path')]);
+					if (article) await counted(request, {id: article.id, kind: 'downloads'});
+				}
 				return send(200, 'application/octet-stream', result, {'Content-Disposition': 'attachment'});
 			}
 			return json(200, result);
@@ -318,6 +359,7 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 	own = new Set([`127.0.0.1:${actual}`, `localhost:${actual}`]);
 	hosts = new Set([...own, new URL(home).host]);
 	pages = publicSite({data, store, base: () => `${home}journal/`});
+	harvest = oai({data, base: () => home});
 	if (publicAddress && !await journal()) {
 		setupCode = (await readFile(codeFile, 'utf8').catch(() => '')).trim();
 		if (!setupCode) {

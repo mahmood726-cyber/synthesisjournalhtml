@@ -19,12 +19,13 @@ export function publicSite({data, store, base}) {
 		const {select} = makeVerbs((sql, params) => data.asUser(null, sql, params));
 		const [journal] = await select('journals');
 		if (!journal) return new Map();
-		const [articles, notices] = await Promise.all([
-			select('articles', {journal_id: journal.id}), select('article_notices')]);
+		const [articles, notices, issues] = await Promise.all([
+			select('articles', {journal_id: journal.id}), select('article_notices'),
+			select('issues', {journal_id: journal.id})]);
 		// Files are fetched when asked for; here only their places
 		const files = new Map(articles.filter((a) => a.file_path)
 			.map((a) => [a.submission_id, {place: a.file_path}]));
-		return buildSite({journal, articles, notices, files}, base());
+		return buildSite({journal, articles, notices, issues, files}, base());
 	}
 
 	return {
@@ -42,15 +43,18 @@ export function publicSite({data, store, base}) {
 			const content = pages.get(name);
 			if (content === undefined) return null;
 			const extension = path.extname(name);
+			// What to count: an article page seen, or its file taken
+			const article = /^articles\/([0-9a-f-]{36})\/(index\.html|article\.[a-z]+)$/.exec(name);
+			const count = article && {id: article[1], kind: article[2] === 'index.html' ? 'views' : 'downloads'};
 			if (content.place) {
-				return {content: await store.download(null, content.place),
+				return {count, content: await store.download(null, content.place),
 					type: FILE_TYPES[extension.slice(1)],
 					headers: {'Content-Security-Policy': POLICY,
 						// A PDF opens in the browser; anything else is saved
 						'Content-Disposition': extension === '.pdf' ? 'inline' : 'attachment'}};
 			}
-			return {content, type: PAGE_TYPES[extension], headers: {'Content-Security-Policy': POLICY,
-				'Cross-Origin-Resource-Policy': 'cross-origin'}};
+			return {count, content, type: PAGE_TYPES[extension] ?? 'application/x-research-info-systems',
+				headers: {'Content-Security-Policy': POLICY, 'Cross-Origin-Resource-Policy': 'cross-origin'}};
 		},
 	};
 }

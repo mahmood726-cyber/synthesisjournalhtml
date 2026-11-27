@@ -8,6 +8,8 @@ import {authorHome, newPaper, authorPaper} from './views/author.js';
 import {reviewHome, reviewOne} from './views/reviewer.js';
 import {editorHome, editorPaper} from './views/editor.js';
 import {importPage} from './views/import.js';
+import {contentsPage} from './views/contents.js';
+import {reportsPage} from './views/reports.js';
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -44,9 +46,10 @@ export function say(message, kind = 'ok', extra) {
  * @param {boolean} [site.mail]  whether this site can send e-mail
  * @param {{invite: (email: string, as?: object) => Promise<object>}} [site.accounts]  on sites
  *   that keep their own accounts
+ * @param {() => Promise<object[]>} [site.usage]  readers' figures, where counted
  */
 export function createShell({viewer, journalKey, name, page = () => null, links: ownLinks = () => [],
-	halted = () => false, mail = false, accounts}) {
+	halted = () => false, mail = false, accounts, usage}) {
 	// The link must move to the content, not change the address the pages are read from
 	$('.skip').addEventListener('click', (event) => {
 		event.preventDefault();
@@ -80,7 +83,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 				? (await store.select('journal_roles', {user_id: person.id, journal_id: journal.id})).map((r) => r.role)
 				: [];
 			const key = (name) => `${person?.id}.${name}`;
-			const ctx = {store, journal, person, roles, confirm, attempt, memory, mail, accounts,
+			const ctx = {store, journal, person, roles, confirm, attempt, memory, mail, accounts, usage,
 				keepDraft: (form, name) => keepDraft(form, key(name)),
 				savedDraft: (name) => savedDraft(key(name))};
 			const [, area = '', part, extra] = location.hash.split('/');
@@ -101,7 +104,8 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 			} else if (area === 'reviews' && person) {
 				view = part ? reviewOne(ctx, part) : reviewHome(ctx);
 			} else if (area === 'editor' && roles.length) {
-				const pages = {messages: messagesPage, people: peoplePage, journal: journalPage, import: importPage};
+				const pages = {messages: messagesPage, people: peoplePage, journal: journalPage, import: importPage,
+					contents: contentsPage, reports: reportsPage};
 				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
 					: part ? editorPaper(ctx, part) : editorHome(ctx);
 			} else if (area === 'article' && part) {

@@ -5,6 +5,7 @@ import {doajXml, crossrefXml} from '../deposit.js';
 
 const tabs = (current) => h('p', {class: 'tabs'},
 	[['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
+		['#/editor/contents', 'Sections and issues'], ['#/editor/reports', 'Reports'],
 		['#/editor/journal', 'Journal and website'], ['#/editor/import', 'Import']].map(([href, label]) =>
 		h('a', {href, 'aria-current': current === href ? 'page' : null}, label)));
 export {tabs};
@@ -20,7 +21,7 @@ function remember(key, value) {
 }
 
 /** Hands the person a file */
-function save(contents, type, name) {
+export function save(contents, type, name) {
 	const url = URL.createObjectURL(new Blob([contents], {type}));
 	const link = h('a', {href: url, download: name});
 	document.body.append(link);
@@ -212,7 +213,8 @@ export async function journalPage(ctx) {
 		field('ISSN', h('input', {name: 'issn', value: journal.issn ?? '', placeholder: '1234-5678'}), 'Leave empty until one is issued.'),
 		field('Contact e-mail', h('input', {name: 'contact', type: 'email', value: journal.contact_email ?? ''})),
 		ABOUT.map(([key, label]) => field(label,
-			h('textarea', {name: key, rows: key === 'board' ? 6 : 3, maxlength: 5000, dir: 'auto', value: journal.about?.[key] ?? ''}))),
+			h('textarea', {name: key, rows: ['board', 'guidelines'].includes(key) ? 6 : 3,
+				maxlength: key === 'guidelines' ? 20000 : 5000, dir: 'auto', value: journal.about?.[key] ?? ''}))),
 		h('button', {type: 'submit'}, 'Save journal details'));
 	if (manager) draft = ctx.keepDraft(settings, 'journal');
 
@@ -232,13 +234,14 @@ export async function journalPage(ctx) {
 		return value;
 	};
 	const build = () => ctx.attempt(async () => {
-		const [articles, notices] = await Promise.all([
-			ctx.store.select('articles', {journal_id: journal.id}), ctx.store.select('article_notices')]);
+		const [articles, notices, issues] = await Promise.all([
+			ctx.store.select('articles', {journal_id: journal.id}), ctx.store.select('article_notices'),
+			ctx.store.select('issues', {journal_id: journal.id})]);
 		const files = new Map();
 		for (const a of articles) {
 			if (a.file_path) files.set(a.submission_id, await ctx.store.download(a.file_path));
 		}
-		const archive = zip(buildSite({journal, articles, notices, files}, address()));
+		const archive = zip(buildSite({journal, articles, notices, issues, files}, address()));
 		save(archive, 'application/zip', 'journal-website.zip');
 	}, {stay: true, done: 'Website file created.'});
 

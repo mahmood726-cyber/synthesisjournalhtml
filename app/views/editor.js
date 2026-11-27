@@ -1,5 +1,6 @@
 import {h, field, due, day, isoDay, daysLeft, empty, statusMark, track, STATUS, RECOMMENDATION, dayFromNow, turn, goTo, step} from '../ui.js';
 import {fileList, addFile, ACCEPT} from './files.js';
+import {classFields} from './classify.js';
 import {tabs} from './manage.js';
 
 const PAGE = 50;
@@ -230,6 +231,22 @@ function handlingChoice(ctx, id, people, conflicts, handling) {
 	return field('Handling editor', select);
 }
 
+/** Which section a manuscript is for, and its keywords */
+function classification(ctx, paper, sections) {
+	const now = sections.find((x) => x.id === paper.section_id);
+	const words = paper.keywords.join(', ');
+	const editable = [...LIVE, 'accepted'].includes(paper.status) && paper.shown !== 'published';
+	if (!editable) {
+		return [now && h('p', {dir: 'auto'}, `Section: ${now.name}`), words && h('p', {dir: 'auto'}, `Keywords: ${words}`)];
+	}
+	const fields = classFields(sections, paper);
+	const form = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		ctx.attempt(() => ctx.store.rpc('classify', {p_submission: paper.id, ...fields.read(form)}), {done: 'Saved.'});
+	}}, fields.view, h('button', {type: 'submit', class: 'quiet'}, sections.length ? 'Save section and keywords' : 'Save keywords'));
+	return form;
+}
+
 function publishForm(ctx, paper, files) {
 	let draft;
 	const ready = files.find((f) => f.kind === 'published');
@@ -302,6 +319,7 @@ export async function editorPaper(ctx, id) {
 	}
 	const canInvite = LIVE.includes(paper.status);
 	const [statement] = await ctx.store.select('statements', {submission_id: id});
+	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 	const [people, [handling], notices] = await Promise.all([
 		ctx.store.rpc('journal_people', {p_journal: ctx.journal.id}),
 		ctx.store.select('handling', {submission_id: id}),
@@ -389,6 +407,7 @@ export async function editorPaper(ctx, id) {
 					() => addFile(ctx.store, id, 'anonymised_manuscript', cleaned.files[0]), {done: 'File saved.'})},
 				'Upload copy'))),
 		h('section', {}, handlingChoice(ctx, id, people, conflicts, handling)),
+		h('section', {}, h('h2', {}, sections.length ? 'Section and keywords' : 'Keywords'), classification(ctx, paper, sections)),
 		h('section', {},
 			h('details', {open: paper.shown === 'accepted'}, h('summary', {}, 'Author details and statements'),
 				h('ul', {class: 'authors'}, authors.map((a) => h('li', {dir: 'auto'}, a.full_name, a.email && ` (${a.email})`,

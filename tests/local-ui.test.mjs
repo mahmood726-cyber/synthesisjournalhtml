@@ -69,6 +69,18 @@ test('the first visit sets up the journal', async () => {
 	await shot(manager, '2-todo');
 });
 
+test('the manager makes a section', async () => {
+	await manager.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
+	await manager.getByRole('link', {name: 'Sections and issues'}).click();
+	await manager.getByLabel('Name of new section').fill('Research');
+	await manager.getByLabel('What belongs in it (new section)').fill('Original studies.');
+	await manager.getByRole('button', {name: 'Add section'}).click();
+	await message(manager, 'Section saved.');
+	await manager.getByRole('button', {name: 'Save section Research'}).waitFor();
+	await shot(manager, '8-sections');
+	await manager.locator('#nav').getByRole('link', {name: 'To do'}).click();
+});
+
 test('the manager adds an author, who is given a link', async () => {
 	await manager.getByRole('link', {name: 'Go: Add your reviewers'}).click();
 	await manager.getByLabel('Name', {exact: true}).fill('Ada Author');
@@ -95,6 +107,9 @@ test('the author submits a manuscript', async () => {
 	await page.getByRole('link', {name: 'Start a submission'}).click();
 	await page.getByLabel('Title').fill('A local trial');
 	await page.getByLabel('Abstract').fill('Made up.');
+	await page.getByLabel('Section').selectOption({label: 'Research'});
+	await page.getByText('Original studies.').waitFor();
+	await page.getByLabel('Keywords (optional)').fill('sleep, shift work');
 	await page.getByLabel('Your name as it should appear').fill('Ada Author');
 	await page.getByLabel('Competing interests').fill('None');
 	await page.locator('input[name="manuscript"]').setInputFiles(path.join(folder, 'full.txt'));
@@ -151,9 +166,30 @@ test('a reviewer added in one step is on the list once they join', async () => {
 	await shot(manager, '7-people');
 });
 
+test('the editor changes the keywords and reads the reports', async () => {
+	await manager.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
+	await manager.getByRole('link', {name: 'A local trial'}).click();
+	assert.equal(await manager.getByLabel('Keywords (optional)').inputValue(), 'sleep, shift work');
+	await manager.getByLabel('Keywords (optional)').fill('sleep');
+	await manager.getByRole('button', {name: 'Save section and keywords'}).click();
+	await message(manager, 'Saved.');
+	await manager.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
+	await manager.getByRole('link', {name: 'Reports'}).click();
+	await heading(manager, 'Reports');
+	await manager.getByText('Reviews: 0 asked').waitFor();
+	const download = manager.waitForEvent('download');
+	await manager.getByRole('button', {name: /spreadsheet/}).click();
+	const sheet = (await readFile(await (await download).path(), 'utf8')).split('\r\n');
+	assert.match(sheet[0], /^Title,Submitted,/);
+	assert.match(sheet[1], /^A local trial,/);
+	await manager.getByRole('heading', {name: 'Readers'}).waitFor();
+	await shot(manager, '9-reports');
+});
+
 test('it fits a phone screen', async () => {
 	await manager.setViewportSize({width: 360, height: 800});
-	for (const route of ['#/', '#/todo', '#/editor', '#/editor/people', '#/account', '#/author/new']) {
+	for (const route of ['#/', '#/todo', '#/editor', '#/editor/people', '#/editor/contents', '#/editor/reports',
+		'#/editor/journal', '#/account', '#/author/new']) {
 		await manager.goto(`${running.address}${route}`);
 		await manager.getByRole('heading', {level: 1}).waitFor();
 		assert.equal(await manager.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);

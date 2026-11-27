@@ -1,12 +1,15 @@
 // Builds the public journal as plain files: one page per article with the citation
 // tags Google Scholar reads, its download in the same folder, policy page,
 // sitemap. The result works on any static web host.
+import {issuesOf, issueName, issueSlug} from './issues.js';
+import {ris} from './cite.js';
 
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g,
 	(c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
 const iso = (value) => (value ? new Date(value).toISOString().slice(0, 10) : '');
 
-export const ABOUT = [
+// The statements indexes ask a journal to show
+const REQUIRED = [
 	['publisher', 'Publisher name and address'],
 	['board', 'Editorial board: one person per line, with affiliation'],
 	['review', 'Peer review: type and how it works'],
@@ -15,24 +18,32 @@ export const ABOUT = [
 	['access', 'Open access statement'],
 	['archiving', 'Long-term archiving'],
 ];
+export const ABOUT = [...REQUIRED,
+	['guidelines', 'Author guidelines'],
+	['news', 'Announcements'],
+];
 
 /** What the DOAJ application guide asks a journal website to show, and is missing */
 export function missingForIndexing(journal) {
-	const missing = ABOUT.filter(([key]) => !String(journal.about?.[key] ?? '').trim()).map(([, label]) => label);
+	const missing = REQUIRED.filter(([key]) => !String(journal.about?.[key] ?? '').trim()).map(([, label]) => label);
 	if (!journal.issn) missing.unshift('ISSN');
 	if (!journal.contact_email) missing.push('Contact address');
 	return missing;
 }
 
+export const heading = (label) => label.split(':')[0].split(' (')[0];
+
 const STYLE = `body{font:1rem/1.6 system-ui,sans-serif;max-width:44rem;margin:0 auto;padding:1rem;color:#16222e}
 h1,h2{font-family:Georgia,serif;line-height:1.25}a{color:#0d5c8c}nav a{margin-inline-end:1rem}
-.text{white-space:pre-wrap;overflow-wrap:anywhere}.retracted{border:3px solid #9b1c1c;padding:.5rem 1rem}`;
+.text{white-space:pre-wrap;overflow-wrap:anywhere}.retracted{border:3px solid #9b1c1c;padding:.5rem 1rem}
+li{margin-block-end:.6rem}.kind{color:#4d5a73}`;
 
-const page = (title, head, body, up) => `<!doctype html>
+const page = (title, head, body, up, links) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}</title><link rel="stylesheet" href="${up}style.css">
+<link rel="alternate" type="application/atom+xml" title="New articles" href="${up}feed.xml">
 ${head}</head><body>
-<nav><a href="${up}index.html">Articles</a><a href="${up}about.html">About the journal</a></nav>
+<nav>${links.map(([to, label]) => `<a href="${up}${to}">${label}</a>`).join('')}</nav>
 ${body}
 </body></html>
 `;
@@ -52,13 +63,13 @@ export function articlePath(article) {
 	return `articles/${article.submission_id}/`;
 }
 
-function articlePage(journal, article, notices, base) {
+function articlePage(journal, article, notices, base, links) {
 	const file = article.file_extension && `article.${article.file_extension}`;
 	const authors = article.author_details?.length ? article.author_details
 		: article.authors.map((name) => ({name}));
 	const retracted = notices.some((n) => n.kind === 'retraction');
-	const heading = retracted ? `Retracted: ${article.title}` : article.title;
-	const head = meta('citation_title', heading)
+	const title = retracted ? `Retracted: ${article.title}` : article.title;
+	const head = meta('citation_title', title)
 		+ authors.map((a) => meta('citation_author', a.name)
 			+ meta('citation_author_institution', a.affiliation) + meta('citation_author_orcid', a.orcid)).join('')
 		+ meta('citation_publication_date', iso(article.published_at).replaceAll('-', '/'))
@@ -66,6 +77,7 @@ function articlePage(journal, article, notices, base) {
 		+ meta('citation_volume', article.volume) + meta('citation_issue', article.issue)
 		+ meta('citation_firstpage', article.first_page) + meta('citation_lastpage', article.last_page)
 		+ meta('citation_doi', article.doi)
+		+ (article.keywords ?? []).map((word) => meta('citation_keywords', word)).join('')
 		// Scholar wants a full address in the same folder as this page, and reads PDF
 		+ (article.file_extension === 'pdf'
 			? meta('citation_pdf_url', `${base}${articlePath(article)}${file}`) : '')
@@ -75,7 +87,8 @@ function articlePage(journal, article, notices, base) {
 		.filter(Boolean).join(', ');
 	const section = (title, text) => (text ? `<h2>${title}</h2>\n<p class="text">${escape(text)}</p>\n` : '');
 	const body = `<main>
-<h1>${escape(heading)}</h1>
+${article.section ? `<p class="kind">${escape(article.section)}</p>` : ''}
+<h1>${escape(title)}</h1>
 ${notices.map((n) => `<div class="${n.kind === 'retraction' ? 'retracted' : ''}"><h2>${n.kind === 'retraction' ? 'Retraction' : 'Correction'}, ${iso(n.published_at)}</h2><p class="text">${escape(n.body)}</p></div>`).join('\n')}
 <ul>${authors.map((a) => `<li>${escape(a.name)}${a.affiliation ? `, ${escape(a.affiliation)}` : ''}${a.orcid ? `, <a href="https://orcid.org/${escape(a.orcid)}">ORCID ${escape(a.orcid)}</a>` : ''}</li>`).join('')}</ul>
 <p>${escape(journal.name)}${where ? `. ${escape(where)}` : ''}</p>
@@ -83,27 +96,59 @@ ${notices.map((n) => `<div class="${n.kind === 'retraction' ? 'retracted' : ''}"
 ${article.doi ? `<p><a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a></p>` : ''}
 ${file ? `<p><a href="${file}">Download the article (${escape(article.file_extension.toUpperCase())})</a></p>` : ''}
 ${article.imported ? '<p>Imported from the journal’s earlier system.</p>' : ''}
-${section('Abstract', article.abstract)}${section('Competing interests', article.competing_interests)}${section('Funding', article.funding)}
+${section('Abstract', article.abstract)}${section('Keywords', (article.keywords ?? []).join(', '))}${section('Competing interests', article.competing_interests)}${section('Funding', article.funding)}
 <p>Licence: ${escape(article.licence ?? 'not stated')}</p>
+<p><a href="citation.ris">Download the citation (RIS)</a></p>
 </main>`;
-	return page(`${heading} | ${journal.name}`, head, body, '../../');
+	return page(`${title} | ${journal.name}`, head, body, '../../', links);
+}
+
+/** The newest articles, for feed readers */
+function feed(journal, ordered, base) {
+	const stamp = (value) => new Date(value).toISOString();
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<id>${escape(base)}</id>
+<title>${escape(journal.name)}</title>
+<updated>${stamp(ordered[0]?.published_at ?? 0)}</updated>
+<link href="${escape(base)}"/>
+<link rel="self" href="${escape(base)}feed.xml"/>
+${ordered.slice(0, 20).map((a) => `<entry>
+<id>${escape(base + articlePath(a))}</id>
+<title>${escape(a.title)}</title>
+<updated>${stamp(a.published_at)}</updated>
+<link href="${escape(base + articlePath(a))}"/>
+${a.authors.map((name) => `<author><name>${escape(name)}</name></author>`).join('')}
+<summary>${escape(a.abstract)}</summary>
+</entry>`).join('\n')}
+</feed>
+`;
 }
 
 /**
- * @param {object} data journal, articles, notices, files: Map of article id to bytes
+ * @param {object} data journal, articles, notices, issues (their descriptions),
+ *   files: Map of article id to bytes
  * @param {string} base the address the site will live at, ending in "/"
  * @returns {Map<string, string|Uint8Array>} file name to contents
  */
-export function buildSite({journal, articles, notices, files}, base) {
+export function buildSite({journal, articles, notices, issues: notes = [], files}, base) {
 	if (!/^https?:\/\/[^\s"<>]+\/$/.test(base)) {
 		throw new Error('give the full web address of the site, ending in /');
 	}
 	const out = new Map([['style.css', STYLE]]);
 	const ordered = [...articles].sort((a, b) => b.published_at - a.published_at);
+	const issues = issuesOf(ordered, notes);
+	const links = [['index.html', 'Articles'], ...(issues.length ? [['archive.html', 'Issues']] : []),
+		['about.html', 'About the journal'],
+		...(journal.about?.guidelines ? [['guidelines.html', 'For authors']] : []), ['feed.xml', 'Feed']];
+	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
+	const list = (chosen, up) => `<ul>${chosen.map((a) => `<li><a href="${up}${articlePath(a)}index.html">${retracted.has(a.submission_id) ? 'Retracted: ' : ''}${escape(a.title)}</a><br>${escape(a.authors.join(', '))}. ${iso(a.published_at)}${a.section ? ` <span class="kind">${escape(a.section)}</span>` : ''}</li>`).join('\n')}</ul>`;
+
 	for (const article of ordered) {
 		const own = notices.filter((n) => n.submission_id === article.submission_id)
 			.sort((a, b) => a.published_at - b.published_at);
-		out.set(`${articlePath(article)}index.html`, articlePage(journal, article, own, base));
+		out.set(`${articlePath(article)}index.html`, articlePage(journal, article, own, base, links));
+		out.set(`${articlePath(article)}citation.ris`, ris(journal, article, base + articlePath(article)));
 		if (article.file_extension) {
 			const bytes = files.get(article.submission_id);
 			if (!bytes) throw new Error(`the file for "${article.title}" is missing`);
@@ -115,18 +160,40 @@ export function buildSite({journal, articles, notices, files}, base) {
 			out.set(`${old}/index.html`, redirect(base + articlePath(article), article.title));
 		}
 	}
-	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
 	out.set('index.html', page(journal.name, '', `<main><h1>${escape(journal.name)}</h1>
 ${journal.issn ? `<p>ISSN ${escape(journal.issn)}</p>` : ''}
+${journal.about?.news ? `<h2>Announcements</h2><p class="text">${escape(journal.about.news)}</p>` : ''}
 <h2>Articles</h2>
-<ul>${ordered.map((a) => `<li><a href="${articlePath(a)}index.html">${retracted.has(a.submission_id) ? 'Retracted: ' : ''}${escape(a.title)}</a><br>${escape(a.authors.join(', '))}. ${iso(a.published_at)}</li>`).join('\n')}</ul>
-</main>`, ''));
+${list(ordered, '')}
+</main>`, '', links));
+	const addresses = [];
+	for (const issue of issues) {
+		const address = `issues/${issueSlug(issue)}.html`;
+		addresses.push([address, issue]);
+		out.set(address, page(`${issueName(issue)} | ${journal.name}`, '', `<main><h1>${escape(issueName(issue))}</h1>
+${issue.description ? `<p class="text">${escape(issue.description)}</p>` : ''}
+${list(issue.articles, '../')}
+</main>`, '../', links));
+	}
+	if (issues.length) {
+		out.set('archive.html', page(`Issues | ${journal.name}`, '', `<main><h1>Issues</h1>
+<ul>${addresses.map(([address, issue]) => `<li><a href="${address}">${escape(issueName(issue))}</a></li>`).join('\n')}</ul>
+</main>`, '', links));
+	}
+	const statements = (chosen) => chosen.filter(([key]) => journal.about?.[key])
+		.map(([key, label]) => `<h2>${escape(heading(label))}</h2><p class="text">${escape(journal.about[key])}</p>`).join('\n');
 	out.set('about.html', page(`About | ${journal.name}`, '', `<main><h1>About ${escape(journal.name)}</h1>
 ${journal.issn ? `<p>ISSN ${escape(journal.issn)}</p>` : ''}
-${ABOUT.filter(([key]) => journal.about?.[key]).map(([key, label]) => `<h2>${escape(label.split(':')[0].split(' (')[0])}</h2><p class="text">${escape(journal.about[key])}</p>`).join('\n')}
+${statements(REQUIRED)}
 ${journal.contact_email ? `<h2>Contact</h2><p>${escape(journal.contact_email)}</p>` : ''}
-</main>`, ''));
-	const urls = ['', 'about.html', ...ordered.map(articlePath)];
+</main>`, '', links));
+	if (journal.about?.guidelines) {
+		out.set('guidelines.html', page(`For authors | ${journal.name}`, '', `<main><h1>For authors</h1>
+<p class="text">${escape(journal.about.guidelines)}</p></main>`, '', links));
+	}
+	out.set('feed.xml', feed(journal, ordered, base));
+	const urls = ['', 'about.html', ...(journal.about?.guidelines ? ['guidelines.html'] : []),
+		...(issues.length ? ['archive.html'] : []), ...addresses.map(([a]) => a), ...ordered.map(articlePath)];
 	out.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `<url><loc>${escape(base + u)}</loc></url>`).join('\n')}

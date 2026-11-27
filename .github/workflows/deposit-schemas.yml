@@ -2,7 +2,8 @@ name: deposit-schemas
 # Checks the DOAJ and Crossref files against the formats those services publish
 on:
   push:
-    paths: ['app/deposit.js', 'tests/deposit.test.mjs', '.github/workflows/deposit-schemas.yml']
+    paths: ['app/deposit.js', 'server/oai.mjs', 'tests/deposit.test.mjs', 'tests/features.test.mjs',
+      '.github/workflows/deposit-schemas.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,8 +16,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm ci
       - name: Build sample files
-        run: XML_OUT="$RUNNER_TEMP/xml" node --test tests/deposit.test.mjs
+        run: |
+          XML_OUT="$RUNNER_TEMP/xml" node --test tests/deposit.test.mjs
+          XML_OUT="$RUNNER_TEMP/xml" node --test tests/features.test.mjs
       - name: Fetch the official schemas
         run: |
           cd "$RUNNER_TEMP"
@@ -33,3 +37,13 @@ jobs:
           test -n "$doaj" && test -n "$crossref"
           xmllint --noout --schema "$doaj" xml/doaj.xml
           xmllint --noout --schema "$crossref" xml/crossref.xml
+          # The harvesting protocol's own format, with Dublin Core inside records
+          curl -sSfL -o OAI-PMH.xsd https://www.openarchives.org/OAI/2.0/OAI-PMH.xsd
+          curl -sSfL -o oai_dc.xsd https://www.openarchives.org/OAI/2.0/oai_dc.xsd
+          cat > both.xsd <<'END'
+          <schema xmlns="http://www.w3.org/2001/XMLSchema">
+            <import namespace="http://www.openarchives.org/OAI/2.0/" schemaLocation="OAI-PMH.xsd"/>
+            <import namespace="http://www.openarchives.org/OAI/2.0/oai_dc/" schemaLocation="oai_dc.xsd"/>
+          </schema>
+          END
+          xmllint --noout --schema both.xsd xml/oai-identify.xml xml/oai-records.xml xml/oai-error.xml
