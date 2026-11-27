@@ -3,6 +3,7 @@ import {describe, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	JOURNAL, OTHER_JOURNAL, people, freshSite, submitted, reviewed, tomorrow, versionOf, denied,
+	reviewsOf, decide,
 } from './harness.mjs';
 
 const withSite = (fn, options) => async () => {
@@ -14,7 +15,7 @@ const withSite = (fn, options) => async () => {
 	}
 };
 
-const PRIVATE = ['journal_roles', 'submissions', 'submission_authors', 'declared_conflicts',
+const PRIVATE = ['journal_roles', 'submissions', 'submission_authors', 'conflicts',
 	'review_assignments', 'reviews', 'decisions', 'files', 'audit_log'];
 
 describe('visitors and strangers', () => {
@@ -35,7 +36,7 @@ describe('visitors and strangers', () => {
 			assert.equal(await site.count('otherEditor', table), 0, table);
 		}
 		await denied(site.call('otherEditor', 'invite_reviewer', paper, people.reviewer1, tomorrow()));
-		await denied(site.call('otherEditor', 'record_decision', paper, 2, 'reject', 'No'));
+		await denied(site.call('otherEditor', 'record_decision', paper, 2, 'reject', 'No', []));
 		await denied(site.call('otherEditor', 'update_submission', paper, 2, 'Hijacked', ''));
 	}));
 
@@ -54,7 +55,7 @@ describe('visitors and strangers', () => {
 			['reviewer1', `update public.reviews set recommendation = 'accept'`],
 			['manager', 'delete from public.audit_log'],
 			['manager', `update public.audit_log set action = 'nothing happened'`],
-			['editor', `delete from public.declared_conflicts`],
+			['editor', `delete from public.conflicts`],
 			['author', 'truncate public.reviews'],
 		];
 		for (const [who, sql] of attempts) await denied(site.run(who, sql));
@@ -69,7 +70,7 @@ describe('visitors and strangers', () => {
 describe('authors', () => {
 	test('see their own paper but no reviewer, review or decision rows', withSite(async (site) => {
 		const {paper} = await reviewed(site);
-		await site.call('editor', 'record_decision', paper, await versionOf(site, paper), 'revisions', 'Please revise.');
+		await decide(site, 'editor', paper, 'revisions', 'Please revise.');
 		assert.equal(await site.count('author', 'submissions'), 1);
 		for (const table of ['review_assignments', 'reviews', 'decisions', 'audit_log']) {
 			assert.equal(await site.count('author', table), 0, table);
@@ -83,7 +84,7 @@ describe('authors', () => {
 
 	test('get comments meant for them and no names or private notes', withSite(async (site) => {
 		const {paper} = await reviewed(site);
-		await site.call('editor', 'record_decision', paper, await versionOf(site, paper), 'revisions', 'Please revise.');
+		await decide(site, 'editor', paper, 'revisions', 'Please revise.');
 		const rows = await site.run('author', 'select * from public.author_feedback($1)', [paper]);
 		assert.deepEqual(rows.map((r) => r.source), ['Decision: revisions', 'Reviewer 1', 'Reviewer 2']);
 		assert.deepEqual(rows.slice(1).map((r) => r.body).sort(), ['To authors from A', 'To authors from B']);
@@ -110,7 +111,7 @@ describe('authors', () => {
 	test('cannot decide on or assign reviewers to their own paper', withSite(async (site) => {
 		const paper = await submitted(site);
 		await denied(site.call('author', 'invite_reviewer', paper, people.reviewer1, tomorrow()));
-		await denied(site.call('author', 'record_decision', paper, 2, 'accept', 'Yes'));
+		await denied(site.call('author', 'record_decision', paper, 2, 'accept', 'Yes', []));
 	}));
 
 	test('an account whose e-mail merely matches a co-author gains no access', withSite(async (site) => {
@@ -194,7 +195,7 @@ describe('double-anonymous reviewers', () => {
 		const paper = await submitted(site);
 		const mine = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
 		await site.call('reviewer1', 'respond_to_invitation', mine, true);
-		await site.call('editor', 'record_decision', paper, await versionOf(site, paper), 'reject', 'No.');
+		await decide(site, 'editor', paper, 'reject', 'No.');
 		await denied(site.call('reviewer1', 'submit_review', mine, 'late', '', 'accept'));
 	}));
 
@@ -228,7 +229,7 @@ describe('conflicts of interest', () => {
 			}
 			await denied(site.call(who, 'invite_reviewer', paper, people.stranger, tomorrow()));
 			await denied(site.call(who, 'cancel_assignment', assignments.reviewer1));
-			await denied(site.call(who, 'record_decision', paper, await versionOf(site, paper), 'accept', 'Yes'));
+			await denied(decide(site, who, paper, 'accept', 'Yes'));
 			await denied(site.call(who, 'update_submission', paper, await versionOf(site, paper), 'x', ''));
 		}));
 	}
@@ -294,14 +295,14 @@ describe('shared editing and bad input', () => {
 		await site.call('editor', 'update_submission', paper, seen, 'First editor', '');
 		for (const stale of [seen, null]) {
 			await assert.rejects(site.call('manager', 'update_submission', paper, stale, 'Second', ''), /reload/);
-			await assert.rejects(site.call('manager', 'record_decision', paper, stale, 'accept', 'Yes'), /reload/);
+			await assert.rejects(site.call('manager', 'record_decision', paper, stale, 'accept', 'Yes', []), /reload/);
 		}
 	}));
 
 	test('missing or unknown identifiers never pass a check', withSite(async (site) => {
 		const unknown = '00000000-0000-4000-8000-999999999999';
 		for (const target of [null, unknown]) {
-			await denied(site.call('editor', 'record_decision', target, 1, 'accept', 'Yes'));
+			await denied(site.call('editor', 'record_decision', target, 1, 'accept', 'Yes', []));
 			await denied(site.call('editor', 'invite_reviewer', target, people.reviewer1, tomorrow()));
 			await denied(site.call('reviewer1', 'respond_to_invitation', target, true));
 			await denied(site.call('author', 'submit_submission', target));
@@ -312,8 +313,135 @@ describe('shared editing and bad input', () => {
 	test('changes are logged with who made them', withSite(async (site) => {
 		const {paper} = await reviewed(site);
 		const rows = await site.run('manager',
-			`select actor, action from public.audit_log where submission_id = $1 order by id`, [paper]);
+			`select actor, action from public.audit_log where submission_id = $1 order by at`, [paper]);
 		assert.ok(rows.some((r) => r.action === 'review submitted' && r.actor === people.reviewer2));
 		assert.ok(rows.some((r) => r.action === 'reviewer invited' && r.actor === people.editor));
+	}));
+});
+
+describe('found by independent review', () => {
+	const setEmail = (site, who, value) =>
+		site.db.query('update auth.users set email = $1 where id = $2', [value, people[who]]);
+
+	test('changing an e-mail address does not lift a conflict', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		await setEmail(site, 'emailEditor', 'new-address@example.org');
+		assert.equal(await site.count('emailEditor', 'reviews'), 0);
+		await denied(decide(site, 'emailEditor', paper, 'accept', 'Yes'));
+		await assert.rejects(site.call('editor', 'invite_reviewer', paper, people.emailEditor, tomorrow()),
+			/conflict of interest/);
+	}));
+
+	test('an account created after being listed stays conflicted after a change', withSite(async (site) => {
+		const paper = await site.call('author', 'create_submission', JOURNAL, 'T', '', 'Ada');
+		await site.call('author', 'add_coauthor', paper, 'Later', 'later@example.org');
+		await site.db.query('update auth.users set email = $1 where id = $2',
+			['later@example.org', people.stranger]);
+		await setEmail(site, 'stranger', 'other@example.org');
+		await site.call('author', 'add_file', paper, 'manuscript');
+		await site.call('author', 'add_file', paper, 'anonymised_manuscript');
+		await site.call('author', 'submit_submission', paper);
+		await assert.rejects(site.call('editor', 'invite_reviewer', paper, people.stranger, tomorrow()),
+			/conflict of interest/);
+	}));
+
+	test('an account without a confirmed address gets no staff or reviewer access', withSite(async (site) => {
+		const paper = await submitted(site);
+		for (const sql of ['update auth.users set email = null where id = $1',
+			`update auth.users set email = 'x@example.org', email_confirmed_at = null where id = $1`]) {
+			await site.db.query(sql, [people.editor]);
+			assert.equal(await site.count('editor', 'submissions'), 0);
+			await assert.rejects(site.call('manager', 'invite_reviewer', paper, people.editor, tomorrow()));
+			await assert.rejects(site.call('manager', 'grant_role', JOURNAL, people.editor, 'manager'),
+				/confirmed/);
+		}
+		await site.db.query('update auth.users set email_confirmed_at = null where id = $1', [people.author]);
+		await denied(site.call('author', 'create_submission', JOURNAL, 'T', '', 'Ada'));
+	}));
+
+	test('invisible characters cannot disguise a co-author address', withSite(async (site) => {
+		const paper = await site.call('author', 'create_submission', JOURNAL, 'T', '', 'Ada');
+		for (const odd of ['\t', '\n', '\u00a0', '\u200b']) {
+			await assert.rejects(site.call('author', 'add_coauthor', paper, 'X', site.email('editor') + odd),
+				/check constraint/);
+		}
+	}));
+
+	test('managers see nothing about drafts, even in the log', withSite(async (site) => {
+		await site.call('author', 'create_submission', JOURNAL, 'Draft', '', 'Ada');
+		assert.equal(await site.count('manager', 'audit_log'), 0);
+	}));
+
+	test('a conflicted manager cannot change who edits', withSite(async (site) => {
+		const paper = await submitted(site);
+		await site.call('manager', 'declare_conflict', paper);
+		for (const [fn, who] of [['grant_role', 'stranger'], ['revoke_role', 'editor']]) {
+			await assert.rejects(site.call('manager', fn, JOURNAL, people[who], 'editor'), /another manager/);
+		}
+		await decide(site, 'editor', paper, 'reject', 'No.');
+		await site.call('manager', 'grant_role', JOURNAL, people.stranger, 'editor');
+	}));
+
+	test('staff cannot review in a double-anonymous journal, or invite themselves', withSite(async (site) => {
+		const paper = await submitted(site);
+		await assert.rejects(site.call('manager', 'invite_reviewer', paper, people.editor, tomorrow()), /staff/);
+		await assert.rejects(site.call('editor', 'invite_reviewer', paper, people.editor, tomorrow()), /staff/);
+	}));
+
+	test('staff who review a paper lose editorial access to it', withSite(async (site) => {
+		const paper = await submitted(site);
+		await assert.rejects(site.call('editor', 'invite_reviewer', paper, people.editor, tomorrow()), /staff/);
+		await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await site.call('editor', 'invite_reviewer', paper, people.manager, tomorrow());
+		assert.equal(await site.count('manager', 'review_assignments'), 1);
+		assert.equal(await site.count('manager', 'audit_log', 'submission_id = $1', [paper]), 0);
+		await denied(decide(site, 'manager', paper, 'accept', 'Yes'));
+	}, {model: 'single_anonymous'}));
+
+	test('someone made an editor after accepting a review gains no author names', withSite(async (site) => {
+		const paper = await submitted(site);
+		const mine = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', mine, true);
+		await site.call('manager', 'grant_role', JOURNAL, people.reviewer1, 'editor');
+		assert.equal(await site.count('reviewer1', 'submission_authors'), 0);
+	}));
+
+	test('a review that arrived unseen blocks the decision', withSite(async (site) => {
+		const paper = await submitted(site);
+		const mine = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', mine, true);
+		const seen = await reviewsOf(site, paper);
+		const version = await versionOf(site, paper);
+		await site.call('reviewer1', 'submit_review', mine, 'Unread', '', 'reject');
+		for (const list of [seen, null]) {
+			await assert.rejects(
+				site.call('editor', 'record_decision', paper, version, 'accept', 'Yes', list), /reload/);
+		}
+	}));
+
+	test('invitations do not change anything authors or reviewers can count', withSite(async (site) => {
+		const paper = await submitted(site);
+		const before = await versionOf(site, paper);
+		for (const who of ['reviewer1', 'reviewer2']) {
+			await site.call('editor', 'invite_reviewer', paper, people[who], tomorrow());
+		}
+		assert.equal(await versionOf(site, paper), before);
+	}));
+
+	test('the log records only real role changes with real role names', withSite(async (site) => {
+		await assert.rejects(site.call('manager', 'revoke_role', JOURNAL, people.stranger,
+			'editor\ndecision recorded'), /unknown role/);
+		await site.call('manager', 'revoke_role', JOURNAL, people.stranger, 'editor');
+		await site.call('manager', 'grant_role', JOURNAL, people.editor, 'editor');
+		assert.equal(await site.count('manager', 'audit_log'), 0);
+	}));
+
+	test('managers are told when staff are shut out of a paper', withSite(async (site) => {
+		const paper = await submitted(site);
+		const rows = await site.run('manager', 'select * from public.withheld_submissions($1)', [JOURNAL]);
+		assert.deepEqual(rows, [{submission_id: paper, staff_excluded: 2, staff_available: 2}]);
+		for (const who of ['editor', 'author', 'otherEditor']) {
+			await denied(site.run(who, 'select * from public.withheld_submissions($1)', [JOURNAL]));
+		}
 	}));
 });

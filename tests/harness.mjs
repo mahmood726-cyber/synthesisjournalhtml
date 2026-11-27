@@ -37,7 +37,7 @@ export async function freshSite({model = 'double_anonymous'} = {}) {
 	if (process.env.MUTATION_SQL) await db.exec(process.env.MUTATION_SQL);
 
 	for (const [name, userId] of Object.entries(people)) {
-		await db.query('insert into auth.users values ($1, $2)', [userId, email(name)]);
+		await db.query('insert into auth.users (id, email) values ($1, $2)', [userId, email(name)]);
 	}
 	await db.query(
 		`insert into public.journals (id, slug, name, review_model)
@@ -106,6 +106,17 @@ export async function reviewed(site) {
 
 export const versionOf = async (site, paper) =>
 	(await site.db.query('select version from public.submissions where id = $1', [paper])).rows[0].version;
+
+/** The reviews an editor would have in front of them */
+export const reviewsOf = async (site, paper) =>
+	(await site.db.query(
+		`select r.assignment_id from public.reviews r
+		 join public.review_assignments a on a.id = r.assignment_id where a.submission_id = $1`,
+		[paper])).rows.map((r) => r.assignment_id);
+
+export const decide = async (site, who, paper, decision, letter) =>
+	site.call(who, 'record_decision', paper, await versionOf(site, paper), decision, letter,
+		await reviewsOf(site, paper));
 
 export const denied = (promise) =>
 	assert.rejects(promise, (error) => {

@@ -39,11 +39,18 @@ test('visitors can run no function', async () => {
 		where n.nspname in ('public', 'app') and has_function_privilege('anon', p.oid, 'EXECUTE')`), []);
 });
 
-test('functions with owner rights pin their search path', async () => {
+test('every function searches temporary objects last', async () => {
 	assert.deepEqual(await rows(`
 		select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-		where n.nspname in ('public', 'app') and p.prosecdef
-		  and not coalesce(p.proconfig::text like '%search_path=%', false)`), []);
+		where n.nspname in ('public', 'app')
+		  and p.proconfig is distinct from array['search_path=pg_catalog, pg_temp']`), []);
+});
+
+// A view runs with its owner's rights unless told otherwise; add checks first.
+test('there are no views to slip past row-level security', async () => {
+	assert.deepEqual(await rows(`
+		select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		where n.nspname in ('public', 'app') and c.relkind in ('v', 'm', 'f')`), []);
 });
 
 test('signed-in users can run exactly the listed functions', async () => {
@@ -55,10 +62,11 @@ test('signed-in users can run exactly the listed functions', async () => {
 	assert.deepEqual(names, [
 		'app.can_edit', 'app.email', 'app.has_role', 'app.is_author', 'app.is_conflicted',
 		'app.is_reviewer', 'app.owns_assignment', 'app.review_model', 'app.submission_of',
+		'app.verified',
 		'public.add_coauthor', 'public.add_file', 'public.author_feedback', 'public.author_names',
 		'public.cancel_assignment', 'public.create_submission', 'public.declare_conflict',
 		'public.grant_role', 'public.invite_reviewer', 'public.record_decision',
 		'public.respond_to_invitation', 'public.revoke_role', 'public.submit_review',
-		'public.submit_submission', 'public.update_submission',
+		'public.submit_submission', 'public.update_submission', 'public.withheld_submissions',
 	]);
 });

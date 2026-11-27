@@ -4,7 +4,9 @@ create role anon nologin;
 create role authenticated nologin;
 
 create schema auth;
-create table auth.users (id uuid primary key, email text not null unique);
+-- As loose as the hosted service: the address may be missing or repeated.
+create table auth.users (
+  id uuid primary key, email text, email_confirmed_at timestamptz default now());
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
 $$;

@@ -9,7 +9,7 @@ it has not been run on a hosted service. Do not put real manuscripts in it.
 ```
 npm install
 npm test             # access tests, in-memory Postgres (about a minute)
-npm run test:teeth   # weakens each rule in turn; the tests must fail
+npm run test:teeth   # weakens rules in turn; tests must fail (about 15 minutes)
 ```
 
 `db/migrations/` holds the rules. `tests/hosted-shim.sql` imitates a Supabase

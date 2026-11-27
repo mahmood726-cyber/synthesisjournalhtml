@@ -3,11 +3,20 @@ import {spawnSync} from 'node:child_process';
 
 const mutations = {
 	'conflicts ignored': `create or replace function app.is_conflicted(p_submission uuid) returns boolean
-		language sql stable security definer set search_path = '' as 'select false'`,
-	'e-mail conflicts ignored': `create or replace function app.is_conflicted(p_submission uuid) returns boolean
-		language sql stable security definer set search_path = '' as
-		'select app.is_author(p_submission) or exists (select 1 from public.declared_conflicts c
-		 where c.submission_id = p_submission and c.user_id = auth.uid())'`,
+		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select false'`,
+	'conflicts not remembered': `drop trigger remember_author on public.submission_authors;
+		drop trigger remember_account on auth.users`,
+	'account changes not watched': 'drop trigger remember_account on auth.users',
+	'role changes while conflicted': `create or replace function app.blocks_role_changes(p_journal uuid)
+		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp
+		as 'select false'`,
+	'reviewing staff keep editor access': `create or replace function app.can_edit(p_submission uuid)
+		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp as
+		'select exists (select 1 from public.submissions s where s.id = p_submission and s.status <> ''draft''
+		 and app.has_role(s.journal_id, array[''manager'', ''editor''])) and not app.is_conflicted(p_submission)'`,
+	'unconfirmed accounts trusted': `create or replace function app.verified(p_user uuid) returns boolean
+		language sql stable security definer set search_path = pg_catalog, pg_temp
+		as 'select p_user is not null'`,
 	'anyone reads authors': 'create policy weak on public.submission_authors for select to authenticated using (true)',
 	'reviewers get every file': `create policy weak on public.files for select to authenticated
 		using (app.is_reviewer(submission_id, array['invited','accepted','submitted']))`,
@@ -20,7 +29,7 @@ const mutations = {
 	'drafts visible to editors': `create policy weak on public.submissions for select to authenticated
 		using (app.has_role(journal_id, array['manager','editor']))`,
 	'anyone manages roles': `create or replace function app.has_role(p_journal uuid, p_roles text[]) returns boolean
-		language sql stable security definer set search_path = '' as 'select auth.uid() is not null'`,
+		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select auth.uid() is not null'`,
 	'new function left open': `create function public.leak() returns setof public.reviews
 		language sql security definer as 'select * from public.reviews'`,
 };

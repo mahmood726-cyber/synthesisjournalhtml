@@ -35,15 +35,20 @@ create table public.submission_authors (
   position integer not null check (position > 0),
   user_id uuid references auth.users (id),
   full_name text not null check (length(trim(full_name)) between 1 and 200),
-  email text not null check (email = lower(trim(email)) and email like '%_@_%'),
+  -- Printable ASCII only: a tab or an invisible character must not make two
+  -- spellings of one address look different to the conflict check.
+  email text not null check (email = lower(email) and email ~ '^[!-~]+@[!-~]+$'),
   primary key (submission_id, position),
   unique (submission_id, email)
 );
 
-create table public.declared_conflicts (
+-- Permanent: once recorded (declared, or an author's account or address), a
+-- conflict stays even if the account's e-mail address later changes.
+create table public.conflicts (
   submission_id uuid not null references public.submissions (id),
   user_id uuid not null references auth.users (id),
-  declared_at timestamptz not null default now(),
+  reason text not null check (reason in ('declared', 'author')),
+  recorded_at timestamptz not null default now(),
   primary key (submission_id, user_id)
 );
 
@@ -85,7 +90,8 @@ create table public.files (
 );
 
 create table public.audit_log (
-  id bigint generated always as identity primary key,
+  -- Random, so that gaps cannot reveal activity a reader may not see.
+  id uuid primary key default gen_random_uuid(),
   at timestamptz not null default clock_timestamp(),
   actor uuid not null,
   journal_id uuid not null references public.journals (id),

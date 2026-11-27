@@ -2,82 +2,127 @@
 -- return NULL, and run with the owner's rights so that policies do not recurse.
 
 create function app.email() returns text
-language sql stable security definer set search_path = '' as $$
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select lower(trim(u.email)) from auth.users u where u.id = auth.uid()
 $$;
 
+-- Staff, reviewers and submitting authors need a confirmed address.
+create function app.verified(p_user uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select exists (
+    select 1 from auth.users u
+    where u.id = p_user and u.email is not null and u.email_confirmed_at is not null)
+$$;
+
+-- Record a conflict whenever an author entry and an account meet, from either
+-- side. Conflicts are never removed, so changing an address cannot undo one.
+create function app.remember_author() returns trigger
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  insert into public.conflicts (submission_id, user_id, reason)
+    select new.submission_id, u.id, 'author' from auth.users u
+    where u.id = new.user_id or lower(trim(u.email)) = new.email
+    on conflict do nothing;
+  return new;
+end $$;
+
+create trigger remember_author after insert or update on public.submission_authors
+  for each row execute function app.remember_author();
+
+create function app.remember_account() returns trigger
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  insert into public.conflicts (submission_id, user_id, reason)
+    select a.submission_id, new.id, 'author' from public.submission_authors a
+    where a.email = lower(trim(new.email))
+       or (tg_op = 'UPDATE' and a.email = lower(trim(old.email)))
+    on conflict do nothing;
+  return new;
+end $$;
+
+create trigger remember_account after insert or update of email on auth.users
+  for each row execute function app.remember_account();
+
 create function app.is_author(p_submission uuid) returns boolean
-language sql stable security definer set search_path = '' as $$
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select exists (
     select 1 from public.submission_authors a
     where a.submission_id = p_submission and a.user_id = auth.uid())
 $$;
 
--- An author (by account OR by e-mail address) or a declared conflict.
+-- An author (by account OR by e-mail address) or a recorded conflict.
 -- E-mail only ever takes access away; it never grants any.
 create function app.is_conflicted(p_submission uuid) returns boolean
-language sql stable security definer set search_path = '' as $$
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select exists (
     select 1 from public.submission_authors a
     where a.submission_id = p_submission
       and (a.user_id = auth.uid() or a.email = app.email()))
   or exists (
-    select 1 from public.declared_conflicts c
+    select 1 from public.conflicts c
     where c.submission_id = p_submission and c.user_id = auth.uid())
 $$;
 
 create function app.has_role(p_journal uuid, p_roles text[]) returns boolean
-language sql stable security definer set search_path = '' as $$
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select exists (
     select 1 from public.journal_roles r
     where r.journal_id = p_journal and r.user_id = auth.uid() and r.role = any (p_roles))
+  and app.verified(auth.uid())
 $$;
 
--- Editorial access: staff of that journal, not conflicted, and never to drafts.
+-- Editorial access: staff of that journal, never to drafts, never when
+-- conflicted, and never while also holding a review of the same paper.
 create function app.can_edit(p_submission uuid) returns boolean
-language sql stable security definer set search_path = '' as $$
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select exists (
     select 1 from public.submissions s
     where s.id = p_submission and s.status <> 'draft'
       and app.has_role(s.journal_id, array['manager', 'editor']))
   and not app.is_conflicted(p_submission)
+  and not exists (
+    select 1 from public.review_assignments r
+    where r.submission_id = p_submission and r.reviewer_id = auth.uid()
+      and r.status not in ('declined', 'cancelled'))
 $$;
 
 create function app.is_reviewer(p_submission uuid, p_statuses text[]) returns boolean
-language sql stable security definer set search_path = '' as $$
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select exists (
     select 1 from public.review_assignments r
     where r.submission_id = p_submission and r.reviewer_id = auth.uid()
       and r.status = any (p_statuses))
   and not app.is_conflicted(p_submission)
+  and app.verified(auth.uid())
 $$;
 
 create function app.review_model(p_submission uuid) returns text
-language sql stable security definer set search_path = '' as $$
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select j.review_model from public.submissions s
   join public.journals j on j.id = s.journal_id
   where s.id = p_submission
 $$;
 
 create function app.submission_of(p_assignment uuid) returns uuid
-language sql stable security definer set search_path = '' as $$
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select r.submission_id from public.review_assignments r where r.id = p_assignment
 $$;
 
 create function app.owns_assignment(p_assignment uuid) returns boolean
-language sql stable security definer set search_path = '' as $$
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select exists (
     select 1 from public.review_assignments r
     where r.id = p_assignment and r.reviewer_id = auth.uid()
       and r.status in ('accepted', 'submitted')
-      and not app.is_conflicted(r.submission_id))
+      and not app.is_conflicted(r.submission_id)
+      and app.verified(auth.uid()))
 $$;
 
 alter table public.journals enable row level security;
 alter table public.journal_roles enable row level security;
 alter table public.submissions enable row level security;
 alter table public.submission_authors enable row level security;
-alter table public.declared_conflicts enable row level security;
+alter table public.conflicts enable row level security;
 alter table public.review_assignments enable row level security;
 alter table public.reviews enable row level security;
 alter table public.decisions enable row level security;
@@ -87,7 +132,7 @@ alter table public.audit_log enable row level security;
 grant select on public.journals to anon, authenticated;
 grant select on
   public.journal_roles, public.submissions, public.submission_authors,
-  public.declared_conflicts, public.review_assignments, public.reviews,
+  public.conflicts, public.review_assignments, public.reviews,
   public.decisions, public.files, public.audit_log
 to authenticated;
 
@@ -105,7 +150,7 @@ create policy read_submissions on public.submissions for select to authenticated
 create policy read_authors on public.submission_authors for select to authenticated
   using (app.is_author(submission_id) or app.can_edit(submission_id));
 
-create policy read_conflicts on public.declared_conflicts for select to authenticated
+create policy read_conflicts on public.conflicts for select to authenticated
   using (user_id = auth.uid() or app.can_edit(submission_id));
 
 create policy read_assignments on public.review_assignments for select to authenticated
@@ -125,7 +170,8 @@ create policy read_files on public.files for select to authenticated
              and (kind = 'anonymised_manuscript'
                   or app.review_model(submission_id) <> 'double_anonymous')));
 
--- A manager who is conflicted on a paper cannot learn its reviewers from here.
+-- Entries about a paper follow editorial access to it, so the log cannot show
+-- drafts, or reviewers to a manager who is conflicted or is reviewing it.
 create policy read_audit on public.audit_log for select to authenticated
   using (app.has_role(journal_id, array['manager'])
-         and (submission_id is null or not app.is_conflicted(submission_id)));
+         and (submission_id is null or app.can_edit(submission_id)));

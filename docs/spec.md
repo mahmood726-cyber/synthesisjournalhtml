@@ -1,6 +1,6 @@
 # plainjournal: specification (working name)
 
-Dated 2026-11-27. Status: step 1 (access rules) in progress. Nothing is deployed.
+Dated 2026-11-27. Status: step 1 (access rules) done on a local imitation. Nothing is deployed.
 
 ## Aim
 
@@ -32,8 +32,15 @@ Supabase is the intended first host; it has not been set up or tested.
 - Editors and managers read only their journal, never drafts.
 - Conflict of interest (author by account or e-mail, or declared) removes all
   editorial and reviewing access to that paper, including its log entries.
-- Only a manager grants roles; each journal keeps a manager.
-- A stale version number is refused, so edits are not silently overwritten.
+- Only a manager grants roles; each journal keeps a manager. A manager with an
+  unfinished conflicting paper cannot change roles.
+- Conflicts are permanent, so changing an e-mail address does not lift one.
+- Staff, reviewers and submitting authors need a confirmed e-mail address.
+- Journal staff cannot review in double-anonymous journals. Anyone holding a
+  review of a paper has no editorial access to it.
+- Managers are told how many staff a paper is withheld from.
+- A stale version number is refused, and a decision is refused if the reviews
+  changed since the editor looked.
 
 ## Not covered by step 1
 
@@ -44,15 +51,42 @@ Supabase is the intended first host; it has not been set up or tested.
 - Resubmission after "revisions requested"; withdrawing a paper.
 - Lifting a declared conflict; changing a due date; editing co-authors.
 - Rate limits, data deletion and retention duties.
-- A conflict hidden behind a different e-mail address and not declared.
-- A conflicted manager granting a role to a second account of their own. The log
+- A conflict hidden behind a different e-mail address and not declared,
+  including plus-addresses and provider aliases.
+- A manager appointing a friend or a second account BEFORE submitting. The log
   records the grant; it cannot prevent it.
+- An author listing editors as co-authors shuts them out of that paper, and can
+  freeze a listed manager's role changes until it is decided. This is reported,
+  not prevented. A journal with one manager needs a second for these cases.
+- Addresses outside printable ASCII are refused.
+- Unverified against a real hosted service: row estimates (`count=planned`) may
+  reveal how often a value occurs in rows the caller cannot read; two locking
+  rules cannot be tested on a single-connection database; table ownership and
+  default grants differ from the imitation.
+- File storage (step 2) must not show uploader details to reviewers, must serve
+  only the permitted file kind, must forbid overwriting after submission, and
+  submission must check that the file really exists.
+- Deleting accounts that records refer to.
+
+## Independent review of step 1 (2026-11-27)
+
+A separate AI reviewer proved these against the first version, now fixed with
+tests: lifting a conflict by changing e-mail or having none; managers reading
+drafts in the log; a conflicted manager replacing editors; temporary database
+objects running with owner rights (needs direct SQL access); invisible characters
+in addresses; staff reviewing double-anonymous papers; unseen reviews released
+with a decision; version numbers and log numbering revealing activity; false log
+entries. Its attacks were replayed and blocked. Authors shutting out editors is
+now reported to managers, not prevented. Row estimates remain unverified.
+
+The fixes have not had a second independent review, and no person has reviewed
+the rules.
 
 ## Targets and how they are measured
 
 | Target | Measure | Status |
 |---|---|---|
-| Rules hold | `npm test`, `npm run test:teeth`, independent review | in progress |
+| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 54 tests pass, 15 of 15 weakened rules caught; hosted: not run |
 | Setup under 30 minutes | A non-technical person follows the guide, timed | not started |
 | Submission under 5 minutes | Timed with new users, same task in OJS | not started |
 | Reviewer accepts in 2 actions, phone friendly | Browser test and user trial | not started |
