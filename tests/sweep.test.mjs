@@ -1,0 +1,64 @@
+// Rules that must hold for every table and function, including future ones.
+import {test, before, after} from 'node:test';
+import assert from 'node:assert/strict';
+import {freshSite} from './harness.mjs';
+
+let site;
+before(async () => (site = await freshSite()));
+after(() => site.close());
+
+const rows = async (sql) => (await site.db.query(sql)).rows;
+
+test('every table has row-level security on', async () => {
+	assert.deepEqual(await rows(`
+		select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`), []);
+});
+
+test('app users hold no right to change any table', async () => {
+	assert.deepEqual(await rows(`
+		select r.rolname, c.relname, p.privilege
+		from pg_class c
+		join pg_namespace n on n.oid = c.relnamespace and n.nspname in ('public', 'app')
+		cross join (values ('anon'), ('authenticated')) r(rolname)
+		cross join (values ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(privilege)
+		where c.relkind in ('r', 'v', 'm') and has_table_privilege(r.rolname, c.oid, p.privilege)`), []);
+});
+
+test('visitors can read only the journal list', async () => {
+	assert.deepEqual(await rows(`
+		select c.relname from pg_class c
+		join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
+		where c.relkind in ('r', 'v', 'm') and has_table_privilege('anon', c.oid, 'SELECT')`),
+		[{relname: 'journals'}]);
+});
+
+test('visitors can run no function', async () => {
+	assert.deepEqual(await rows(`
+		select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+		where n.nspname in ('public', 'app') and has_function_privilege('anon', p.oid, 'EXECUTE')`), []);
+});
+
+test('functions with owner rights pin their search path', async () => {
+	assert.deepEqual(await rows(`
+		select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+		where n.nspname in ('public', 'app') and p.prosecdef
+		  and not coalesce(p.proconfig::text like '%search_path=%', false)`), []);
+});
+
+test('signed-in users can run exactly the listed functions', async () => {
+	const names = (await rows(`
+		select n.nspname || '.' || p.proname as name from pg_proc p
+		join pg_namespace n on n.oid = p.pronamespace
+		where n.nspname in ('public', 'app') and has_function_privilege('authenticated', p.oid, 'EXECUTE')
+		order by 1`)).map((r) => r.name);
+	assert.deepEqual(names, [
+		'app.can_edit', 'app.email', 'app.has_role', 'app.is_author', 'app.is_conflicted',
+		'app.is_reviewer', 'app.owns_assignment', 'app.review_model', 'app.submission_of',
+		'public.add_coauthor', 'public.add_file', 'public.author_feedback', 'public.author_names',
+		'public.cancel_assignment', 'public.create_submission', 'public.declare_conflict',
+		'public.grant_role', 'public.invite_reviewer', 'public.record_decision',
+		'public.respond_to_invitation', 'public.revoke_role', 'public.submit_review',
+		'public.submit_submission', 'public.update_submission',
+	]);
+});

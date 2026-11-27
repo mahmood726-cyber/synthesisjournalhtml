@@ -1,0 +1,114 @@
+// A throwaway in-memory Postgres per test, with made-up people only.
+import {readFile, readdir} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';
+
+const here = new URL('./', import.meta.url);
+const migrations = new URL('../db/migrations/', import.meta.url);
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+export const people = {
+	manager: id(1),
+	editor: id(2),
+	editorAuthor: id(3), // an editor who is also an author
+	author: id(4),
+	reviewer1: id(5),
+	reviewer2: id(6),
+	stranger: id(7),
+	otherEditor: id(8), // edits a different journal
+	emailEditor: id(9), // an editor listed as co-author by e-mail only
+};
+const email = (name) => `${name.toLowerCase()}@example.org`;
+export const JOURNAL = id(100);
+export const OTHER_JOURNAL = id(101);
+
+async function schemaSql() {
+	const names = (await readdir(migrations)).filter((n) => n.endsWith('.sql')).sort();
+	const parts = [await readFile(new URL('hosted-shim.sql', here), 'utf8')];
+	for (const name of names) parts.push(await readFile(new URL(name, migrations), 'utf8'));
+	return parts;
+}
+
+export async function freshSite({model = 'double_anonymous'} = {}) {
+	const db = new PGlite();
+	for (const sql of await schemaSql()) await db.exec(sql);
+	// tests/mutations.mjs weakens one rule at a time to prove the tests notice
+	if (process.env.MUTATION_SQL) await db.exec(process.env.MUTATION_SQL);
+
+	for (const [name, userId] of Object.entries(people)) {
+		await db.query('insert into auth.users values ($1, $2)', [userId, email(name)]);
+	}
+	await db.query(
+		`insert into public.journals (id, slug, name, review_model)
+		 values ($1, 'pilot', 'Pilot Journal', $2), ($3, 'other', 'Other Journal', $2)`,
+		[JOURNAL, model, OTHER_JOURNAL],
+	);
+	await db.query(
+		`insert into public.journal_roles values
+		 ($1, $3, 'manager'), ($1, $4, 'editor'), ($1, $5, 'editor'), ($1, $6, 'editor'),
+		 ($2, $7, 'editor')`,
+		[JOURNAL, OTHER_JOURNAL, people.manager, people.editor, people.editorAuthor,
+			people.emailEditor, people.otherEditor],
+	);
+
+	/** Runs one statement exactly as the API would for this person (null = visitor) */
+	const run = (who, sql, params = []) =>
+		db.transaction(async (tx) => {
+			await tx.exec(`set local role ${who ? 'authenticated' : 'anon'}`);
+			await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [
+				who ? people[who] : '',
+			]);
+			return (await tx.query(sql, params)).rows;
+		});
+	/** Calls a function and returns its single value */
+	const call = async (who, fn, ...args) => {
+		const marks = args.map((_, i) => `$${i + 1}`).join(', ');
+		const rows = await run(who, `select public.${fn}(${marks}) as value`, args);
+		return rows[0]?.value;
+	};
+	const count = async (who, table, where = 'true', params = []) =>
+		(await run(who, `select count(*)::int as n from public.${table} where ${where}`, params))[0].n;
+	return {db, run, call, count, email, close: () => db.close()};
+}
+
+export const tomorrow = () => new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+
+/** A submitted paper by "author", with "editorAuthor" and "emailEditor" as co-authors */
+export async function submitted(site) {
+	const {call} = site;
+	const paper = await call('author', 'create_submission', JOURNAL, 'A made-up trial', 'Abstract', 'Ada Author');
+	await call('author', 'add_coauthor', paper, 'Eli Editor-Author', site.email('editorAuthor'));
+	await call('author', 'add_coauthor', paper, 'Mo Email', ` ${site.email('emailEditor').toUpperCase()} `);
+	// Link the first co-author to their account, as a verified claim would
+	await site.db.query(
+		'update public.submission_authors set user_id = $1 where submission_id = $2 and email = $3',
+		[people.editorAuthor, paper, site.email('editorAuthor')],
+	);
+	await call('author', 'add_file', paper, 'manuscript');
+	await call('author', 'add_file', paper, 'anonymised_manuscript');
+	await call('author', 'submit_submission', paper);
+	return paper;
+}
+
+/** Adds two submitted reviews */
+export async function reviewed(site) {
+	const paper = await submitted(site);
+	const assignments = {};
+	for (const who of ['reviewer1', 'reviewer2']) {
+		assignments[who] = await site.call('editor', 'invite_reviewer', paper, people[who], tomorrow());
+		await site.call(who, 'respond_to_invitation', assignments[who], true);
+		await site.call(who, 'submit_review', assignments[who], `To authors from ${who === 'reviewer1' ? 'A' : 'B'}`,
+			`Secret note ${who}`, 'major_revisions');
+	}
+	return {paper, assignments};
+}
+
+export const versionOf = async (site, paper) =>
+	(await site.db.query('select version from public.submissions where id = $1', [paper])).rows[0].version;
+
+export const denied = (promise) =>
+	assert.rejects(promise, (error) => {
+		assert.match(String(error.message), /not allowed|permission denied/);
+		return true;
+	});
