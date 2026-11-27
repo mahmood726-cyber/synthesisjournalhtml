@@ -1,0 +1,35 @@
+name: deposit-schemas
+# Checks the DOAJ and Crossref files against the formats those services publish
+on:
+  push:
+    paths: ['app/deposit.js', 'tests/deposit.test.mjs', '.github/workflows/deposit-schemas.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build sample files
+        run: XML_OUT="$RUNNER_TEMP/xml" node --test tests/deposit.test.mjs
+      - name: Fetch the official schemas
+        run: |
+          cd "$RUNNER_TEMP"
+          git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/DOAJ/doaj
+          git -C doaj sparse-checkout set portality/static/doaj
+          git clone --quiet --depth 1 https://gitlab.com/crossref/schema.git crossref
+          find doaj crossref -name 'doajArticles.xsd' -o -name 'crossref5.3.1.xsd'
+      - name: Validate
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libxml2-utils > /dev/null
+          cd "$RUNNER_TEMP"
+          doaj=$(find doaj -name doajArticles.xsd | head -n 1)
+          crossref=$(find crossref -name 'crossref5.3.1.xsd' | head -n 1)
+          test -n "$doaj" && test -n "$crossref"
+          xmllint --noout --schema "$doaj" xml/doaj.xml
+          xmllint --noout --schema "$crossref" xml/crossref.xml
