@@ -153,7 +153,7 @@ Portfolio search (`find-related-repos.py`, manifest generated 2026-04-27, so
 possibly stale): no related journal system; the matches were token-only.
 
 Candidates for later steps, not used yet and not yet inspected for fit:
-`C:\Projects\e156\flagship\kit` (charts), `ojs-reference-check` (DOI and
+the chart kit in the `e156` repository (`flagship/kit`), `ojs-reference-check` (DOI and
 retraction checks, PHP), `repro-checker` (recalculation; no licence file seen),
 `ojs-bug-repro` (OJS export knowledge for migration).
 

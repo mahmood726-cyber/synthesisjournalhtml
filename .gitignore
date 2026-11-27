@@ -2,3 +2,6 @@ node_modules/
 PROGRESS.md
 .env
 *.log
+# Written by local code scans
+STUCK_FAILURES.*
+sentinel-findings.*
