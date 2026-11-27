@@ -1,0 +1,36 @@
+name: hosted
+# Runs the hosted parts against a real Supabase service started on the runner.
+# No account, project or secret is involved.
+on:
+  push:
+    paths: ['app/**', 'db/**', 'supabase/**', 'scripts/**', 'tests/**', 'package*.json', '.github/workflows/hosted.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.4.0
+      - name: Start the service
+        run: |
+          npm run hosted:prepare
+          supabase start
+      - name: Pass on the local addresses and keys
+        run: supabase status -o env | grep -E '^[A-Z_]+=' | sed -E 's/="(.*)"$/=\1/' >> "$GITHUB_ENV"
+      - run: npm run test:hosted
+      - name: Show service logs
+        if: failure()
+        run: |
+          for name in $(docker ps -a --format '{{.Names}}' | grep -E 'edge|auth|storage|rest|kong'); do
+            echo "=== $name"
+            docker logs --tail 80 "$name" 2>&1
+          done

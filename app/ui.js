@@ -46,6 +46,8 @@ export const day = (value) =>
 
 export const isoDay = (value) => new Date(value).toISOString().slice(0, 10);
 
+export const dayFromNow = (days) => isoDay(Date.now() + days * 86400000);
+
 /** Whole days from today to a date; negative means past */
 export const daysLeft = (value) =>
 	Math.round((new Date(isoDay(value)) - new Date(isoDay(Date.now()))) / 86400000);

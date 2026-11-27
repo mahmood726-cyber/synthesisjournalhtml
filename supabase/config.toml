@@ -1,0 +1,34 @@
+# Settings for running the service on one computer (used by the tests). A hosted
+# project is set up in its own dashboard: see docs/hosting.md.
+project_id = "plainjournal"
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:8100/"
+additional_redirect_urls = ["http://127.0.0.1:8100/"]
+enable_signup = true
+enable_anonymous_sign_ins = false
+
+[auth.rate_limit]
+email_sent = 200
+sign_in_sign_ups = 200
+token_verifications = 200
+
+[auth.email]
+enable_signup = true
+# Must stay on: the rules trust that an address was proved
+enable_confirmations = true
+max_frequency = "1s"
+otp_length = 6
+
+[auth.email.template.magic_link]
+subject = "Your sign-in link"
+content_path = "./supabase/templates/sign-in.html"
+
+[auth.email.template.confirmation]
+subject = "Your sign-in link"
+content_path = "./supabase/templates/sign-in.html"
+
+[functions.upload]
+# The function checks each person itself, by asking the database as them
+verify_jwt = false

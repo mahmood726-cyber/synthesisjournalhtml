@@ -1,4 +1,9 @@
 node_modules/
+dist/
+# Made from db/migrations by npm run hosted:prepare
+supabase/migrations/
+supabase/.temp/
+supabase/.branches/
 PROGRESS.md
 .env
 *.log

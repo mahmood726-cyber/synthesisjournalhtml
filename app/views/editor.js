@@ -1,6 +1,5 @@
-import {h, field, due, day, isoDay, daysLeft, empty, statusMark, track, STATUS, RECOMMENDATION} from '../ui.js';
+import {h, field, due, day, isoDay, daysLeft, empty, statusMark, track, STATUS, RECOMMENDATION, dayFromNow} from '../ui.js';
 import {fileList, addFile, ACCEPT} from './files.js';
-import {dayFromNow} from '../demo-data.js';
 import {tabs} from './manage.js';
 
 const PAGE = 50;

@@ -39,6 +39,10 @@ nav a { color: var(--on-bar); text-decoration: none; padding: 0.35rem 0.75rem; b
 nav a:hover { text-decoration: underline; }
 nav a[aria-current] { background: var(--on-bar); color: var(--bar); }
 nav a:focus-visible { outline-color: var(--on-bar); }
+.account { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; margin-inline-start: auto; font-size: 0.875rem; overflow-wrap: anywhere; }
+.account:empty { display: none; }
+header .account button { color: var(--on-bar); border-color: var(--on-bar); font-size: 0.875rem; padding-block: 0.2rem; }
+header .account button:focus-visible { outline-color: var(--on-bar); }
 
 main, #message { max-width: 60rem; margin-inline: auto; padding-inline: 1.25rem; }
 main { padding-block: 0.5rem 4rem; }

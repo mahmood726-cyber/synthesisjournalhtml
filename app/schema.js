@@ -1,0 +1,38 @@
+// Facts about the database that the stores need. tests/hosted.test.mjs compares
+// every list here with the real rules, so a new migration cannot drift from them.
+
+/** The tables app users may read, each with its key (a steady order for paging) */
+export const TABLES = {
+	article_notices: ['id'],
+	articles: ['submission_id'],
+	audit_log: ['id'],
+	conflicts: ['submission_id', 'user_id'],
+	decisions: ['id'],
+	files: ['id'],
+	handling: ['submission_id'],
+	journal_roles: ['journal_id', 'user_id', 'role'],
+	journals: ['id'],
+	messages: ['id'],
+	review_assignments: ['id'],
+	reviews: ['assignment_id'],
+	revisions: ['submission_id', 'round'],
+	rounds: ['submission_id', 'round'],
+	statements: ['submission_id'],
+	submission_authors: ['submission_id', 'position'],
+	submissions: ['id'],
+};
+
+/** Columns holding a date or a time; the screens expect Date values */
+export const DATE_COLUMNS = new Set([
+	'accepted_at', 'accepted_on', 'at', 'created_at', 'decided_at', 'due_date', 'invited_at',
+	'published_at', 'received_on', 'recorded_at', 'sent_at', 'submitted_at', 'withdrawn_at',
+]);
+
+/** Function arguments the database takes as JSON */
+export const JSON_ARGUMENTS = new Set(['p_about', 'p_authors', 'p_coauthors', 'p_details']);
+
+/** Functions that return rows; every other function returns one value */
+export const TABLE_FUNCTIONS = new Set([
+	'author_feedback', 'author_names', 'imported_articles', 'journal_people', 'reviewer_choices',
+	'withheld_submissions',
+]);

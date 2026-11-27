@@ -1,16 +1,12 @@
 import {h} from '../ui.js';
+import {TYPES, looksLike} from '../filetype.js';
+
+export {TYPES, looksLike};
 
 export const KIND = {manuscript: 'Manuscript', anonymised_manuscript: 'Manuscript with names removed',
 	published: 'Published file'};
 const NAMES = {manuscript: 'manuscript', anonymised_manuscript: 'manuscript-names-removed',
 	published: 'published-article'};
-export const TYPES = {
-	pdf: 'application/pdf',
-	docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-	odt: 'application/vnd.oasis.opendocument.text',
-	rtf: 'application/rtf',
-	txt: 'text/plain',
-};
 export const ACCEPT = Object.keys(TYPES).map((e) => `.${e}`).join(',');
 
 /** Download buttons for the files this person is allowed to see */
@@ -54,12 +50,4 @@ export async function readFile(file) {
 		throw new Error(`this file does not look like a real ${extension.toUpperCase()} file`);
 	}
 	return {bytes, extension};
-}
-
-// The first bytes each type begins with. A hosted store should check these too.
-const STARTS = {pdf: '%PDF-', docx: 'PK', odt: 'PK', rtf: '{\\rtf'};
-export function looksLike(bytes, extension) {
-	const start = STARTS[extension];
-	if (!start) return !bytes.subarray(0, 4000).includes(0);
-	return [...start].every((c, i) => bytes[i] === c.charCodeAt(0));
 }

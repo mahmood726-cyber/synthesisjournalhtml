@@ -51,13 +51,19 @@ const mutations = {
 		as 'select p_roles = array[''manager''] or exists (select 1 from public.journal_roles r where r.journal_id = p_journal
 		and r.user_id = auth.uid() and r.role = any (p_roles))'`,
 	'addresses optional everywhere': 'drop trigger require_email on public.submission_authors',
+	'every stored file readable': 'create policy weak on storage.objects for select to anon, authenticated using (true)',
+	'file store writable': `drop policy pj_no_insert on storage.objects;
+		create policy weak on storage.objects for insert to authenticated with check (true)`,
+	'anyone records uploads': 'grant execute on function public.store_record_upload(text, integer, text) to authenticated',
+	'upload slot for anyone': `create or replace function public.upload_slot(p_path text) returns text
+		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select ''pdf''::text'`,
 	'new function left open': `create function public.leak() returns setof public.reviews
 		language sql security definer as 'select * from public.reviews'`,
 };
 
 // Pass names as arguments to run only those
 const only = process.argv.slice(2);
-const FILES = ['tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs'];
+const FILES = ['tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs', 'tests/hosted.test.mjs'];
 
 /** Runs one test file and stops as soon as the answer is known */
 const run = (file, sql) => new Promise((resolve) => {

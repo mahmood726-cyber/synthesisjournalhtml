@@ -111,6 +111,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.submit_submission',
 		'public.update_journal',
 		'public.update_submission',
+		'public.upload_slot',
 		'public.withdraw_submission',
 		'public.withheld_submissions',
 	]);
