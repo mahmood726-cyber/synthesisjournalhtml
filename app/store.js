@@ -5,9 +5,11 @@ import {seed} from './demo-data.js';
 
 // Functions that return rows; every other function returns one value
 const TABLE_FUNCTIONS = new Set([
-	'author_feedback', 'author_names', 'journal_people', 'reviewer_choices', 'withheld_submissions',
+	'author_feedback', 'author_names', 'imported_articles', 'journal_people', 'reviewer_choices',
+	'withheld_submissions',
 ]);
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
+// Submissions are held to 5 MB by the screens; imported articles may be larger
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 const name = (value) => {
 	if (!/^[a-z_]+$/.test(value)) throw new Error(`bad name: ${value}`);
@@ -55,7 +57,7 @@ export async function openStore({PGlite, loadText, dataDir}) {
 		};
 		const upload = async (path, bytes) => {
 			if (!bytes.length) throw new Error('the file is empty');
-			if (bytes.length > MAX_FILE_BYTES) throw new Error('the file is larger than 5 MB');
+			if (bytes.length > MAX_FILE_BYTES) throw new Error('the file is larger than 20 MB');
 			const [may] = await asUser(userId, 'select app.may_upload($1) as ok', [path]);
 			if (!may?.ok) throw new Error('not allowed');
 			// What a hosted file store does: keep the contents, then record their arrival

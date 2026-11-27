@@ -36,6 +36,23 @@ test('retraction shows, and bad addresses or missing files are refused', () => {
 	assert.throws(() => build({files: new Map()}), /missing/);
 });
 
+test('an imported article without a file, and old addresses that lead to it', () => {
+	const old = {...article, imported: true, licence: null, file_extension: null,
+		old_addresses: ['index.php/jim/article/view/12', 'article/view/my-slug']};
+	const files = buildSite({journal, articles: [old], notices: [], files: new Map()}, 'https://j.example.org/');
+	const html = files.get('articles/abc/index.html');
+	assert.doesNotMatch(html, /Download the article|citation_pdf_url|undefined|null/);
+	assert.match(html, /Licence: not stated/);
+	assert.match(html, /Imported from the journal/);
+	for (const name of old.old_addresses) {
+		assert.match(files.get(`${name}/index.html`), /url=https:\/\/j\.example\.org\/articles\/abc\/"/, name);
+	}
+	for (const bad of ['../x', 'about', 'article/view/..', 'a/b/article/view/1', '/article/view/1']) {
+		assert.throws(() => buildSite({journal, notices: [], files: new Map(),
+			articles: [{...old, old_addresses: [bad]}]}, 'https://j.example.org/'), /old article address/, bad);
+	}
+});
+
 test('missing statements are listed', () => {
 	assert.ok(missingForIndexing(journal).includes('Publisher name and address'));
 	assert.ok(!missingForIndexing(journal).some((m) => m.startsWith('Author charges')));

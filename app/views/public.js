@@ -64,10 +64,11 @@ export async function articlePage(ctx, id) {
 			a.name, a.affiliation && `, ${a.affiliation}`, a.orcid && `, ORCID ${a.orcid}`))),
 		h('p', {class: 'muted'}, `${where ? `${where}. ` : ''}${article.accepted_on ? `Accepted ${day(article.accepted_on)}. ` : ''}Published ${day(article.published_at)}.`),
 		article.doi && h('p', {}, `https://doi.org/${article.doi}`),
-		h('p', {}, h('button', {type: 'button', onclick: download},
+		article.file_path && h('p', {}, h('button', {type: 'button', onclick: download},
 			`Download article (${article.file_extension.toUpperCase()})`)),
+		article.imported && h('p', {class: 'muted'}, 'Imported from the journal’s earlier system.'),
 		[['Abstract', article.abstract], ['Competing interests', article.competing_interests], ['Funding', article.funding]]
 			.filter(([, text]) => text).map(([title, text]) => [h('h2', {}, title), h('p', {class: 'prose', dir: 'auto'}, text)]),
-		h('p', {}, `Licence: ${article.licence}`),
+		h('p', {}, `Licence: ${article.licence ?? 'not stated'}`),
 	];
 }

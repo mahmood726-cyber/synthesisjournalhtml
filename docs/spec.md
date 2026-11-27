@@ -42,6 +42,8 @@ Supabase is the intended first host; it has not been set up or tested.
 - Only invited members of the journal's reviewer list can review. Journal staff
   cannot be invited to review, and anyone who agreed to review a paper has no
   editorial access to it.
+- Only a manager imports published articles. Each is marked publicly as
+  imported, needs a past publication date, and cannot be imported twice.
 - Only a manager grants roles; each journal keeps a manager. A manager conflicted
   on a paper that is undecided or awaiting publication cannot change roles.
 - All authors are saved together. A file can be filled once, by whoever
@@ -62,8 +64,12 @@ Supabase is the intended first host; it has not been set up or tested.
 - Sending e-mail (messages are prepared only), account sign-up, invitations.
 - Hidden author names inside uploaded files, titles, abstracts or replies.
 - Linking a co-author's account to a paper (needs a verified e-mail).
-- Sending files to Crossref or DOAJ, OAI-PMH, JATS, HTML full text, issue pages,
-  an import screen, translations.
+- Sending files to Crossref or DOAJ (they are built for upload by hand),
+  OAI-PMH, JATS, HTML full text, issue pages, translations.
+- Importing reviews, user accounts or unpublished submissions. Import was tried
+  on small test journals made with OJS 3.3, 3.4 and 3.5, not on a large one. Old
+  links to file downloads are not redirected, only article pages, and only if the
+  new site takes over the old web address.
 - Changing a published article's details: only a public correction or retraction.
 - An author who lists a founding manager can leave that author's own paper with
   nobody able to handle it; only whoever runs the database can appoint someone
@@ -99,7 +105,7 @@ independently reviewed, and no person has reviewed the rules.
 
 | Target | Measure | Status |
 |---|---|---|
-| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 109 tests and 17 browser tests pass; hosted: not run |
+| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 120 tests and 18 browser tests pass; hosted: not run |
 | Setup under 30 minutes | A non-technical person follows the guide, timed | not started |
 | Submission under 5 minutes | Timed with new users, same task in OJS | not started |
 | Reviewer accepts in 2 actions, phone friendly | Browser test and user trial | not started |

@@ -1,7 +1,7 @@
 // Clicks through one manuscript's whole journey in a real browser.
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir, rm, writeFile} from 'node:fs/promises';
+import {mkdir, rm, readFile, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
@@ -317,6 +317,78 @@ test('a manager adds people, prepares reminders and downloads the website', asyn
 	const saved = await download;
 	assert.equal(saved.suggestedFilename(), 'journal-website.zip');
 	if (shots) await saved.saveAs(path.join(shots, 'journal-website.zip'));
+});
+
+/** A made-up export in the shape OJS 3.4 writes */
+function ojsExport() {
+	const pdf = Buffer.from('%PDF-1.4 invented article').toString('base64');
+	const article = (id, title, {status = '3', file = false} = {}) => `<article locale="en">
+<id type="internal">${id}</id>
+${file ? `<submission_file id="7${id}" file_id="9${id}"><name locale="en">a.pdf</name><file id="9${id}" extension="pdf"><embed encoding="base64">${pdf}</embed></file></submission_file>` : ''}
+<publication version="1" status="${status}" date_published="2020-05-0${id % 9}" url_path="">
+<id type="doi">10.5555/old.${id}</id>
+<title locale="en">${title}</title><abstract locale="en">&lt;p&gt;An invented abstract.&lt;/p&gt;</abstract>
+<authors><author seq="0"><givenname locale="en">Nadia</givenname><familyname locale="en">Example</familyname><email>nadia@example.org</email></author></authors>
+${file ? `<article_galley locale="en"><submission_file_ref id="7${id}"/></article_galley>` : ''}
+<issue_identification><volume>4</volume><number>2</number></issue_identification><pages>10-14</pages>
+</publication></article>`;
+	return `<?xml version="1.0" encoding="utf-8"?>
+<articles xmlns="http://pkp.sfu.ca">${article(12, 'Rainfall and clinic visits', {file: true})}
+${article(13, 'A short letter on queues')}${article(14, 'Still being edited', {status: '1'})}</articles>`;
+}
+
+test('a manager imports published articles from OJS, and old links keep working', async () => {
+	await writeFile(path.join(work, 'export.xml'), ojsExport());
+	await writeFile(path.join(work, 'broken.xml'), '<articles');
+	await viewAs('Maryam Manager');
+	await page.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
+	await page.getByRole('link', {name: 'Import', exact: true}).click();
+	await page.getByLabel('OJS export files (.xml)')
+		.setInputFiles([path.join(work, 'export.xml'), path.join(work, 'broken.xml')]);
+	await page.getByLabel(/Short name of the journal/).fill('oldjournal');
+	await page.getByRole('button', {name: 'Read the files'}).click();
+	await message('Nothing has been imported yet');
+	await page.getByText('3 articles read; 2 ready to import.').waitFor();
+	await page.getByText('broken.xml: this file is damaged').waitFor();
+	await page.getByText('Will not be imported: not published in OJS.').waitFor();
+	await shot('12-import');
+	await page.getByRole('button', {name: 'Import 2 articles'}).click();
+	await confirmYes();
+	await message('Import finished');
+	await page.getByText('Imported 2 of 2.').waitFor();
+	await page.getByRole('button', {name: 'Read the files'}).click();
+	await page.getByText('3 articles read; 0 ready to import.').waitFor();
+
+	await page.locator('#nav').getByRole('link', {name: 'Journal', exact: true}).click();
+	await page.getByRole('link', {name: 'Rainfall and clinic visits'}).click();
+	await page.getByText('Imported from the journal').waitFor();
+	await page.getByText('Licence: not stated').waitFor();
+	const pdf = page.waitForEvent('download');
+	await page.getByRole('button', {name: 'Download article (PDF)'}).click();
+	assert.equal((await pdf).suggestedFilename(), 'article.pdf');
+
+	await page.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
+	await page.getByRole('link', {name: 'Journal and website'}).click();
+	const fetched = async (button) => {
+		const download = page.waitForEvent('download');
+		await page.getByRole('button', {name: button}).click();
+		const saved = await download;
+		return {name: saved.suggestedFilename(), bytes: await readFile(await saved.path())};
+	};
+	const site = await fetched('Download public website (.zip)');
+	assert.ok(site.bytes.includes('index.php/oldjournal/article/view/12/index.html'));
+	const doaj = await fetched('Download DOAJ file');
+	assert.equal(doaj.name, 'doaj-articles.xml');
+	assert.match(doaj.bytes.toString(), /<doi>10\.5555\/old\.12<\/doi>/);
+	await page.getByRole('button', {name: 'Download Crossref file'}).click();
+	await message('Give the depositor name');
+	await page.getByLabel('Crossref depositor name').fill('Imagined Press');
+	await page.getByLabel('Crossref contact e-mail').fill('doi@example.org');
+	await page.getByLabel('Crossref registrant').fill('Imagined Press');
+	const crossref = await fetched('Download Crossref file');
+	assert.match(crossref.bytes.toString(), /<doi>10\.5555\/old\.13<\/doi>/);
+	await page.getByText('Left out:').waitFor();
+	await shot('13-deposit');
 });
 
 test('an author sends a revision and the reviewer sees the new version', async () => {

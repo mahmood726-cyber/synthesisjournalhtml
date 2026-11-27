@@ -1,5 +1,5 @@
 // Proves the tests have teeth: weaken one rule at a time; the suite must fail.
-import {spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 
 const mutations = {
 	'conflicts ignored': `create or replace function app.user_conflicted(p_submission uuid, p_user uuid)
@@ -46,24 +46,48 @@ const mutations = {
 	'messages readable': 'create policy weak on public.messages for select to authenticated using (true)',
 	'handling editor readable': 'create policy weak on public.handling for select to authenticated using (true)',
 	'statements readable': 'create policy weak on public.statements for select to authenticated using (true)',
+	'anyone imports': `create or replace function app.has_role(p_journal uuid, p_roles text[]) returns boolean
+		language sql stable security definer set search_path = pg_catalog, pg_temp
+		as 'select p_roles = array[''manager''] or exists (select 1 from public.journal_roles r where r.journal_id = p_journal
+		and r.user_id = auth.uid() and r.role = any (p_roles))'`,
+	'addresses optional everywhere': 'drop trigger require_email on public.submission_authors',
 	'new function left open': `create function public.leak() returns setof public.reviews
 		language sql security definer as 'select * from public.reviews'`,
 };
 
 // Pass names as arguments to run only those
 const only = process.argv.slice(2);
+const FILES = ['tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs'];
+
+/** Runs one test file and stops as soon as the answer is known */
+const run = (file, sql) => new Promise((resolve) => {
+	const child = spawn(process.execPath, ['--test-reporter=tap', file], {
+		env: {...process.env, MUTATION_SQL: sql}, stdio: ['ignore', 'pipe', 'ignore']});
+	let output = '';
+	const timer = setTimeout(() => child.kill(), 900000);
+	child.stdout.on('data', (chunk) => {
+		output += chunk;
+		// A mutation that breaks setup proves nothing: some test must also pass
+		if (/^\s*not ok /m.test(output) && /^\s*ok /m.test(output)) child.kill();
+	});
+	child.on('close', () => {
+		clearTimeout(timer);
+		resolve(output);
+	});
+});
+
 let survived = 0;
 for (const [name, sql] of Object.entries(mutations).filter(([n]) => !only.length || only.includes(n))) {
-	const run = spawnSync(process.execPath, ['--test', '--test-reporter=tap', 'tests/access.test.mjs', 'tests/sweep.test.mjs'], {
-		env: {...process.env, MUTATION_SQL: sql},
-		encoding: 'utf8',
-		timeout: 600000,
-	});
-	const failures = Number(/^# fail (\d+)/m.exec(run.stdout)?.[1] ?? 0);
-	// A mutation that breaks setup proves nothing, so count real test failures
-	const passes = Number(/^# pass (\d+)/m.exec(run.stdout)?.[1] ?? 0);
-	const caught = run.status !== 0 && failures > 0 && passes > 0 && !/syntax error/i.test(run.stdout);
+	let all = '';
+	let noticed = null;
+	for (const file of FILES) {
+		all += await run(file, sql);
+		noticed = /^\s*not ok \d+ - (.*)$/m.exec(all)?.[1] ?? null;
+		if (noticed && /^\s*ok /m.test(all)) break;
+	}
+	const caught = Boolean(noticed) && /^\s*ok /m.test(all) && !/syntax error/i.test(all);
 	if (!caught) survived++;
-	console.log(`${caught ? 'caught  ' : 'SURVIVED'} ${name} (${failures} failing, ${passes} passing)`);
+	console.log(`${caught ? 'caught  ' : 'SURVIVED'} ${name}${caught ? ` (by: ${noticed})` : ''}`);
 }
+console.log(`${survived} survived`);
 process.exit(survived ? 1 : 0);

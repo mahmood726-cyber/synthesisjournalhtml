@@ -39,12 +39,21 @@ ${body}
 
 const meta = (name, value) => (value ? `<meta name="${name}" content="${escape(value)}">\n` : '');
 
+const OLD = /^(index\.php\/)?([A-Za-z0-9][A-Za-z0-9_-]*\/)?article\/view\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/** A page left at an old address, sending readers and search engines to the new one */
+const redirect = (to, title) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Moved: ${escape(title)}</title>
+<meta http-equiv="refresh" content="0; url=${escape(to)}"><link rel="canonical" href="${escape(to)}">
+</head><body><p>This article has moved to <a href="${escape(to)}">${escape(to)}</a>.</p></body></html>
+`;
+
 export function articlePath(article) {
 	return `articles/${article.submission_id}/`;
 }
 
 function articlePage(journal, article, notices, base) {
-	const file = `article.${article.file_extension}`;
+	const file = article.file_extension && `article.${article.file_extension}`;
 	const authors = article.author_details?.length ? article.author_details
 		: article.authors.map((name) => ({name}));
 	const retracted = notices.some((n) => n.kind === 'retraction');
@@ -72,9 +81,10 @@ ${notices.map((n) => `<div class="${n.kind === 'retraction' ? 'retracted' : ''}"
 <p>${escape(journal.name)}${where ? `. ${escape(where)}` : ''}</p>
 <p>${article.received_on ? `Received ${iso(article.received_on)}. ` : ''}${article.accepted_on ? `Accepted ${iso(article.accepted_on)}. ` : ''}Published ${iso(article.published_at)}.</p>
 ${article.doi ? `<p><a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a></p>` : ''}
-<p><a href="${file}">Download the article (${escape(article.file_extension.toUpperCase())})</a></p>
+${file ? `<p><a href="${file}">Download the article (${escape(article.file_extension.toUpperCase())})</a></p>` : ''}
+${article.imported ? '<p>Imported from the journal’s earlier system.</p>' : ''}
 ${section('Abstract', article.abstract)}${section('Competing interests', article.competing_interests)}${section('Funding', article.funding)}
-<p>Licence: ${escape(article.licence)}</p>
+<p>Licence: ${escape(article.licence ?? 'not stated')}</p>
 </main>`;
 	return page(`${heading} | ${journal.name}`, head, body, '../../');
 }
@@ -94,9 +104,16 @@ export function buildSite({journal, articles, notices, files}, base) {
 		const own = notices.filter((n) => n.submission_id === article.submission_id)
 			.sort((a, b) => a.published_at - b.published_at);
 		out.set(`${articlePath(article)}index.html`, articlePage(journal, article, own, base));
-		const bytes = files.get(article.submission_id);
-		if (!bytes) throw new Error(`the file for "${article.title}" is missing`);
-		out.set(`${articlePath(article)}article.${article.file_extension}`, bytes);
+		if (article.file_extension) {
+			const bytes = files.get(article.submission_id);
+			if (!bytes) throw new Error(`the file for "${article.title}" is missing`);
+			out.set(`${articlePath(article)}article.${article.file_extension}`, bytes);
+		}
+		for (const old of article.old_addresses ?? []) {
+			// Never outside the old system's own folders, whatever the record says
+			if (!OLD.test(old)) throw new Error(`"${old}" is not an old article address`);
+			out.set(`${old}/index.html`, redirect(base + articlePath(article), article.title));
+		}
 	}
 	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
 	out.set('index.html', page(journal.name, '', `<main><h1>${escape(journal.name)}</h1>

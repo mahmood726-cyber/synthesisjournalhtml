@@ -58,7 +58,7 @@ export async function readFile(file) {
 
 // The first bytes each type begins with. A hosted store should check these too.
 const STARTS = {pdf: '%PDF-', docx: 'PK', odt: 'PK', rtf: '{\\rtf'};
-function looksLike(bytes, extension) {
+export function looksLike(bytes, extension) {
 	const start = STARTS[extension];
 	if (!start) return !bytes.subarray(0, 4000).includes(0);
 	return [...start].every((c, i) => bytes[i] === c.charCodeAt(0));

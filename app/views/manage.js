@@ -1,12 +1,33 @@
 // Journal settings and people, messages waiting to be sent, and the public site.
 import {h, field, day, empty} from '../ui.js';
 import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
+import {doajXml, crossrefXml} from '../deposit.js';
 
 const tabs = (current) => h('p', {class: 'tabs'},
 	[['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
-		['#/editor/journal', 'Journal and website']].map(([href, label]) =>
+		['#/editor/journal', 'Journal and website'], ['#/editor/import', 'Import']].map(([href, label]) =>
 		h('a', {href, 'aria-current': current === href ? 'page' : null}, label)));
 export {tabs};
+
+/** Reads, or with a value writes, a convenience kept in this browser only */
+function remember(key, value) {
+	try {
+		if (value !== undefined) localStorage.setItem(key, value);
+		return localStorage.getItem(key) ?? '';
+	} catch {
+		return value ?? '';
+	}
+}
+
+/** Hands the person a file */
+function save(contents, type, name) {
+	const url = URL.createObjectURL(new Blob([contents], {type}));
+	const link = h('a', {href: url, download: name});
+	document.body.append(link);
+	link.click();
+	link.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export async function messagesPage(ctx) {
 	const [all, papers] = await Promise.all([ctx.store.select('messages'), ctx.store.select('submissions')]);
@@ -121,11 +142,7 @@ export async function journalPage(ctx) {
 	if (manager) draft = ctx.keepDraft(settings, 'journal');
 
 	const saved = `pj.site.${journal.id}`;
-	let remembered = '';
-	try {
-		remembered = localStorage.getItem(saved) ?? '';
-	} catch { /* optional */ }
-	const base = h('input', {type: 'text', value: remembered, placeholder: 'https://your-journal.org/'});
+	const base = h('input', {type: 'text', value: remember(saved), placeholder: 'https://your-journal.org/'});
 	/** Accepts the address however it was typed */
 	const address = () => {
 		let value = base.value.trim();
@@ -136,24 +153,39 @@ export async function journalPage(ctx) {
 			throw new Error('that is an example address; give your own');
 		}
 		base.value = value;
-		try {
-			localStorage.setItem(saved, value);
-		} catch { /* optional */ }
+		remember(saved, value);
 		return value;
 	};
 	const build = () => ctx.attempt(async () => {
 		const [articles, notices] = await Promise.all([
 			ctx.store.select('articles', {journal_id: journal.id}), ctx.store.select('article_notices')]);
 		const files = new Map();
-		for (const a of articles) files.set(a.submission_id, await ctx.store.download(a.file_path));
+		for (const a of articles) {
+			if (a.file_path) files.set(a.submission_id, await ctx.store.download(a.file_path));
+		}
 		const archive = zip(buildSite({journal, articles, notices, files}, address()));
-		const url = URL.createObjectURL(new Blob([archive], {type: 'application/zip'}));
-		const link = h('a', {href: url, download: 'journal-website.zip'});
-		document.body.append(link);
-		link.click();
-		link.remove();
-		setTimeout(() => URL.revokeObjectURL(url), 1000);
+		save(archive, 'application/zip', 'journal-website.zip');
 	}, {stay: true, done: 'Website file created.'});
+
+	// Details the Crossref file needs; remembered in this browser only
+	const crossref = ['depositor', 'email', 'registrant'].map((name) => h('input',
+		{name, type: name === 'email' ? 'email' : 'text', value: remember(`pj.crossref.${journal.id}.${name}`)}));
+	const left = h('div', {});
+	const deposit = (make, name) => ctx.attempt(async () => {
+		const [articles, notices] = await Promise.all([
+			ctx.store.select('articles', {journal_id: journal.id}), ctx.store.select('article_notices')]);
+		const made = make({journal, articles, notices});
+		save(made.xml, 'application/xml', name);
+		left.replaceChildren(h('p', {}, `${made.count} ${made.count === 1 ? 'article' : 'articles'} in the file.`),
+			...made.left.length ? [h('p', {}, 'Left out:'),
+				h('ul', {}, made.left.map((l) => h('li', {dir: 'auto'}, `${l.title}: ${l.reason}.`)))] : []);
+	}, {stay: true, done: 'File created. Nothing has been sent.'});
+	const doaj = () => deposit((data) => doajXml(data, address()), 'doaj-articles.xml');
+	const doi = () => deposit((data) => {
+		const [depositor, email, registrant] = crossref.map((box) =>
+			remember(`pj.crossref.${journal.id}.${box.name}`, box.value.trim()));
+		return crossrefXml(data, address(), {depositor, email, registrant});
+	}, 'crossref-deposit.xml');
 
 	return [
 		h('h1', {}, 'Journal and website'),
@@ -162,6 +194,13 @@ export async function journalPage(ctx) {
 		h('p', {}, 'Download the journal as plain web pages, ready for any web host, with the citation tags Google Scholar reads. Scholar reads PDF files only.'),
 		field('Web address the site will have', base),
 		h('p', {}, h('button', {type: 'button', onclick: build}, 'Download public website (.zip)')),
+		h('h2', {}, 'Article details for DOAJ and Crossref'),
+		h('p', {}, 'These files use the web address above, which must start https://. Upload them yourself: DOAJ under the publisher dashboard’s XML upload; Crossref in its administration tool.'),
+		h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: doaj}, 'Download DOAJ file')),
+		h('div', {class: 'pair'}, field('Crossref depositor name', crossref[0]),
+			field('Crossref contact e-mail', crossref[1]), field('Crossref registrant', crossref[2])),
+		h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: doi}, 'Download Crossref file')),
+		left,
 		h('h2', {}, 'Before applying to DOAJ'),
 		missing.length === 0
 			? h('p', {}, 'The website statements are filled in. DOAJ also sets conditions on publishing history and authorship that this page does not check.')

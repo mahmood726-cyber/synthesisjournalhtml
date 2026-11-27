@@ -26,15 +26,15 @@ were timed and no users took part, so nothing here shows it is faster or easier.
 | Published formats | PDF, HTML, XML, others | PDF, HTML, JATS | Partly | One file per article; no HTML full text or JATS |
 | Issues | Yes | Yes | Partly | Volume and issue numbers only; no issue pages |
 | Corrections and retractions | Partly (new versions) | Partly (notes, article types) | Yes, as notices | No replacement versions of the file |
-| DOI registration | Crossref, DataCite | Crossref, DataCite | No | A DOI can be entered. A Crossref deposit file can be built and passes the format check; no button yet |
+| DOI registration | Crossref, DataCite | Crossref, DataCite | Partly | Builds a Crossref file to upload by hand; the format passes Crossref’s schema; never sent to Crossref. No DataCite |
 | Google Scholar tags | Plugin | Yes | Yes | In the exported site; not yet checked by Scholar |
 | OAI-PMH | Yes | Yes | No | Needs a server function |
-| DOAJ export | Yes | Plugin | No | A website checklist. The upload file can be built and passes the format check; no button yet |
+| DOAJ export | Yes | Plugin | Partly | Builds an article file to upload by hand; passes DOAJ’s schema; never uploaded to DOAJ |
 | ORCID | Verified sign-in | Verified sign-in | Partly | Typed in, not verified |
 | ROR, CRediT, funding | Mostly yes | Yes | Partly | Free-text affiliation and funding |
 | Multilingual and right-to-left | Yes | Partly | **No** | Right-to-left layout preview only; English text |
 | Usage statistics | Yes | Yes | No | Static hosts or an analytics service can count visits |
-| Import from another system | Yes | Includes an OJS importer | **No** | OJS export files can be read; there is no import screen yet |
+| Import from another system | Yes | Includes an OJS importer | Partly | Published articles from OJS 3.3–3.5 export files, with old article links redirected. Not reviews, users or unpublished work |
 | Long-term preservation | LOCKSS, CLOCKSS, PKP PN | LOCKSS, Portico | No | Exported files can be deposited by hand |
 | Accessibility | Own report lists critical gaps in 3.5 editor screens | No report found for 1.8.4 | Untested | Some checks only; no screen reader testing |
 | Payments | Yes | Partly | No | Not added: not needed by journals without charges |
@@ -69,8 +69,7 @@ statements, affiliations, ORCID, competing interests, funding, reviewer and staf
 management, handling editor, prepared messages.
 
 Still needed before real use, in order: hosted service with sign-in and file
-storage; automatic e-mail; import from OJS; DOI deposit and DOAJ metadata export;
-translation. Left out on purpose: payments, plugins, production stages, in-system
+storage; automatic e-mail; translation. Left out on purpose: payments, plugins, production stages, in-system
 discussions, custom review forms.
 
 ## Sources

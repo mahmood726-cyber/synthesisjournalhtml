@@ -7,7 +7,7 @@
   },
   "scripts": {
     "start": "node scripts/serve.mjs",
-    "test": "node --test tests/access.test.mjs tests/sweep.test.mjs tests/site.test.mjs",
+    "test": "node --test tests/access.test.mjs tests/sweep.test.mjs tests/site.test.mjs tests/import.test.mjs",
     "test:ui": "node --test tests/ui.test.mjs",
     "test:teeth": "node tests/mutations.mjs"
   },

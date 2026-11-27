@@ -322,7 +322,7 @@ export async function editorPaper(ctx, id) {
 		h('p', {class: 'by', dir: 'auto'}, authors.sort((a, b) => a.position - b.position).map((a) => a.full_name).join(', ')),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract),
 		h('details', {open: paper.shown === 'accepted'}, h('summary', {}, 'Author details and statements'),
-			h('ul', {class: 'authors'}, authors.map((a) => h('li', {dir: 'auto'}, a.full_name, ` (${a.email})`,
+			h('ul', {class: 'authors'}, authors.map((a) => h('li', {dir: 'auto'}, a.full_name, a.email && ` (${a.email})`,
 				a.affiliation && `, ${a.affiliation}`, a.orcid && `, ORCID ${a.orcid}`))),
 			h('p', {class: 'prose', dir: 'auto'}, `Competing interests: ${statement?.competing_interests || 'not given'}`),
 			h('p', {class: 'prose', dir: 'auto'}, `Funding: ${statement?.funding || 'none stated'}`)),

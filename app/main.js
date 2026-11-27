@@ -7,6 +7,7 @@ import {messagesPage, peoplePage, journalPage} from './views/manage.js';
 import {authorHome, newPaper, authorPaper} from './views/author.js';
 import {reviewHome, reviewOne} from './views/reviewer.js';
 import {editorHome, editorPaper} from './views/editor.js';
+import {importPage} from './views/import.js';
 
 const DATA = 'plainjournal-demo';
 const $ = (selector) => document.querySelector(selector);
@@ -136,7 +137,7 @@ async function start() {
 			} else if (area === 'reviews' && person) {
 				view = part ? reviewOne(ctx, part) : reviewHome(ctx);
 			} else if (area === 'editor' && roles.length) {
-				const pages = {messages: messagesPage, people: peoplePage, journal: journalPage};
+				const pages = {messages: messagesPage, people: peoplePage, journal: journalPage, import: importPage};
 				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
 					: part ? editorPaper(ctx, part) : editorHome(ctx);
 			} else if (area === 'article' && part) {
