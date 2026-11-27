@@ -21,27 +21,32 @@ patch. "Better" is claimed only where a measurement or test below shows it.
 The store enforces every rule. Pages are assumed to be alterable by their user.
 Supabase is the intended first host; it has not been set up or tested.
 
-## Rules the store enforces (step 1)
+## Rules the store enforces
 
 - App users read tables only through row-level security and change nothing
   directly. Each change is a named function that checks permission and logs.
 - Authors read their own papers. Feedback comes only through `author_feedback`,
   only after a decision, without reviewer identity, private notes or
-  recommendation.
+  recommendation, and without reviews by anyone who then declared a conflict.
 - Reviewers read only assigned papers; files only after accepting; under
   double-anonymous review only the anonymised file and no author records.
 - Editors and managers read only their journal, never drafts.
-- Conflict of interest (author by account or e-mail, or declared) removes all
-  editorial and reviewing access to that paper, including its log entries.
-- Only a manager grants roles; each journal keeps a manager. A manager with an
-  unfinished conflicting paper cannot change roles.
-- Conflicts are permanent, so changing an e-mail address does not lift one.
-- Staff, reviewers and submitting authors need a confirmed e-mail address.
-- Journal staff cannot review in double-anonymous journals. Anyone holding a
-  review of a paper has no editorial access to it.
-- Managers are told how many staff a paper is withheld from.
-- A stale version number is refused, and a decision is refused if the reviews
-  changed since the editor looked.
+- Conflict of interest (author by account or e-mail, or declared) is permanent,
+  except that removing a co-author from a draft removes that entry's conflict. It
+  removes all editorial and reviewing access, and any role given by a conflicted
+  person never opens that paper.
+- Staff, reviewers and authors need a confirmed e-mail address.
+- Only invited members of the journal's reviewer list can review. Journal staff
+  cannot review in double-anonymous journals, and anyone holding a review of a
+  paper has no editorial access to it.
+- Only a manager grants roles; each journal keeps a manager. A manager conflicted
+  on a paper that is undecided or awaiting publication cannot change roles.
+- All authors are saved together. A file can be filled once, by whoever
+  registered it; authors only while drafting. Submission needs real, different
+  files.
+- Text and files are frozen at the decision. A decision can be taken back until
+  publication. A decision closes open review requests and is refused if the
+  reviews changed since the editor looked, or if the version is stale.
 
 ## Not covered by step 1
 
@@ -50,7 +55,7 @@ Supabase is the intended first host; it has not been set up or tested.
 - Hidden author names inside uploaded files, titles or abstracts.
 - Linking a co-author's account to a paper (needs a verified e-mail).
 - Resubmission after "revisions requested"; withdrawing a paper.
-- Lifting a declared conflict; changing a due date; editing co-authors.
+- Lifting a declared conflict; correcting or retracting a published article.
 - Rate limits, data deletion and retention duties.
 - A conflict hidden behind a different e-mail address and not declared,
   including plus-addresses and provider aliases.
@@ -109,6 +114,10 @@ are checked; keyboard use and screen readers are untested.
 
 The reviewer list and publication rules (migration 0004) have not had the
 independent review.
+
+## Second review round (2026-11-27)
+
+Findings and their state are in `docs/reviews.md`.
 
 ## Order of work
 

@@ -50,7 +50,7 @@ async function viewAs(name) {
 	// Wait until the page has been redrawn for this person
 	await page.waitForFunction(() => document.body.dataset.ready);
 }
-const confirmYes = () => page.getByRole('button', {name: 'Yes, continue'}).click();
+const confirmYes = () => page.locator('#yes').click();
 const TITLE = 'Browser test: cycling and mood';
 
 test('an author submits a manuscript', async () => {
@@ -68,7 +68,11 @@ test('an author submits a manuscript', async () => {
 	await writeFile(blind, 'names removed');
 	await page.locator('input[name="manuscript"]').setInputFiles(full);
 	await page.locator('input[name="anonymised"]').setInputFiles(blind);
-	await page.getByRole('button', {name: 'Submit manuscript'}).click();
+	await page.getByRole('button', {name: 'Check and submit'}).click();
+	await page.locator('#confirm[open]').waitFor();
+	// The safe choice has the focus, so a stray Enter does nothing
+	assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Go back');
+	await confirmYes();
 	await message('Submitted.');
 	await heading(TITLE).waitFor();
 	assert.match(await mainText(), /<img src=x onerror=alert\(1\)> is only text here\./);
@@ -80,9 +84,9 @@ test('an editor invites a reviewer from the desk', async () => {
 	await heading('Editorial desk').waitFor();
 	await shot('2-editor-desk');
 	await page.getByRole('link', {name: /review is late/}).click();
-	await page.getByRole('link', {name: 'Show all manuscripts'}).waitFor();
+	await page.getByRole('link', {name: 'Show open manuscripts'}).waitFor();
 	assert.equal(await page.locator('.rows > li').count(), 1);
-	await page.getByRole('link', {name: 'Show all manuscripts'}).click();
+	await page.getByRole('link', {name: 'Show open manuscripts'}).click();
 	await page.getByRole('link', {name: TITLE}).click();
 	const reviewer = page.getByLabel('Reviewer', {exact: true});
 	await reviewer.selectOption({label: 'Rui Reviewer'});
@@ -104,18 +108,24 @@ test('the reviewer sees no author names and sends a review', async () => {
 	await page.getByRole('link', {name: TITLE}).click();
 	await heading(TITLE).waitFor();
 	assert.doesNotMatch(await mainText(), /Ada/);
-	await page.getByRole('button', {name: 'Accept'}).click();
+	await page.getByRole('button', {name: `Accept: ${TITLE}`}).click();
 	await message('Accepted.');
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', {name: 'Download: Manuscript with names removed'}).click();
-	await download;
+	assert.equal((await download).suggestedFilename(), 'manuscript-names-removed.txt');
 	assert.equal(await page.getByRole('button', {name: /^Download: Manuscript$/}).count(), 0);
 	await page.getByLabel('Comments for the authors').fill('Report the drop-outs.');
 	await page.getByLabel('Private note for the editor').fill('PRIVATE-NOTE');
 	await page.getByLabel('Recommendation').selectOption('accept');
 	await shot('3-reviewer');
+	// Typed text survives leaving the page and reloading it
+	await page.reload();
+	await page.getByLabel('Comments for the authors').waitFor({timeout: 60000});
+	assert.equal(await page.getByLabel('Comments for the authors').inputValue(), 'Report the drop-outs.');
 	await page.getByRole('button', {name: 'Send review'}).click();
+	await confirmYes();
 	await message('Review sent.');
+	assert.equal(await page.evaluate(() => document.activeElement.id), 'message');
 });
 
 test('the editor accepts and publishes', async () => {
@@ -125,6 +135,7 @@ test('the editor accepts and publishes', async () => {
 	await page.getByLabel('Letter to the authors').fill('Accepted with thanks.');
 	await shot('4-editor-decide');
 	await page.getByRole('button', {name: 'Record decision'}).click();
+	await confirmYes();
 	await message('Decision recorded.');
 	await page.getByRole('button', {name: 'Publish article'}).click();
 	await confirmYes();
@@ -172,6 +183,88 @@ test('every form control has a name', async () => {
 	const unnamed = await page.locator('input, select, textarea').evaluateAll((all) =>
 		all.filter((e) => !e.labels?.length && !e.getAttribute('aria-label')).map((e) => e.outerHTML));
 	assert.deepEqual(unnamed, []);
+});
+
+test('a refused form keeps everything that was typed', async () => {
+	await viewAs('Ben Author');
+	await page.getByRole('link', {name: 'Start a submission'}).click();
+	await page.getByLabel('Title').fill('Kept title');
+	await page.getByLabel('Abstract').fill('Kept abstract');
+	await page.getByRole('button', {name: 'Add a co-author'}).click();
+	await page.getByLabel('Name', {exact: true}).fill('Me again');
+	await page.getByLabel('E-mail', {exact: true}).fill('ben@example.org');
+	await page.locator('input[name="manuscript"]').setInputFiles(path.join(work, 'full.txt'));
+	await page.locator('input[name="anonymised"]').setInputFiles(path.join(work, 'blind.txt'));
+	await page.getByRole('button', {name: 'Check and submit'}).click();
+	await message('listed twice');
+	assert.equal(await page.getByLabel('Abstract').inputValue(), 'Kept abstract');
+	await page.reload();
+	await page.getByLabel('Abstract').waitFor({timeout: 60000});
+	assert.equal(await page.getByLabel('Abstract').inputValue(), 'Kept abstract');
+	assert.equal(await page.getByLabel('Name', {exact: true}).inputValue(), 'Me again');
+	await page.getByRole('button', {name: 'Remove co-author'}).click();
+	assert.equal(await page.getByLabel('Name', {exact: true}).count(), 0);
+});
+
+test('a draft can be corrected and then sent', async () => {
+	await viewAs('Ada Author');
+	await page.getByRole('link', {name: 'Notes towards a study of stair use'}).click();
+	await page.getByLabel('Co-author name').fill('Typo Person');
+	await page.getByLabel('Co-author e-mail').fill('typo@example.org');
+	await page.getByRole('button', {name: 'Add co-author'}).click();
+	await message('Co-author added.');
+	await page.getByRole('button', {name: 'Remove Typo Person'}).click();
+	await message('Co-author removed.');
+	for (const [label, button, file] of [['Add: Manuscript', 'Upload manuscript', 'full.txt'],
+		['Add: Manuscript with names removed', 'Upload copy without names', 'blind.txt']]) {
+		await page.getByLabel(label, {exact: true}).setInputFiles(path.join(work, file));
+		await page.getByRole('button', {name: button}).click();
+		await message('File saved.');
+		await page.getByLabel(label.replace('Add', 'Replace'), {exact: true}).waitFor();
+	}
+	await page.getByRole('button', {name: 'Submit manuscript'}).click();
+	await confirmYes();
+	await message('Submitted.');
+});
+
+test('the desk finds a paper, and a declined reviewer can be asked again', async () => {
+	await viewAs('Omar Editor');
+	await page.getByLabel('Find by title or author').fill('stair');
+	assert.equal(await page.locator('.rows > li:visible').count(), 1);
+	await page.getByRole('link', {name: 'Notes towards a study of stair use'}).click();
+	const invite = async () => {
+		await page.getByLabel('Reviewer', {exact: true}).selectOption({label: 'Noor Reviewer'});
+		await page.getByRole('button', {name: 'Invite reviewer'}).click();
+		await message('Invitation recorded.');
+	};
+	await invite();
+	await viewAs('Noor Reviewer');
+	await page.getByRole('button', {name: 'Decline: Notes towards a study of stair use'}).click();
+	await confirmYes();
+	await message('Declined.');
+	await viewAs('Omar Editor');
+	await page.getByRole('link', {name: 'Notes towards a study of stair use'}).click();
+	await invite();
+	await page.getByLabel('New due date for Noor Reviewer').fill('2099-01-01');
+	await page.getByRole('button', {name: 'Change due date for Noor Reviewer'}).click();
+	await message('Due date changed.');
+});
+
+test('the skip link, page titles and narrow screens work', async () => {
+	await page.locator('.skip').focus();
+	const before = page.url();
+	await page.keyboard.press('Enter');
+	assert.equal(page.url(), before);
+	assert.equal(await page.evaluate(() => document.activeElement.id), 'main');
+	assert.match(await page.title(), /stair use \| plainjournal demo/);
+	await page.setViewportSize({width: 320, height: 640});
+	await viewAs('Ben Author');
+	await page.getByRole('link', {name: 'Start a submission'}).click();
+	await heading('New submission').waitFor();
+	const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+	assert.ok(overflow <= 0, `${overflow}px too wide`);
+	await shot('8-narrow-new');
+	await page.setViewportSize({width: 1280, height: 900});
 });
 
 test('reset brings back the starting data', async () => {

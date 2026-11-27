@@ -1,46 +1,58 @@
 import {h, field, due, day, empty, RECOMMENDATION} from '../ui.js';
 import {fileList} from './files.js';
 
-const STATE = {invited: 'Invitation', accepted: 'To review', submitted: 'Sent',
-	declined: 'Declined', cancelled: 'Cancelled'};
-
 async function myAssignments({store}) {
-	const mine = await store.select('review_assignments', {reviewer_id: store.userId});
-	const rows = [];
-	for (const a of mine) {
-		const [paper] = await store.select('submissions', {id: a.submission_id});
-		rows.push({...a, paper});
-	}
-	return rows.sort((a, b) => a.due_date - b.due_date);
+	const [mine, papers] = await Promise.all([
+		store.select('review_assignments', {reviewer_id: store.userId}),
+		store.select('submissions'),
+	]);
+	return mine.map((a) => {
+		const paper = papers.find((p) => p.id === a.submission_id);
+		const open = ['invited', 'accepted'].includes(a.status) && paper?.status === 'under_review';
+		return {...a, paper, open};
+	}).sort((a, b) => a.due_date - b.due_date);
 }
 
-const answer = (ctx, assignment, yes) => ctx.attempt(
-	() => ctx.store.rpc('respond_to_invitation', {p_assignment: assignment, p_accept: yes}),
-	{done: yes ? 'Accepted.' : 'Declined.'});
+/** Why a request needs nothing more from the reviewer */
+const CLOSED = {
+	submitted: 'You sent your review.',
+	declined: 'You declined this request.',
+	cancelled: 'The editor cancelled this request.',
+	recused: 'You declared a conflict of interest.',
+	closed: 'The editor decided before this was finished. Nothing more to do.',
+};
+const nameOf = (a) => a.paper?.title ?? 'A manuscript you can no longer open';
 
-const answerButtons = (ctx, a) => h('div', {class: 'actions'},
-	h('button', {type: 'button', onclick: () => answer(ctx, a.id, true)}, 'Accept'),
-	h('button', {type: 'button', class: 'quiet', onclick: () => answer(ctx, a.id, false)}, 'Decline'));
+function answerButtons(ctx, a) {
+	const answer = (yes) => ctx.attempt(
+		() => ctx.store.rpc('respond_to_invitation', {p_assignment: a.id, p_accept: yes}),
+		{done: yes ? 'Accepted. Your review is due on the date shown.' : 'Declined.'});
+	return h('div', {class: 'actions'},
+		h('button', {type: 'button', 'aria-label': `Accept: ${nameOf(a)}`, onclick: () => answer(true)}, 'Accept'),
+		h('button', {type: 'button', class: 'quiet', 'aria-label': `Decline: ${nameOf(a)}`, onclick: () => ctx.confirm(
+			`Decline to review “${nameOf(a)}”? You will lose access to it.`, 'Decline', () => answer(false))},
+			'Decline'));
+}
 
 export async function reviewHome(ctx) {
 	const rows = await myAssignments(ctx);
-	const open = rows.filter((a) => a.paper && ['invited', 'accepted'].includes(a.status));
-	const past = rows.filter((a) => !open.includes(a));
+	const open = rows.filter((a) => a.open);
+	const past = rows.filter((a) => !a.open);
 	return [
 		h('h1', {}, 'Your reviews'),
 		open.length === 0 && empty('Nothing is waiting for you.'),
 		h('ul', {class: 'rows'}, open.map((a) =>
 			h('li', {},
-				h('a', {class: 'title', href: `#/reviews/${a.id}`}, a.paper.title),
-				h('p', {}, `${STATE[a.status]}. `, due(a.due_date)),
+				h('a', {class: 'title', dir: 'auto', href: `#/reviews/${a.id}`}, nameOf(a)),
+				h('p', {}, a.status === 'invited' ? 'You are invited. ' : 'To review. ', due(a.due_date)),
 				a.status === 'invited' && answerButtons(ctx, a)))),
 		past.length > 0 && h('section', {}, h('h2', {}, 'Earlier'),
 			h('ul', {class: 'rows'}, past.map((a) =>
 				h('li', {},
-					a.paper && a.status === 'submitted'
-						? h('a', {class: 'title', href: `#/reviews/${a.id}`}, a.paper.title)
-						: h('span', {class: 'title'}, a.paper?.title ?? 'A manuscript you can no longer open'),
-					h('p', {class: 'muted'}, `${STATE[a.status]}. Due date was ${day(a.due_date)}.`))))),
+					a.paper && ['submitted', 'closed'].includes(a.status)
+						? h('a', {class: 'title', dir: 'auto', href: `#/reviews/${a.id}`}, nameOf(a))
+						: h('span', {class: 'title', dir: 'auto'}, nameOf(a)),
+					h('p', {class: 'muted'}, CLOSED[a.status] ?? 'The editor has decided. Nothing more to do.'))))),
 	];
 }
 
@@ -49,40 +61,51 @@ export async function reviewOne(ctx, id) {
 	if (!a?.paper) return [h('h1', {}, 'Review not available'), h('a', {href: '#/reviews'}, 'Back to your reviews')];
 	const files = await ctx.store.select('files', {submission_id: a.submission_id});
 	const [mine] = await ctx.store.select('reviews', {assignment_id: id});
+	const hidden = ctx.journal.review_model === 'double_anonymous';
 
+	let draft;
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(form);
-		ctx.attempt(() => ctx.store.rpc('submit_review', {
-			p_assignment: id, p_to_author: data.get('toAuthor'), p_to_editor: data.get('toEditor'),
-			p_recommendation: data.get('recommendation')}), {done: 'Review sent.'});
+		const choice = data.get('recommendation');
+		ctx.confirm(
+			`Send your review recommending “${RECOMMENDATION[choice]}”? You cannot change it afterwards.`,
+			'Send review',
+			() => ctx.attempt(() => ctx.store.rpc('submit_review', {
+				p_assignment: id, p_to_author: data.get('toAuthor'), p_to_editor: data.get('toEditor'),
+				p_recommendation: choice}), {done: 'Review sent. Thank you.', draft}));
 	}},
-		field('Comments for the authors', h('textarea', {name: 'toAuthor', rows: 8, required: true}),
+		h('p', {class: 'muted'}, 'Your text is saved in this browser as you type.'),
+		field('Comments for the authors', h('textarea', {name: 'toAuthor', rows: 10, required: true, maxlength: 50000, dir: 'auto'}),
 			'Authors see this after the editor decides. Your name is not shown to them.'),
-		field('Private note for the editor', h('textarea', {name: 'toEditor', rows: 3})),
+		field('Private note for the editor (optional)', h('textarea', {name: 'toEditor', rows: 3, maxlength: 50000, dir: 'auto'})),
 		field('Recommendation', h('select', {name: 'recommendation', required: true},
 			h('option', {value: ''}, 'Choose one'),
 			Object.entries(RECOMMENDATION).map(([value, label]) => h('option', {value}, label)))),
 		h('button', {type: 'submit'}, 'Send review'));
+	if (a.open && a.status === 'accepted') draft = ctx.keepDraft(form, `review.${id}`);
+	const unsent = ctx.savedDraft(`review.${id}`).toAuthor?.[0];
 
 	return [
 		h('p', {}, h('a', {href: '#/reviews'}, 'Your reviews')),
-		h('h1', {class: 'title'}, a.paper.title),
-		h('p', {}, `${STATE[a.status]}. `, a.status !== 'submitted' && due(a.due_date)),
-		h('p', {class: 'muted'}, 'The authors’ names are hidden from you.'),
-		h('p', {class: 'prose'}, a.paper.abstract),
-		a.status === 'invited' && answerButtons(ctx, a),
-		a.status !== 'invited' && [h('h2', {}, 'Files'), fileList(ctx, files)],
-		a.status === 'accepted' && a.paper.status === 'under_review' && [h('h2', {}, 'Your review'), form],
-		a.status === 'accepted' && a.paper.status !== 'under_review' &&
-			empty('The editor has already decided, so this review can no longer be sent.'),
-		mine && [h('h2', {}, 'What you sent'),
-			h('p', {class: 'prose'}, mine.comments_to_author),
-			mine.comments_to_editor && h('p', {class: 'prose muted'}, `Private note: ${mine.comments_to_editor}`),
+		h('h1', {class: 'title', dir: 'auto'}, a.paper.title),
+		a.open ? h('p', {class: 'next'}, a.status === 'invited' ? 'You are invited. ' : 'To review. ', due(a.due_date))
+			: h('p', {class: 'next'}, CLOSED[a.status] ?? 'The editor has decided. Nothing more to do.'),
+		a.open && a.status === 'invited' && answerButtons(ctx, a),
+		hidden && h('p', {class: 'muted'}, 'The authors’ names are hidden from you.'),
+		h('p', {class: 'prose', dir: 'auto'}, a.paper.abstract),
+		['accepted', 'submitted'].includes(a.status) && [h('h2', {}, 'Files'), fileList(ctx, files)],
+		a.open && a.status === 'accepted' && [h('h2', {}, 'Your review'), form],
+		// A review that can no longer be sent is still there to copy
+		!a.open && !mine && unsent && [h('h2', {}, 'Your unsent text'), h('p', {class: 'prose', dir: 'auto'}, unsent)],
+		mine && [h('h2', {}, `What you sent on ${day(mine.submitted_at)}`),
+			h('p', {class: 'prose', dir: 'auto'}, mine.comments_to_author),
+			mine.comments_to_editor && h('p', {class: 'prose muted', dir: 'auto'}, `Private note: ${mine.comments_to_editor}`),
 			h('p', {}, `Recommendation: ${RECOMMENDATION[mine.recommendation]}`)],
-		h('p', {class: 'danger-zone'},
+		a.status !== 'declined' && a.status !== 'recused' && h('p', {class: 'danger-zone'},
 			h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
-				'Declare a conflict of interest? You will lose access to this manuscript, and it cannot be undone.',
+				`Declare a conflict of interest for “${a.paper.title}”? You will lose access to it, and this cannot be undone.`,
+				'Declare conflict',
 				() => ctx.attempt(async () => {
 					await ctx.store.rpc('declare_conflict', {p_submission: a.submission_id});
 					location.hash = '#/reviews';

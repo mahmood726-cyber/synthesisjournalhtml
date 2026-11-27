@@ -44,7 +44,10 @@ main, #message { max-width: 60rem; margin-inline: auto; padding-inline: 1.25rem;
 main { padding-block: 0.5rem 4rem; }
 main:focus { outline: none; }
 main[aria-busy] { opacity: 0.6; }
-#message { margin-block: 0.75rem 0; min-height: 1.55rem; font-weight: 600; color: var(--accent); }
+/* Stays in view, so a result is seen wherever the person has scrolled to */
+#message { position: sticky; inset-block-start: 0; z-index: 1; margin-block: 0.75rem 0; padding-block: 0.4rem; min-height: 2.35rem; font-weight: 600; color: var(--accent); background: var(--paper); }
+#message:empty { background: transparent; pointer-events: none; }
+#message button { font-size: 0.85rem; min-height: 0; padding-block: 0.1rem; }
 #message[data-kind="error"] { color: var(--bad); }
 
 h1, h2, h3 { line-height: 1.25; text-wrap: balance; }
@@ -95,24 +98,38 @@ h3.title { font-size: 1.35rem; }
 
 form { display: grid; gap: 1rem; max-width: 40rem; justify-items: start; }
 form.inline { display: flex; flex-wrap: wrap; align-items: end; max-width: none; }
-.field { display: grid; gap: 0.25rem; width: 100%; justify-items: start; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.25rem; width: 100%; justify-items: start; }
 .field label { font-weight: 600; }
 form.inline .field { width: auto; }
 .field small { color: var(--quiet); }
 .pair { display: flex; flex-wrap: wrap; gap: 1rem; width: 100%; }
 .pair .field { flex: 1 1 14rem; width: auto; }
 .coauthors { display: grid; gap: 0.75rem; width: 100%; }
+fieldset { border: 1px solid var(--line); border-radius: 0.4rem; margin: 0; min-width: 0; align-items: end; }
+.upload, .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; margin-block: 0.75rem; }
+.upload .field { flex: 1 1 18rem; width: auto; }
+.controls .field { width: auto; }
+.find { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin-block: 1rem; }
+.find .field { max-width: 24rem; }
+.find input { width: 100%; }
+.need { font-size: 0.85rem; font-weight: 600; margin-inline-start: 0.75rem; color: var(--accent); }
+.need.late { color: var(--late); }
+.next { font-weight: 600; max-width: 68ch; }
 .coauthors:empty { display: none; }
 input, select { min-height: 2.6rem; }
 .demo select { min-height: 0; }
 input[type="checkbox"] { min-height: 0; }
 input, select, textarea { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--quiet); border-radius: 0.3rem; padding: 0.45rem 0.6rem; max-width: 100%; }
 textarea { width: 100%; }
-input[type="file"] { border-style: dashed; }
+input[type="file"] { border-style: dashed; width: 100%; min-width: 0; }
+input[type="search"] { width: 100%; }
 button, .button { font: 600 0.95rem var(--sans); background: var(--accent); color: var(--on-accent); border: 2px solid var(--accent); border-radius: 0.3rem; padding: 0.45rem 1rem; cursor: pointer; text-decoration: none; }
 button.quiet { background: transparent; color: var(--accent); }
-.demo button, .demo select { font-size: 0.875rem; padding-block: 0.2rem; }
-.check { display: flex; gap: 0.35rem; align-items: center; }
+.demo button, .demo select { font-size: 0.875rem; padding-block: 0.2rem; min-height: 0; }
+.demo label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; min-width: 0; max-width: 100%; }
+.demo select { min-width: 0; max-width: 100%; }
+main button, main .button, dialog button { min-height: 2.75rem; }
+.check { gap: 0.35rem; }
 .actions { display: flex; gap: 0.6rem; margin-block-start: 0.5rem; }
 .note { padding: 0.8rem 1rem; background: var(--wash); border-radius: 0.4rem; margin-block-end: 0.75rem; }
 .danger-zone { margin-block-start: 3rem; }
@@ -122,6 +139,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 
 /* The right-to-left preview still holds English text: keep each line readable */
 [dir="rtl"] :is(h1, h2, h3, p, label, small, summary, .title) { unicode-bidi: plaintext; text-align: right; }
+[hidden] { display: none !important; }
 
 @media (max-width: 40rem) {
   h1 { font-size: 1.6rem; }

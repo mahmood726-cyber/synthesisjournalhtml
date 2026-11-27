@@ -22,6 +22,16 @@ export const STATUS = {
 	published: 'Published',
 	rejected: 'Not accepted',
 };
+/** What an author is told happens next */
+export const NEXT = {
+	draft: 'Not sent yet. Open it to finish and submit.',
+	submitted: 'Next: an editor chooses reviewers.',
+	under_review: 'Next: reviewers send comments, then the editor decides.',
+	revisions_requested: 'The editor asked for changes. Sending a revised version here is not built yet, so reply to the editor as their letter says.',
+	accepted: 'Next: the editor publishes it.',
+	published: 'It is on the public journal page.',
+	rejected: 'The journal will not publish this version.',
+};
 export const RECOMMENDATION = {
 	accept: 'Accept',
 	minor_revisions: 'Minor revisions',
@@ -32,19 +42,20 @@ export const RECOMMENDATION = {
 export const day = (value) =>
 	new Date(value).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'});
 
-/** Whole days from today to a due date; negative means late */
-export const daysLeft = (value) => {
-	const today = new Date().toISOString().slice(0, 10);
-	return Math.round((new Date(new Date(value).toISOString().slice(0, 10)) - new Date(today)) / 86400000);
-};
+export const isoDay = (value) => new Date(value).toISOString().slice(0, 10);
+
+/** Whole days from today to a date; negative means past */
+export const daysLeft = (value) =>
+	Math.round((new Date(isoDay(value)) - new Date(isoDay(Date.now()))) / 86400000);
 
 export function due(value) {
 	const left = daysLeft(value);
+	const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 	if (left < 0) {
 		return h('span', {class: 'late'}, h('span', {'aria-hidden': 'true'}, '⚠ '),
-			`${-left} ${left === -1 ? 'day' : 'days'} late`);
+			`Due ${day(value)}, ${days(-left)} late`);
 	}
-	return h('span', {}, left === 0 ? 'Due today' : `Due in ${left} ${left === 1 ? 'day' : 'days'}`);
+	return h('span', {}, `Due ${day(value)}, ${left === 0 ? 'today' : `in ${days(left)}`}`);
 }
 
 export const statusMark = (status) => h('span', {class: `status status-${status}`}, STATUS[status]);
@@ -74,14 +85,68 @@ export function field(label, control, hint) {
 		hint && h('small', {id: `${id}-hint`}, hint), control);
 }
 
+// Unsent text is kept in this browser so that a reload or a slip does not lose it
+const draftKey = (key) => `pj.draft.${key}`;
+
+export function savedDraft(key) {
+	try {
+		return JSON.parse(localStorage.getItem(draftKey(key))) ?? {};
+	} catch {
+		return {};
+	}
+}
+
+/** Restores a form's text and saves it as the person types. Files are not kept. */
+export function keepDraft(form, key) {
+	const controls = () => [...form.querySelectorAll('input[name], textarea[name], select[name]')]
+		.filter((c) => c.type !== 'file');
+	const saved = savedDraft(key);
+	const seen = {};
+	for (const control of controls()) {
+		const i = seen[control.name] ?? 0;
+		seen[control.name] = i + 1;
+		const value = saved[control.name]?.[i];
+		if (value) control.value = value;
+	}
+	const save = () => {
+		const values = {};
+		for (const control of controls()) (values[control.name] ??= []).push(control.value);
+		try {
+			localStorage.setItem(draftKey(key), JSON.stringify(values));
+		} catch { /* the page still works without it */ }
+	};
+	form.addEventListener('input', save);
+	form.addEventListener('change', save);
+	const clear = () => {
+		try {
+			localStorage.removeItem(draftKey(key));
+		} catch { /* nothing to remove */ }
+	};
+	return {save, clear};
+}
+
+export function clearAllDrafts() {
+	try {
+		Object.keys(localStorage).filter((k) => k.startsWith('pj.draft.'))
+			.forEach((k) => localStorage.removeItem(k));
+	} catch { /* nothing to remove */ }
+}
+
 const MESSAGES = [
-	[/not allowed|permission denied/, 'You do not have permission to do that.'],
-	[/check constraint "submission_authors_email_check"/, 'Check the e-mail address: plain letters, no spaces.'],
-	[/submission_authors_submission_id_email_key/, 'That e-mail address is already listed.'],
-	[/violates check constraint/, 'A required box is empty or too long.'],
+	[/not allowed|permission denied/, 'That is no longer possible for you. Someone may have changed this since you opened it.'],
+	[/submission_authors_email_check/, 'Check each e-mail address: plain letters, no spaces.'],
+	[/submission_authors_submission_id_email_key/, 'An e-mail address is listed twice, or a co-author has your own address.'],
+	[/full_name_check/, 'Enter each person’s name.'],
+	[/submissions_title_check/, 'Enter a title of up to 500 characters.'],
+	[/submissions_abstract_check/, 'The abstract is longer than 10,000 characters.'],
+	[/reviews_comments_to_author_check/, 'Write a comment for the authors.'],
+	[/letter_to_author_check/, 'Write a letter to the authors.'],
+	[/violates check constraint/, 'A box is empty or too long.'],
 ];
 export const friendly = (error) => {
 	const raw = String(error?.message ?? error);
 	const known = MESSAGES.find(([pattern]) => pattern.test(raw));
-	return known ? known[1] : raw.charAt(0).toUpperCase() + raw.slice(1);
+	const text = known ? known[1] : raw.charAt(0).toUpperCase() + raw.slice(1);
+	// Keep any lead-in such as "Saved as a draft but not sent:"
+	return error?.lead ? `${error.lead} ${text}` : text;
 };

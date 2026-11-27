@@ -27,9 +27,9 @@ async function find(url) {
 
 export function serve(port = 8000) {
 	const server = createServer(async (request, response) => {
-		const send = (status, type, body) => {
-			response.writeHead(status, {'Content-Type': type, 'Cache-Control': 'no-store',
-				'X-Content-Type-Options': 'nosniff'});
+		const send = (status, type, body, cache = 'no-store') => {
+			response.writeHead(status, {'Content-Type': type, 'Cache-Control': cache,
+				'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "frame-ancestors 'none'"});
 			response.end(body);
 		};
 		try {
@@ -41,7 +41,9 @@ export function serve(port = 8000) {
 			}
 			const file = await find(url);
 			if (!file) return send(404, 'text/plain', 'not found');
-			send(200, TYPES[path.extname(file)] ?? 'application/octet-stream', await readFile(file));
+			// The large database library does not change between visits
+			send(200, TYPES[path.extname(file)] ?? 'application/octet-stream', await readFile(file),
+				url.startsWith('/vendor/') ? 'public, max-age=86400' : 'no-store');
 		} catch {
 			send(404, 'text/plain', 'not found');
 		}

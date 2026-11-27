@@ -1,7 +1,7 @@
 import {PGlite} from '/vendor/pglite/index.js';
 import {openStore} from './store.js';
 import {PEOPLE, JOURNAL} from './demo-data.js';
-import {h, friendly} from './ui.js';
+import {h, friendly, keepDraft, savedDraft, clearAllDrafts} from './ui.js';
 import {journalHome} from './views/public.js';
 import {authorHome, newPaper, authorPaper} from './views/author.js';
 import {reviewHome, reviewOne} from './views/reviewer.js';
@@ -40,10 +40,18 @@ function look() {
 	apply();
 }
 
-function say(message, kind = 'ok') {
+// The link must move to the content, not change the address the pages are read from
+$('.skip').addEventListener('click', (event) => {
+	event.preventDefault();
+	$('#main').focus();
+});
+
+/** Shows a result where it will be seen and read out */
+function say(message, kind = 'ok', extra) {
 	const box = $('#message');
-	box.textContent = message;
+	box.setAttribute('role', kind === 'error' ? 'alert' : 'status');
 	box.dataset.kind = kind;
+	box.replaceChildren(message, ...(extra ? [' ', extra] : []));
 }
 
 let resetting = false;
@@ -53,6 +61,7 @@ function resetDemo(store) {
 		resetting = true;
 		say('Resetting the demo…');
 		await store?.close();
+		clearAllDrafts();
 		await new Promise((resolve, reject) => {
 			const request = indexedDB.deleteDatabase(`/pglite/${DATA}`);
 			request.onsuccess = resolve;
@@ -83,20 +92,12 @@ async function start() {
 	picker.append(h('option', {value: ''}, 'A visitor (not signed in)'),
 		...PEOPLE.map((p) => h('option', {value: p.id}, `${p.name}, ${p.hint}`)));
 	picker.value = saved('person', PEOPLE[0].id);
-	picker.addEventListener('change', () => {
-		keep('person', picker.value);
-		const home = picker.selectedOptions[0].textContent;
-		const next = !picker.value ? '#/' : /edits|manages/.test(home) ? '#/editor'
-			: /reviews/.test(home) ? '#/reviews' : '#/author';
-		document.body.dataset.ready = '';
-		// A new address redraws by itself
-		if (location.hash === next) render({fresh: true});
-		else location.hash = next;
-	});
 
 	const ask = $('#confirm');
-	const confirm = (question, action) => {
-		ask.querySelector('p').textContent = question;
+	/** Asks before a step that is hard to take back */
+	const confirm = (question, yes, action) => {
+		$('#question').textContent = question;
+		$('#yes').textContent = yes;
 		ask.onclose = () => ask.returnValue === 'yes' && action();
 		ask.returnValue = '';
 		ask.showModal();
@@ -105,6 +106,9 @@ async function start() {
 	let turn = 0;
 	let busy = false;
 	let keepFor = null;
+	let stayPut = false;
+	const memory = {desk: '#/editor'};
+
 	async function render({fresh = false} = {}) {
 		if (resetting) return;
 		const mine = ++turn;
@@ -115,7 +119,10 @@ async function start() {
 			const roles = person
 				? (await store.select('journal_roles', {user_id: person.id, journal_id: JOURNAL})).map((r) => r.role)
 				: [];
-			const ctx = {store, journal, person, roles, confirm, attempt};
+			const key = (name) => `${person?.id}.${name}`;
+			const ctx = {store, journal, person, roles, confirm, attempt, memory,
+				keepDraft: (form, name) => keepDraft(form, key(name)),
+				savedDraft: (name) => savedDraft(key(name))};
 			const [, area = '', part, extra] = location.hash.split('/');
 
 			const links = [['#/', 'Journal', true],
@@ -137,6 +144,7 @@ async function start() {
 			$('#nav').replaceChildren(...links.filter((l) => l[2]).map(([href, label]) =>
 				h('a', {href, 'aria-current': (href === '#/' ? !area : location.hash.startsWith(href)) ? 'page' : null}, label)));
 			$('#main').replaceChildren(...content.flat(Infinity).filter(Boolean));
+			document.title = `${$('#main h1')?.textContent ?? 'Journal'} | plainjournal demo`;
 			document.body.dataset.ready = String(mine);
 			if (fresh) $('#main').focus();
 		} catch (error) {
@@ -145,32 +153,65 @@ async function start() {
 		}
 	}
 
-	/** Does one change, reports it, and shows the latest state either way */
-	async function attempt(action, {done = '', stay = false} = {}) {
+	/**
+	 * Does one change and reports it. After success the page is redrawn. After a
+	 * failure it is left alone, so nothing the person typed is lost.
+	 */
+	async function attempt(action, {done = '', stay = false, draft} = {}) {
 		if (busy) return;
 		busy = true;
 		$('#main').setAttribute('aria-busy', 'true');
-		say('');
-		let outcome = [done];
+		say('Working…');
+		let failure;
 		try {
 			await action();
+			draft?.clear();
 		} catch (error) {
-			outcome = [friendly(error), 'error'];
+			failure = error;
 		} finally {
 			// If the action moved to another page, keep its message there
 			keepFor = location.hash;
 			busy = false;
 			$('#main').removeAttribute('aria-busy');
 		}
+		if (failure) {
+			const reload = h('button', {type: 'button', class: 'quiet', onclick: () => {
+				say('');
+				render({fresh: true});
+			}}, 'Show the latest');
+			say(friendly(failure), 'error', reload);
+			$('#message').focus();
+			return;
+		}
 		// Redraw first, so the message is never ahead of what the page shows
 		if (!stay) await render();
-		say(...outcome);
+		say(done);
+		if (done) $('#message').focus();
 	}
 
+	picker.addEventListener('change', () => {
+		keep('person', picker.value);
+		const home = picker.selectedOptions[0].textContent;
+		const next = !picker.value ? '#/' : /edits|manages/.test(home) ? '#/editor'
+			: /reviews/.test(home) ? '#/reviews' : '#/author';
+		document.body.dataset.ready = '';
+		memory.desk = '#/editor';
+		say('');
+		// Focus stays on the list, so arrow keys can keep moving through it
+		if (location.hash === next) render();
+		else {
+			stayPut = true;
+			location.hash = next;
+		}
+	});
+
 	window.addEventListener('hashchange', () => {
+		if (location.hash && !location.hash.startsWith('#/')) return;
+		if (ask.open) ask.close();
 		if (!busy && location.hash !== keepFor) say('');
 		keepFor = null;
-		render({fresh: true});
+		render({fresh: !stayPut});
+		stayPut = false;
 	});
 	await render();
 }

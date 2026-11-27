@@ -25,7 +25,7 @@ everything, including the other people's records, is inside your own browser.
 ```
 npm test             # access rules, in-memory Postgres (about a minute)
 npm run test:ui      # one manuscript's journey in Edge (set BROWSER_CHANNEL=chrome for Chrome)
-npm run test:teeth   # weakens rules in turn; tests must fail (about 17 minutes)
+npm run test:teeth   # weakens rules in turn; tests must fail (about 25 minutes)
 ```
 
 `db/migrations/` holds the rules. `db/local/hosted-shim.sql` imitates a Supabase

@@ -29,16 +29,16 @@
   <span class="brand">plainjournal</span>
   <nav id="nav" aria-label="Main"></nav>
 </header>
-<p id="message" role="status" aria-live="polite"></p>
+<p id="message" role="status" tabindex="-1"></p>
 <main id="main" tabindex="-1">
-  <p>Setting up the journal. The first visit takes a few seconds.</p>
+  <p>Setting up the demo. The first visit can take up to a minute on a slow computer.</p>
 </main>
-<dialog id="confirm">
+<dialog id="confirm" aria-labelledby="question">
   <form method="dialog">
-    <p></p>
+    <p id="question"></p>
     <div class="actions">
-      <button value="yes">Yes, continue</button>
-      <button value="no" class="quiet">Go back</button>
+      <button value="yes" id="yes">Continue</button>
+      <button value="no" class="quiet" autofocus>Go back</button>
     </div>
   </form>
 </dialog>
