@@ -5,7 +5,7 @@ import {seed} from './demo-data.js';
 
 // Functions that return rows; every other function returns one value
 const TABLE_FUNCTIONS = new Set([
-	'author_feedback', 'author_names', 'reviewer_choices', 'withheld_submissions',
+	'author_feedback', 'author_names', 'journal_people', 'reviewer_choices', 'withheld_submissions',
 ]);
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -68,7 +68,10 @@ export async function openStore({PGlite, loadText, dataDir}) {
 			});
 		};
 		const download = async (path) => {
-			const visible = await asUser(userId,
+			// A published article's file is public; anything else needs sight of its record
+			const published = await asUser(userId,
+				'select 1 from public.articles where file_path = $1', [path]);
+			const visible = published.length ? published : await asUser(userId,
 				'select 1 from public.files where storage_path = $1', [path]);
 			if (!visible.length) throw new Error('not allowed');
 			const {rows} = await db.query('select content from demo.files where path = $1', [path]);

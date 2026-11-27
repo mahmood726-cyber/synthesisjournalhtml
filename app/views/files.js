@@ -48,5 +48,16 @@ export async function readFile(file) {
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	if (!bytes.length) throw new Error('the file is empty');
 	if (bytes.length > 5 * 1024 * 1024) throw new Error('the file is larger than 5 MB');
+	if (!looksLike(bytes, extension)) {
+		throw new Error(`this file does not look like a real ${extension.toUpperCase()} file`);
+	}
 	return {bytes, extension};
+}
+
+// The first bytes each type begins with. A hosted store should check these too.
+const STARTS = {pdf: '%PDF-', docx: 'PK', odt: 'PK', rtf: '{\\rtf'};
+function looksLike(bytes, extension) {
+	const start = STARTS[extension];
+	if (!start) return !bytes.subarray(0, 4000).includes(0);
+	return [...start].every((c, i) => bytes[i] === c.charCodeAt(0));
 }

@@ -144,8 +144,28 @@ const MESSAGES = [
 	[/submissions_abstract_check/, 'The abstract is longer than 10,000 characters.'],
 	[/reviews_comments_to_author_check/, 'Write a comment for the authors.'],
 	[/letter_to_author_check/, 'Write a letter to the authors.'],
+	[/orcid_check/, 'An ORCID looks like 0000-0002-1825-0097.'],
+	[/issn_check/, 'An ISSN looks like 1234-5678.'],
+	[/doi_check/, 'A DOI starts with 10. and has no spaces.'],
 	[/violates check constraint/, 'A box is empty or too long.'],
 ];
+// Which box a refusal is about, by the words of the refusal
+const FIELDS = [
+	[/title_check/, 'title'], [/abstract_check/, 'abstract'],
+	[/listed twice|email_check|email_key/, 'coEmail'], [/address|sign up/, 'email'],
+	[/full_name_check/, 'coName'], [/comments_to_author/, 'toAuthor'], [/letter_to_author/, 'letter'],
+	[/response/, 'response'], [/orcid/, 'orcid'], [/issn/, 'issn'], [/doi/, 'doi'],
+	[/due date/, 'due'], [/identical|previous version/, 'anonymised'],
+];
+export function faultyField(form, error) {
+	if (!form?.isConnected) return null;
+	const raw = String(error?.message ?? error);
+	const match = FIELDS.find(([pattern, name]) => pattern.test(raw) && form.elements[name]);
+	if (!match) return null;
+	const control = form.elements[match[1]];
+	return control.focus ? control : control[0];
+}
+
 export const friendly = (error) => {
 	const raw = String(error?.message ?? error);
 	const known = MESSAGES.find(([pattern]) => pattern.test(raw));

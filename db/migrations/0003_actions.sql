@@ -78,6 +78,12 @@ end $$;
 -- uploaded to the returned path under app.may_upload().
 -- Registers a file of one kind, replacing any earlier one of the same version. The
 -- contents are then uploaded to the returned path under app.may_upload().
+create function app.is_published(p_submission uuid) returns boolean
+language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  return exists (select 1 from public.articles a where a.submission_id = p_submission);
+end $$;
+
 create function public.add_file(p_submission uuid, p_kind text, p_extension text) returns text
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
@@ -86,7 +92,13 @@ declare
   version_round integer := s.round;
 begin
   if app.verified(auth.uid()) is not true then perform app.deny(); end if;
-  if app.is_author(s.id) and s.status = 'revisions_requested' then
+  if p_kind = 'published' then
+    -- Only an editor, once accepted. After publication the status is still
+    -- "accepted", so the published record is checked too.
+    if (app.can_edit(s.id) and s.status = 'accepted') is not true
+       or app.is_published(s.id)
+    then perform app.deny(); end if;
+  elsif app.is_author(s.id) and s.status = 'revisions_requested' then
     version_round := s.round + 1;
   elsif ((app.is_author(s.id) and s.status = 'draft')
       or (app.can_edit(s.id) and s.status in ('submitted', 'under_review')
@@ -552,6 +564,7 @@ grant execute on function
   app.submission_of(uuid), app.owns_assignment(uuid), app.may_upload(text),
   app.current_round(uuid), app.reviewer_round(uuid)
 to authenticated;
+grant execute on function app.is_published(uuid) to authenticated;
 
 grant execute on function
   public.create_submission(uuid, text, text, text, jsonb),

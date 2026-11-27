@@ -31,7 +31,7 @@ test('visitors can read only journals and published articles', async () => {
 		join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
 		where c.relkind in ('r', 'v', 'm') and has_table_privilege('anon', c.oid, 'SELECT')
 		order by 1`),
-		[{relname: 'articles'}, {relname: 'journals'}]);
+		[{relname: 'article_notices'}, {relname: 'articles'}, {relname: 'journals'}]);
 });
 
 test('visitors can run no function', async () => {
@@ -61,16 +61,54 @@ test('signed-in users can run exactly the listed functions', async () => {
 		where n.nspname in ('public', 'app') and has_function_privilege('authenticated', p.oid, 'EXECUTE')
 		order by 1`)).map((r) => r.name);
 	assert.deepEqual(names, [
-		'app.can_edit', 'app.current_round', 'app.email', 'app.has_role', 'app.is_author', 'app.is_conflicted',
-		'app.is_reviewer', 'app.may_upload', 'app.owns_assignment', 'app.review_model', 'app.reviewer_round', 'app.submission_of',
+		'app.can_edit',
+		'app.current_round',
+		'app.email',
+		'app.has_role',
+		'app.is_author',
+		'app.is_conflicted',
+		'app.is_published',
+		'app.is_reviewer',
+		'app.may_upload',
+		'app.owns_assignment',
+		'app.review_model',
+		'app.reviewer_round',
+		'app.submission_of',
 		'app.verified',
-		'public.add_coauthor', 'public.add_file', 'public.author_feedback', 'public.author_names',
-		'public.cancel_assignment', 'public.change_due_date', 'public.create_submission',
+		'public.add_coauthor',
+		'public.add_file',
+		'public.add_reviewer',
+		'public.appoint',
+		'public.assign_editor',
+		'public.author_feedback',
+		'public.author_names',
+		'public.cancel_assignment',
+		'public.change_due_date',
+		'public.create_submission',
 		'public.declare_conflict',
-		'public.grant_role', 'public.invite_reviewer', 'public.lift_conflict', 'public.publish', 'public.record_decision',
-		'public.remove_coauthor', 'public.reopen_decision', 'public.respond_to_invitation',
-		'public.reviewer_choices', 'public.revoke_role',
-		'public.submit_review', 'public.submit_revision',
-		'public.submit_submission', 'public.update_submission', 'public.withdraw_submission', 'public.withheld_submissions',
+		'public.grant_role',
+		'public.invite_reviewer',
+		'public.journal_people',
+		'public.lift_conflict',
+		'public.mark_sent',
+		'public.post_notice',
+		'public.publish',
+		'public.queue_reminders',
+		'public.record_decision',
+		'public.remove_coauthor',
+		'public.remove_reviewer',
+		'public.reopen_decision',
+		'public.respond_to_invitation',
+		'public.reviewer_choices',
+		'public.revoke_role',
+		'public.set_author_details',
+		'public.set_statements',
+		'public.submit_review',
+		'public.submit_revision',
+		'public.submit_submission',
+		'public.update_journal',
+		'public.update_submission',
+		'public.withdraw_submission',
+		'public.withheld_submissions',
 	]);
 });

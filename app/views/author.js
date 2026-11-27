@@ -58,6 +58,7 @@ export async function newPaper(ctx) {
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(form);
+		const myName = data.get('myName');
 		const coauthors = data.getAll('coName').map((name, i) => ({name, email: data.getAll('coEmail')[i]}));
 		// Everything is checked before anything is saved
 		ctx.attempt(async () => {
@@ -71,13 +72,15 @@ export async function newPaper(ctx) {
 				throw new Error('the two files are identical; the second must have all names removed');
 			}
 			const summary = [`Send “${data.get('title')}” to the journal?`,
-				`Authors: ${[ctx.person.name, ...coauthors.map((c) => c.name)].join(', ')}.`,
+				`Authors: ${[myName, ...coauthors.map((c) => c.name)].join(', ')}.`,
 				`Manuscript: ${files[0].name}. Copy without names: ${files[1].name}.`,
 				'You cannot change it after sending.'].join(' ');
 			ctx.confirm(summary, 'Submit manuscript', () => ctx.attempt(async () => {
 				const id = await ctx.store.rpc('create_submission', {
 					p_journal: ctx.journal.id, p_title: data.get('title'), p_abstract: data.get('abstract'),
-					p_author_name: ctx.person.name, p_coauthors: JSON.stringify(coauthors)});
+					p_author_name: myName, p_coauthors: JSON.stringify(coauthors)});
+				await ctx.store.rpc('set_statements', {p_submission: id,
+					p_competing: data.get('competing'), p_funding: data.get('funding')});
 				draft.clear();
 				try {
 					await addFile(ctx.store, id, 'manuscript', files[0]);
@@ -93,11 +96,16 @@ export async function newPaper(ctx) {
 			}, {done: 'Submitted.'}));
 		}, {stay: true});
 	}},
-		h('p', {class: 'muted'}, `All boxes are needed. You are listed first, as ${ctx.person.name}. Your text is saved in this browser as you type; files are not.`),
+		h('p', {class: 'muted'}, 'All boxes are needed unless marked optional. Your text is saved in this browser as you type; files are not.'),
+		field('Your name as it should appear', h('input', {name: 'myName', required: true, maxlength: 200, dir: 'auto', value: ctx.person.name}),
+			'You are listed first. Any writing system is fine.'),
 		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto'})),
 		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto'})),
 		rows,
 		add,
+		field('Competing interests', h('textarea', {name: 'competing', rows: 2, required: true, maxlength: 5000, dir: 'auto'}),
+			'Published with the article. If there are none, write "None".'),
+		field('Funding (optional)', h('textarea', {name: 'funding', rows: 2, maxlength: 5000, dir: 'auto'})),
 		field('Manuscript', fileInput('manuscript'), FILE_HINT),
 		field('Manuscript with names removed', fileInput('anonymised'), BLIND_HINT),
 		h('button', {type: 'submit'}, 'Check and submit'));
@@ -107,7 +115,31 @@ export async function newPaper(ctx) {
 	return [h('h1', {}, 'New submission'), form];
 }
 
-function draftEditor(ctx, paper, authors, files) {
+function detailsForm(ctx, paper, authors, statement) {
+	const form = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		const data = new FormData(form);
+		ctx.attempt(async () => {
+			for (const [i, a] of authors.entries()) {
+				await ctx.store.rpc('set_author_details', {p_submission: paper.id, p_email: a.email,
+					p_affiliation: data.getAll('affiliation')[i], p_orcid: data.getAll('orcid')[i]});
+			}
+			await ctx.store.rpc('set_statements', {p_submission: paper.id,
+				p_competing: data.get('competing'), p_funding: data.get('funding')});
+		}, {done: 'Details saved.'});
+	}},
+		authors.map((a) => h('fieldset', {class: 'pair'}, h('legend', {dir: 'auto'}, a.full_name),
+			field(`Affiliation of ${a.full_name}`, h('input', {name: 'affiliation', maxlength: 300, dir: 'auto', value: a.affiliation ?? ''})),
+			field(`ORCID of ${a.full_name}`, h('input', {name: 'orcid', value: a.orcid ?? '', placeholder: '0000-0000-0000-0000'})))),
+		field('Competing interests', h('textarea', {name: 'competing', rows: 2, maxlength: 5000, dir: 'auto',
+			value: statement?.competing_interests ?? ''}), 'Published with the article. If there are none, say so.'),
+		field('Funding', h('textarea', {name: 'funding', rows: 2, maxlength: 5000, dir: 'auto', value: statement?.funding ?? ''}),
+			'Published with the article.'),
+		h('button', {type: 'submit', class: 'quiet'}, 'Save author details'));
+	return [h('h2', {}, 'Author details and statements'), form];
+}
+
+function draftEditor(ctx, paper, authors, files, statement) {
 	const id = paper.id;
 	const upload = (kind, hint) => {
 		const current = files.find((f) => f.kind === kind);
@@ -137,6 +169,7 @@ function draftEditor(ctx, paper, authors, files) {
 				'aria-label': `Remove ${a.full_name}`, onclick: () => ctx.attempt(() => ctx.store.rpc(
 					'remove_coauthor', {p_submission: id, p_email: a.email}), {done: 'Co-author removed.'})}, 'Remove')))),
 		another,
+		detailsForm(ctx, paper, authors, statement),
 		h('h2', {}, 'Files'),
 		fileList(ctx, files),
 		upload('manuscript', FILE_HINT),
@@ -189,6 +222,7 @@ const DECISION = {accept: 'accepted', reject: 'not accepted', revisions: 'revisi
 export async function authorPaper(ctx, id) {
 	const paper = (await myPapers(ctx)).find((s) => s.id === id);
 	if (!paper) return [h('h1', {}, 'Manuscript not found'), h('a', {href: '#/author'}, 'Back to your manuscripts')];
+	const [statement] = await ctx.store.select('statements', {submission_id: id});
 	const [authors, files, feedback] = await Promise.all([
 		ctx.store.select('submission_authors', {submission_id: id}),
 		ctx.store.select('files', {submission_id: id}),
@@ -206,10 +240,11 @@ export async function authorPaper(ctx, id) {
 		h('p', {class: 'muted'}, `Started ${day(paper.created_at)}. Reference ${paper.id.slice(0, 8)}.`),
 		!draft && h('p', {class: 'by', dir: 'auto'}, authors.map((a) => a.full_name).join(', ')),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
-		draft ? draftEditor(ctx, paper, authors, files) : [
+		draft ? draftEditor(ctx, paper, authors, files, statement) : [
 			h('h2', {}, 'Files'),
 			fileList(ctx, files),
-			paper.status === 'revisions_requested' && revisionForm(ctx, paper),
+			paper.status === 'revisions_requested' && [detailsForm(ctx, paper, authors, statement),
+				revisionForm(ctx, paper)],
 			h('h2', {}, 'Decision and reviewer comments'),
 			feedback.length === 0
 				? empty('Nothing to show yet. Comments appear here when the editor decides.')

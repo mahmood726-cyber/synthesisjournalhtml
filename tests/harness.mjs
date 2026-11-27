@@ -138,6 +138,11 @@ export const decide = async (site, who, paper, decision, letter) =>
 	site.call(who, 'record_decision', paper, await versionOf(site, paper), decision, letter,
 		await reviewsOf(site, paper), await requestsOf(site, paper));
 
+export const publishPaper = async (site, who, paper, details = {}) => {
+	await site.addFile(who, paper, 'published', `published ${paper}`);
+	return site.call(who, 'publish', paper, await versionOf(site, paper), JSON.stringify(details));
+};
+
 export const denied = (promise) =>
 	assert.rejects(promise, (error) => {
 		assert.match(String(error.message), /not allowed|permission denied/);

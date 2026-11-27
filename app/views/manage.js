@@ -1,0 +1,142 @@
+// Journal settings and people, messages waiting to be sent, and the public site.
+import {h, field, day, empty} from '../ui.js';
+import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
+
+const tabs = (current) => h('p', {class: 'tabs'},
+	[['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
+		['#/editor/journal', 'Journal and website']].map(([href, label]) =>
+		h('a', {href, 'aria-current': current === href ? 'page' : null}, label)));
+export {tabs};
+
+export async function messagesPage(ctx) {
+	const messages = (await ctx.store.select('messages'))
+		.sort((a, b) => Boolean(a.sent_at) - Boolean(b.sent_at) || b.created_at - a.created_at);
+	const waiting = messages.filter((m) => !m.sent_at);
+	const mail = (m) => `mailto:${encodeURIComponent(m.to_email)}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
+	return [
+		h('h1', {}, 'Messages'),
+		tabs('#/editor/messages'),
+		h('p', {class: 'muted'}, 'Nothing is sent automatically. Open each message in your e-mail program, send it, then mark it sent.'),
+		h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: () => {
+			let made = 0;
+			ctx.attempt(async () => {
+				made = await ctx.store.rpc('queue_reminders', {p_journal: ctx.journal.id});
+				if (!made) throw new Error('no late review needs a new reminder');
+			}, {done: 'Reminders prepared.'});
+		}}, 'Prepare reminders for late reviews')),
+		h('h2', {}, `Waiting to be sent: ${waiting.length}`),
+		waiting.length === 0 && empty('No messages are waiting.'),
+		h('ul', {class: 'rows'}, waiting.map((m) => h('li', {},
+			h('strong', {}, m.subject), h('p', {class: 'muted'}, `To ${m.to_email}. Prepared ${day(m.created_at)}.`),
+			h('details', {}, h('summary', {}, 'Read the message'), h('p', {class: 'prose', dir: 'auto'}, m.body)),
+			h('div', {class: 'actions'},
+				h('a', {class: 'button', href: mail(m)}, 'Open in e-mail'),
+				h('button', {type: 'button', class: 'quiet', 'aria-label': `Mark sent: ${m.subject} to ${m.to_email}`,
+					onclick: () => ctx.attempt(() => ctx.store.rpc('mark_sent', {p_message: m.id}), {done: 'Marked as sent.'})},
+					'Mark sent'))))),
+	];
+}
+
+export async function peoplePage(ctx) {
+	const people = await ctx.store.rpc('journal_people', {p_journal: ctx.journal.id});
+	const manager = ctx.roles.includes('manager');
+	const staff = people.filter((p) => p.role !== 'reviewer');
+	const reviewers = people.filter((p) => p.role === 'reviewer');
+
+	const reviewer = h('form', {class: 'inline', onsubmit: (event) => {
+		event.preventDefault();
+		const data = new FormData(reviewer);
+		ctx.attempt(() => ctx.store.rpc('add_reviewer',
+			{p_journal: ctx.journal.id, p_email: data.get('email'), p_name: data.get('name')}), {done: 'Reviewer added.'});
+	}},
+		field('Reviewer name', h('input', {name: 'name', required: true, maxlength: 200, dir: 'auto'})),
+		field('Reviewer e-mail', h('input', {name: 'email', type: 'email', required: true})),
+		h('button', {type: 'submit'}, 'Add reviewer'));
+
+	const appoint = h('form', {class: 'inline', onsubmit: (event) => {
+		event.preventDefault();
+		const data = new FormData(appoint);
+		ctx.confirm(`Make ${data.get('email')} ${data.get('role') === 'manager' ? 'a manager' : 'an editor'}? They will be able to read manuscripts and reviews.`,
+			'Appoint', () => ctx.attempt(() => ctx.store.rpc('appoint',
+				{p_journal: ctx.journal.id, p_email: data.get('email'), p_role: data.get('role')}), {done: 'Appointed.'}));
+	}},
+		field('Staff e-mail', h('input', {name: 'email', type: 'email', required: true})),
+		field('Role', h('select', {name: 'role'}, h('option', {value: 'editor'}, 'Editor'),
+			h('option', {value: 'manager'}, 'Manager'))),
+		h('button', {type: 'submit'}, 'Appoint'));
+
+	return [
+		h('h1', {}, 'People'),
+		tabs('#/editor/people'),
+		h('p', {class: 'muted'}, 'A person needs an account before they can be added.'),
+		h('h2', {}, 'Editors and managers'),
+		h('ul', {class: 'rows'}, staff.map((p) => h('li', {},
+			h('span', {dir: 'auto'}, p.name ?? p.email), ` (${p.role}) `,
+			manager && h('button', {type: 'button', class: 'quiet', 'aria-label': `Remove ${p.role} role from ${p.email}`,
+				onclick: () => ctx.confirm(`Remove the ${p.role} role from ${p.email}?`, 'Remove role',
+					() => ctx.attempt(() => ctx.store.rpc('revoke_role',
+						{p_journal: ctx.journal.id, p_user: p.user_id, p_role: p.role}), {done: 'Role removed.'}))}, 'Remove')))),
+		manager && appoint,
+		h('h2', {}, `Reviewers: ${reviewers.length}`),
+		reviewer,
+		h('ul', {class: 'rows'}, reviewers.map((p) => h('li', {},
+			h('span', {dir: 'auto'}, p.name), ` (${p.email}) `,
+			manager && h('button', {type: 'button', class: 'quiet', 'aria-label': `Remove reviewer ${p.name}`,
+				onclick: () => ctx.confirm(`Remove ${p.name} from the reviewer list? Existing review requests stay.`, 'Remove reviewer',
+					() => ctx.attempt(() => ctx.store.rpc('remove_reviewer',
+						{p_journal: ctx.journal.id, p_user: p.user_id}), {done: 'Reviewer removed.'}))}, 'Remove')))),
+	];
+}
+
+export async function journalPage(ctx) {
+	const {journal} = ctx;
+	const manager = ctx.roles.includes('manager');
+	const missing = missingForIndexing(journal);
+	let draft;
+	const settings = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		const data = new FormData(settings);
+		ctx.attempt(() => ctx.store.rpc('update_journal', {
+			p_journal: journal.id, p_name: data.get('name'), p_issn: data.get('issn'),
+			p_contact: data.get('contact'),
+			p_about: JSON.stringify(Object.fromEntries(ABOUT.map(([key]) => [key, data.get(key).trim()])
+				.filter(([, value]) => value)))}), {done: 'Journal details saved.', draft});
+	}},
+		field('Journal name', h('input', {name: 'name', required: true, maxlength: 200, value: journal.name})),
+		field('ISSN', h('input', {name: 'issn', value: journal.issn ?? '', placeholder: '1234-5678'}), 'Leave empty until one is issued.'),
+		field('Contact e-mail', h('input', {name: 'contact', type: 'email', value: journal.contact_email ?? ''})),
+		ABOUT.map(([key, label]) => field(label,
+			h('textarea', {name: key, rows: key === 'board' ? 6 : 3, maxlength: 5000, dir: 'auto', value: journal.about?.[key] ?? ''}))),
+		h('button', {type: 'submit'}, 'Save journal details'));
+	if (manager) draft = ctx.keepDraft(settings, 'journal');
+
+	const base = h('input', {type: 'url', value: 'https://journal.example.org/'});
+	const build = () => ctx.attempt(async () => {
+		const [articles, notices] = await Promise.all([
+			ctx.store.select('articles', {journal_id: journal.id}), ctx.store.select('article_notices')]);
+		const files = new Map();
+		for (const a of articles) files.set(a.submission_id, await ctx.store.download(a.file_path));
+		const archive = zip(buildSite({journal, articles, notices, files}, base.value.trim()));
+		const url = URL.createObjectURL(new Blob([archive], {type: 'application/zip'}));
+		const link = h('a', {href: url, download: 'journal-website.zip'});
+		document.body.append(link);
+		link.click();
+		link.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	}, {stay: true, done: 'Website file created.'});
+
+	return [
+		h('h1', {}, 'Journal and website'),
+		tabs('#/editor/journal'),
+		h('h2', {}, 'Public website'),
+		h('p', {}, 'Download the journal as plain web pages, ready for any web host, with the citation tags Google Scholar reads. Scholar reads PDF files only.'),
+		field('Web address the site will have', base),
+		h('p', {}, h('button', {type: 'button', onclick: build}, 'Download public website (.zip)')),
+		h('h2', {}, 'Before applying to DOAJ'),
+		missing.length === 0
+			? h('p', {}, 'The website statements are filled in. DOAJ also sets conditions on publishing history and authorship that this page does not check.')
+			: [h('p', {}, 'Still missing from the website:'), h('ul', {}, missing.map((m) => h('li', {}, m)))],
+		h('h2', {}, 'Journal details'),
+		manager ? settings : empty('Only a manager can change these.'),
+	];
+}

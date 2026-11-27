@@ -1,6 +1,9 @@
 import {h, field, due, day, isoDay, daysLeft, empty, statusMark, track, STATUS, RECOMMENDATION} from '../ui.js';
 import {fileList, addFile, ACCEPT} from './files.js';
 import {dayFromNow} from '../demo-data.js';
+import {tabs} from './manage.js';
+
+const PAGE = 50;
 
 const OPEN = ['invited', 'accepted'];
 const LIVE = ['submitted', 'under_review'];
@@ -63,11 +66,13 @@ export async function editorHome(ctx, filter) {
 			h('strong', {}, String(count)), h('span', {}, STATUS[key])));
 	};
 
-	const list = h('ul', {class: 'rows'}, shown.map((p) => {
+	const handled = new Map((await ctx.store.select('handling')).map((x) => [x.submission_id, x.editor_id]));
+	const list = h('ul', {class: 'rows'}, shown.map((p, index) => {
 		const round = p.reviews.filter((a) => a.round === p.round);
 		const sent = round.filter((a) => a.status === 'submitted').length;
 		const waiting = LIVE.includes(p.status) ? round.filter((a) => OPEN.includes(a.status)).length : 0;
-		return h('li', {'data-find': `${p.title} ${p.names.join(' ')}`.toLocaleLowerCase()},
+		return h('li', {hidden: index >= PAGE, 'data-find': `${p.title} ${p.names.join(' ')}`.toLocaleLowerCase(),
+			'data-mine': handled.get(p.id) === ctx.person.id ? 'yes' : null},
 			h('a', {class: 'title', dir: 'auto', href: `#/editor/${p.id}`}, p.title),
 			statusMark(p.shown),
 			p.need && h('span', {class: p.need.late ? 'need late' : 'need'}, p.need.text),
@@ -76,18 +81,29 @@ export async function editorHome(ctx, filter) {
 	}));
 	const none = h('p', {class: 'empty', hidden: shown.length > 0},
 		filter ? 'No manuscripts match.' : 'No manuscripts need you.');
-	const search = h('input', {type: 'search', oninput: () => {
+	let limit = PAGE;
+	const more = h('button', {type: 'button', class: 'quiet', onclick: () => {
+		limit += PAGE;
+		sift();
+	}}, 'Show more');
+	const sift = () => {
 		const words = search.value.toLocaleLowerCase();
-		let visible = 0;
+		let found = 0;
 		for (const row of list.children) {
-			row.hidden = !row.dataset.find.includes(words);
-			visible += row.hidden ? 0 : 1;
+			const match = row.dataset.find.includes(words) && (!mine.checked || row.dataset.mine);
+			found += match ? 1 : 0;
+			row.hidden = !match || found > limit;
 		}
-		none.hidden = visible > 0;
-	}});
+		none.hidden = found > 0;
+		more.hidden = found <= limit;
+	};
+	const search = h('input', {type: 'search', oninput: sift});
+	const mine = h('input', {type: 'checkbox', onchange: sift});
+	more.hidden = shown.length <= PAGE;
 
 	return [
 		h('h1', {}, 'Editorial desk'),
+		tabs('#/editor'),
 		h('ul', {class: 'stops', 'aria-label': 'Manuscripts by stage. Choose one to filter the list.'}, STOPS.map(stop)),
 		late > 0 && h('p', {class: 'alert'}, h('span', {'aria-hidden': 'true'}, '⚠ '),
 			h('a', {href: '#/editor/stage/late'}, `${late} ${late === 1 ? 'review is' : 'reviews are'} late`)),
@@ -96,11 +112,13 @@ export async function editorHome(ctx, filter) {
 			withheld.some((w) => w.staff_available === 0)
 				&& ' At least one has nobody who can handle it: a manager without a conflict must add an editor.'),
 		h('div', {class: 'find'}, field('Find by title or author', search),
+			h('label', {class: 'check'}, mine, 'Only those I handle'),
 			h('p', {}, filter
 				? h('a', {href: '#/editor'}, 'Show open manuscripts')
 				: h('a', {href: '#/editor/stage/all'}, 'Show finished ones too'))),
 		none,
 		list,
+		more,
 	];
 }
 
@@ -160,6 +178,65 @@ function decisionForm(ctx, paper, received) {
 	return form;
 }
 
+function handlingChoice(ctx, id, people, conflicts, handling) {
+	const excluded = new Set(conflicts.map((c) => c.user_id));
+	const staff = new Map(people.filter((p) => p.role !== 'reviewer' && !excluded.has(p.user_id))
+		.map((p) => [p.user_id, p.name ?? p.email]));
+	const select = h('select', {onchange: () => ctx.attempt(() => ctx.store.rpc('assign_editor',
+		{p_submission: id, p_editor: select.value || null}), {done: 'Handling editor saved.'})},
+		h('option', {value: ''}, 'Nobody yet'),
+		[...staff].map(([value, label]) => h('option', {value}, label)));
+	select.value = handling?.editor_id ?? '';
+	return field('Handling editor', select);
+}
+
+function publishForm(ctx, paper, files) {
+	const ready = files.find((f) => f.kind === 'published');
+	const file = h('input', {type: 'file', accept: ACCEPT});
+	const form = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		const details = Object.fromEntries(new FormData(form));
+		ctx.confirm(`Publish \u201c${paper.title}\u201d? The title, abstract, authors, statements and file become public.`,
+			'Publish article', () => ctx.attempt(() => ctx.store.rpc('publish',
+				{p_submission: paper.id, p_expected_version: paper.version, p_details: JSON.stringify(details)}),
+			{done: 'Published.'}));
+	}},
+		h('div', {class: 'pair'},
+			field('Volume (optional)', h('input', {name: 'volume', maxlength: 20})),
+			field('Issue (optional)', h('input', {name: 'issue', maxlength: 20})),
+			field('First page (optional)', h('input', {name: 'first_page', maxlength: 20})),
+			field('Last page (optional)', h('input', {name: 'last_page', maxlength: 20}))),
+		field('DOI (optional)', h('input', {name: 'doi', placeholder: '10.1234/abcd'}),
+			'Register it with your DOI agency; this system does not.'),
+		field('Licence', h('input', {name: 'licence', required: true, value: 'CC BY 4.0', maxlength: 60})),
+		h('button', {type: 'submit', disabled: !ready}, 'Publish article'));
+	return h('section', {},
+		h('h2', {}, 'Publish'),
+		h('div', {class: 'upload'},
+			field(ready ? 'Replace the published file' : 'File readers will download', file,
+				ready ? `A ${ready.extension.toUpperCase()} file is ready.` : 'Upload the final version first. Google Scholar reads PDF.'),
+			h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
+				() => addFile(ctx.store, paper.id, 'published', file.files[0]), {done: 'File saved.'})}, 'Upload published file')),
+		form);
+}
+
+function noticeForm(ctx, paper, notices) {
+	if (notices.some((n) => n.kind === 'retraction')) return h('p', {class: 'late'}, 'This article has been retracted.');
+	const form = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		const data = new FormData(form);
+		const kind = data.get('kind');
+		ctx.confirm(`Publish this ${kind} for \u201c${paper.title}\u201d? It is public and cannot be removed.`,
+			`Publish ${kind}`, () => ctx.attempt(() => ctx.store.rpc('post_notice',
+				{p_submission: paper.id, p_kind: kind, p_body: data.get('body')}), {done: 'Notice published.'}));
+	}},
+		field('Kind of notice', h('select', {name: 'kind'},
+			h('option', {value: 'correction'}, 'Correction'), h('option', {value: 'retraction'}, 'Retraction'))),
+		field('What readers should know', h('textarea', {name: 'body', rows: 4, required: true, maxlength: 5000, dir: 'auto'})),
+		h('button', {type: 'submit', class: 'quiet'}, 'Publish notice'));
+	return h('section', {}, h('h2', {}, 'Correct or retract'), form);
+}
+
 export async function editorPaper(ctx, id) {
 	const paper = (await desk(ctx)).find((p) => p.id === id);
 	if (!paper) {
@@ -168,6 +245,11 @@ export async function editorPaper(ctx, id) {
 			h('a', {href: ctx.memory.desk}, 'Back to the editorial desk')];
 	}
 	const canInvite = LIVE.includes(paper.status);
+	const [people, [handling], notices] = await Promise.all([
+		ctx.store.rpc('journal_people', {p_journal: ctx.journal.id}),
+		ctx.store.select('handling', {submission_id: id}),
+		ctx.store.select('article_notices', {submission_id: id}),
+	]);
 	const [authors, files, reviews, decisions, choices, conflicts, log, replies] = await Promise.all([
 		ctx.store.select('submission_authors', {submission_id: id}),
 		ctx.store.select('files', {submission_id: id}),
@@ -214,6 +296,7 @@ export async function editorPaper(ctx, id) {
 		track(paper.shown),
 		h('p', {class: 'by', dir: 'auto'}, authors.sort((a, b) => a.position - b.position).map((a) => a.full_name).join(', ')),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract),
+		handlingChoice(ctx, id, people, conflicts, handling),
 		fileList(ctx, files),
 		canInvite && h('details', {}, h('summary', {}, 'Replace the copy reviewers see'),
 			field('New copy with names removed', cleaned),
@@ -238,16 +321,14 @@ export async function editorPaper(ctx, id) {
 			h('p', {class: 'prose', dir: 'auto'}, current.letter_to_author)],
 		canInvite && [h('h2', {}, 'Decide'), decisionForm(ctx, paper, received)],
 		paper.status === 'revisions_requested' && [h('h2', {}, 'Close this manuscript'), decisionForm(ctx, paper, received)],
-		paper.shown === 'accepted' && h('p', {}, h('button', {type: 'button', onclick: () => ctx.confirm(
-			`Publish “${paper.title}”? Its title, abstract and authors become public.`, 'Publish article',
-			() => ctx.attempt(() => ctx.store.rpc('publish', {p_submission: id, p_expected_version: paper.version}),
-				{done: 'Published.'}))}, 'Publish article')),
+		paper.shown === 'accepted' && publishForm(ctx, paper, files),
+		paper.shown === 'published' && noticeForm(ctx, paper, notices),
 		revisable && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
 			`Take back the decision on “${paper.title}”? The authors will no longer see it. Reviewers who had not finished must be invited again.`,
 			'Take back decision',
 			() => ctx.attempt(() => ctx.store.rpc('reopen_decision', {p_submission: id, p_expected_version: paper.version}),
 				{done: 'Decision taken back.'}))}, 'Take back this decision')),
-		paper.shown === 'published' && h('p', {}, h('a', {href: '#/'}, 'See it on the public journal page')),
+		paper.shown === 'published' && h('p', {}, h('a', {href: `#/article/${id}`}, 'See the public article page')),
 		log.length > 0 && h('details', {}, h('summary', {}, 'History'),
 			h('ol', {class: 'history'}, log.sort((a, b) => a.at - b.at).map((e) =>
 				h('li', {}, `${e.action}, ${day(e.at)}`)))),

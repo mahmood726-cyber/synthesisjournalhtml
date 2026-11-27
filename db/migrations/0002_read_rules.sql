@@ -141,7 +141,9 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
       and ((app.is_author(s.id) and s.status = 'draft' and f.round = s.round)
         or (app.is_author(s.id) and s.status = 'revisions_requested' and f.round = s.round + 1)
         or (app.can_edit(s.id) and s.status in ('submitted', 'under_review')
-            and f.kind = 'anonymised_manuscript' and f.round = s.round)))
+            and f.kind = 'anonymised_manuscript' and f.round = s.round)
+        or (app.can_edit(s.id) and s.status = 'accepted'
+            and f.kind = 'published' and f.round = s.round)))
   and app.verified(auth.uid())
 $$;
 
@@ -212,7 +214,8 @@ create policy read_files on public.files for select to authenticated
          or (app.can_edit(submission_id) and round <= app.current_round(submission_id))
          or (round <= app.reviewer_round(submission_id)
              and (kind = 'anonymised_manuscript'
-                  or app.review_model(submission_id) <> 'double_anonymous')));
+                  or (kind = 'manuscript'
+                      and app.review_model(submission_id) <> 'double_anonymous'))));
 
 alter table public.revisions enable row level security;
 grant select on public.revisions to authenticated;

@@ -1,8 +1,9 @@
 import {PGlite} from '/vendor/pglite/index.js';
 import {openStore} from './store.js';
 import {PEOPLE, JOURNAL} from './demo-data.js';
-import {h, friendly, keepDraft, savedDraft, clearAllDrafts} from './ui.js';
-import {journalHome} from './views/public.js';
+import {h, friendly, faultyField, keepDraft, savedDraft, clearAllDrafts} from './ui.js';
+import {journalHome, aboutPage, articlePage} from './views/public.js';
+import {messagesPage, peoplePage, journalPage} from './views/manage.js';
 import {authorHome, newPaper, authorPaper} from './views/author.js';
 import {reviewHome, reviewOne} from './views/reviewer.js';
 import {editorHome, editorPaper} from './views/editor.js';
@@ -135,14 +136,21 @@ async function start() {
 			} else if (area === 'reviews' && person) {
 				view = part ? reviewOne(ctx, part) : reviewHome(ctx);
 			} else if (area === 'editor' && roles.length) {
-				view = part === 'stage' ? editorHome(ctx, extra) : part ? editorPaper(ctx, part) : editorHome(ctx);
+				const pages = {messages: messagesPage, people: peoplePage, journal: journalPage};
+				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
+					: part ? editorPaper(ctx, part) : editorHome(ctx);
+			} else if (area === 'article' && part) {
+				view = articlePage(ctx, part);
+			} else if (area === 'about') {
+				view = aboutPage(ctx);
 			} else {
 				view = journalHome(ctx);
 			}
 			const content = await view;
 			if (mine !== turn) return; // a newer render replaced this one
 			$('#nav').replaceChildren(...links.filter((l) => l[2]).map(([href, label]) =>
-				h('a', {href, 'aria-current': (href === '#/' ? !area : location.hash.startsWith(href)) ? 'page' : null}, label)));
+				h('a', {href, 'aria-current': (href === '#/' ? ['', 'article', 'about'].includes(area)
+					: location.hash.startsWith(href)) ? 'page' : null}, label)));
 			$('#main').replaceChildren(...content.flat(Infinity).filter(Boolean));
 			document.title = `${$('#main h1')?.textContent ?? 'Journal'} | plainjournal demo`;
 			document.body.dataset.ready = String(mine);
@@ -158,6 +166,7 @@ async function start() {
 	 * failure it is left alone, so nothing the person typed is lost.
 	 */
 	async function attempt(action, {done = '', stay = false, draft} = {}) {
+		const origin = document.activeElement?.closest('form');
 		if (busy) return;
 		busy = true;
 		$('#main').setAttribute('aria-busy', 'true');
@@ -180,7 +189,16 @@ async function start() {
 				render({fresh: true});
 			}}, 'Show the latest');
 			say(friendly(failure), 'error', reload);
-			$('#message').focus();
+			// Point at the box that needs attention where the message names one
+			const box = faultyField(origin, failure);
+			if (box) {
+				box.setAttribute('aria-invalid', 'true');
+				box.setAttribute('aria-errormessage', 'message');
+				box.addEventListener('input', () => box.removeAttribute('aria-invalid'), {once: true});
+				box.focus();
+			} else {
+				$('#message').focus();
+			}
 			return;
 		}
 		// Redraw first, so the message is never ahead of what the page shows

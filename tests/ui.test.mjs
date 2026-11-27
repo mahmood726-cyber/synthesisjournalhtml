@@ -62,6 +62,7 @@ test('an author submits a manuscript', async () => {
 	await page.getByRole('link', {name: 'Start a submission'}).click();
 	await page.getByLabel('Title').fill(TITLE);
 	await page.getByLabel('Abstract').fill('<img src=x onerror=alert(1)> is only text here.');
+	await page.getByLabel('Competing interests').fill('None');
 	const full = path.join(work, 'full.txt');
 	const blind = path.join(work, 'blind.txt');
 	await writeFile(full, 'by Ada');
@@ -137,6 +138,15 @@ test('the editor accepts and publishes', async () => {
 	await page.getByRole('button', {name: 'Record decision'}).click();
 	await confirmYes();
 	await message('Decision recorded.');
+	await writeFile(path.join(work, 'fake.pdf'), 'not really a pdf');
+	await page.getByLabel('File readers will download').setInputFiles(path.join(work, 'fake.pdf'));
+	await page.getByRole('button', {name: 'Upload published file'}).click();
+	await message('does not look like a real PDF');
+	await writeFile(path.join(work, 'final.pdf'), '%PDF-1.4 final');
+	await page.getByLabel('File readers will download').setInputFiles(path.join(work, 'final.pdf'));
+	await page.getByRole('button', {name: 'Upload published file'}).click();
+	await message('File saved.');
+	await page.getByLabel('Volume (optional)').fill('2');
 	await page.getByRole('button', {name: 'Publish article'}).click();
 	await confirmYes();
 	await message('Published.');
@@ -158,6 +168,11 @@ test('a visitor sees the published article, and data survives a reload', async (
 	await page.reload();
 	await page.getByRole('heading', {name: TITLE}).waitFor({timeout: 60000});
 	await shot('6-public');
+	await page.getByRole('link', {name: TITLE}).click();
+	await heading(TITLE).waitFor();
+	const download = page.waitForEvent('download');
+	await page.getByRole('button', {name: 'Download article (PDF)'}).click();
+	assert.equal((await download).suggestedFilename(), 'article.pdf');
 	await page.goto(`${base}#/editor`);
 	await heading('Journal of Imagined Medicine').waitFor();
 });
@@ -193,10 +208,13 @@ test('a refused form keeps everything that was typed', async () => {
 	await page.getByRole('button', {name: 'Add a co-author'}).click();
 	await page.getByLabel('Name', {exact: true}).fill('Me again');
 	await page.getByLabel('E-mail', {exact: true}).fill('ben@example.org');
+	await page.getByLabel('Competing interests').fill('None');
 	await page.locator('input[name="manuscript"]').setInputFiles(path.join(work, 'full.txt'));
 	await page.locator('input[name="anonymised"]').setInputFiles(path.join(work, 'blind.txt'));
 	await page.getByRole('button', {name: 'Check and submit'}).click();
 	await message('listed twice');
+	// The box at fault is marked and has the focus
+	assert.equal(await page.evaluate(() => document.activeElement.name), 'coEmail');
 	assert.equal(await page.getByLabel('Abstract').inputValue(), 'Kept abstract');
 	await page.reload();
 	await page.getByLabel('Abstract').waitFor({timeout: 60000});
@@ -248,6 +266,39 @@ test('the desk finds a paper, and a declined reviewer can be asked again', async
 	await page.getByLabel('New due date for Noor Reviewer').fill('2099-01-01');
 	await page.getByRole('button', {name: 'Change due date for Noor Reviewer'}).click();
 	await message('Due date changed.');
+});
+
+test('a manager adds people, prepares reminders and downloads the website', async () => {
+	await viewAs('Maryam Manager');
+	await page.getByRole('link', {name: 'People'}).click();
+	await page.getByLabel('Reviewer name').fill('Ben as reviewer');
+	await page.getByLabel('Reviewer e-mail').fill('nobody@example.org');
+	await page.getByRole('button', {name: 'Add reviewer'}).click();
+	await message('sign up first');
+	assert.equal(await page.getByLabel('Reviewer name').inputValue(), 'Ben as reviewer');
+	await page.getByLabel('Reviewer e-mail').fill('ben@example.org');
+	await page.getByRole('button', {name: 'Add reviewer'}).click();
+	await message('Reviewer added.');
+	await page.getByRole('link', {name: 'Messages'}).click();
+	await page.getByRole('button', {name: 'Prepare reminders for late reviews'}).click();
+	await message('Reminders prepared.');
+	await shot('10-messages');
+	await page.getByRole('button', {name: /^Mark sent: Reminder/}).first().click();
+	await message('Marked as sent.');
+	await page.getByRole('link', {name: 'Journal and website'}).click();
+	await page.getByText('Still missing from the website').waitFor();
+	await page.getByLabel('ISSN').fill('12');
+	await page.getByRole('button', {name: 'Save journal details'}).click();
+	await message('An ISSN looks like');
+	await page.getByLabel('ISSN').fill('1234-5678');
+	await page.getByRole('button', {name: 'Save journal details'}).click();
+	await message('Journal details saved.');
+	await shot('11-journal');
+	const download = page.waitForEvent('download');
+	await page.getByRole('button', {name: 'Download public website (.zip)'}).click();
+	const saved = await download;
+	assert.equal(saved.suggestedFilename(), 'journal-website.zip');
+	if (shots) await saved.saveAs(path.join(shots, 'journal-website.zip'));
 });
 
 test('an author sends a revision and the reviewer sees the new version', async () => {

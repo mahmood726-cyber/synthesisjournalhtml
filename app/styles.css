@@ -115,6 +115,10 @@ fieldset { border: 1px solid var(--line); border-radius: 0.4rem; margin: 0; min-
 .need { font-size: 0.85rem; font-weight: 600; margin-inline-start: 0.75rem; color: var(--accent); }
 .need.late { color: var(--late); }
 .next { font-weight: 600; max-width: 68ch; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; border-block-end: 1px solid var(--line); padding-block-end: 0.5rem; }
+.tabs [aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
+[aria-invalid="true"] { border-color: var(--bad); border-width: 3px; }
+.authors { list-style: none; padding: 0; }
 .coauthors:empty { display: none; }
 input, select { min-height: 2.6rem; }
 .demo select { min-height: 0; }

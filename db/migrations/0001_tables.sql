@@ -108,7 +108,7 @@ create table public.revisions (
 create table public.files (
   id uuid primary key default gen_random_uuid(),
   submission_id uuid not null references public.submissions (id),
-  kind text not null check (kind in ('manuscript', 'anonymised_manuscript')),
+  kind text not null check (kind in ('manuscript', 'anonymised_manuscript', 'published')),
   storage_path text not null unique,
   -- The type only. The person's own file name could identify them.
   extension text not null check (extension in ('pdf', 'docx', 'odt', 'rtf', 'txt')),
