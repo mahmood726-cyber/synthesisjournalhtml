@@ -43,9 +43,9 @@ begin
                        and a.status in ('invited', 'accepted', 'submitted'))
           then 'already invited'
         when app.verified(p.user_id) is not true then 'e-mail not confirmed'
-        when p.user_id = auth.uid() or (j.review_model = 'double_anonymous' and exists (
+        when p.user_id = auth.uid() or exists (
                select 1 from public.journal_roles r
-               where r.journal_id = j.id and r.user_id = p.user_id))
+               where r.journal_id = j.id and r.user_id = p.user_id)
           then 'journal staff'
       end
     from public.submissions s

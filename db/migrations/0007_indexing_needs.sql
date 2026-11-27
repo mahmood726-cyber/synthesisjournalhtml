@@ -1,12 +1,19 @@
 -- What indexes such as DOAJ and Google Scholar ask a journal to show.
 
+create function app.all_text(p_value jsonb) returns boolean
+language sql immutable set search_path = pg_catalog, pg_temp as $$
+  select jsonb_typeof(p_value) = 'object'
+    and not exists (select 1 from jsonb_each(p_value) e where jsonb_typeof(e.value) <> 'string')
+$$;
+
 -- Journal statements (publisher, board, review, licence, fees, archiving), all public.
 alter table public.journals
   add column about jsonb not null default '{}'
-    check (jsonb_typeof(about) = 'object' and length(about::text) <= 40000);
+    check (app.all_text(about) and length(about::text) <= 40000);
 
 alter table public.submission_authors
-  add column affiliation text check (length(affiliation) <= 300),
+  add column affiliation text check (length(affiliation) <= 300
+    and affiliation !~ '[[:cntrl:]\u202A-\u202E\u2066-\u2069]'),
   add column orcid text check (orcid ~ '^[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]$');
 
 alter table public.submissions add column submitted_at timestamptz;
@@ -41,36 +48,47 @@ alter table public.articles
   add column competing_interests text not null default '',
   add column funding text not null default '';
 
-create function app.may_describe(p_submission uuid) returns boolean
-language sql stable security definer set search_path = pg_catalog, pg_temp as $$
-  select exists (select 1 from public.submissions s
-    where s.id = p_submission and s.status in ('draft', 'revisions_requested'))
-  and app.is_author(p_submission) and app.verified(auth.uid())
+-- Accepts an ORCID as a web address, with or without hyphens.
+create function app.orcid(p_value text) returns text
+language sql immutable set search_path = pg_catalog, pg_temp as $$
+  select case
+    when x = '' then null
+    when x ~ '^[0-9]{15}[0-9X]$' then
+      substr(x, 1, 4) || '-' || substr(x, 5, 4) || '-' || substr(x, 9, 4) || '-' || substr(x, 13)
+    else x end
+  from (select regexp_replace(upper(trim(coalesce(p_value, ''))),
+                              '^(HTTPS?://)?(WWW\.)?ORCID\.ORG/', '') as x) v
 $$;
 
-create function public.set_statements(
-  p_submission uuid, p_competing text, p_funding text) returns void
+-- p_authors: [{email, affiliation, orcid}] for authors already listed.
+create function app.save_details(
+  p_submission uuid, p_authors jsonb, p_competing text, p_funding text) returns void
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
-declare s public.submissions := app.lock_submission(p_submission);
+declare entry jsonb;
 begin
-  if app.may_describe(s.id) is not true then perform app.deny(); end if;
-  insert into public.statements values (s.id, trim(coalesce(p_competing, '')), trim(coalesce(p_funding, '')))
+  for entry in select * from jsonb_array_elements(coalesce(p_authors, '[]')) loop
+    update public.submission_authors
+      set affiliation = nullif(trim(entry ->> 'affiliation'), ''),
+          orcid = app.orcid(entry ->> 'orcid')
+      where submission_id = p_submission and email = lower(trim(entry ->> 'email'));
+    if not found then raise exception 'that author is not listed'; end if;
+  end loop;
+  insert into public.statements
+    values (p_submission, trim(coalesce(p_competing, '')), trim(coalesce(p_funding, '')))
     on conflict (submission_id) do update
     set competing_interests = excluded.competing_interests, funding = excluded.funding;
-  perform app.log(s.journal_id, s.id, 'statements saved');
 end $$;
 
-create function public.set_author_details(
-  p_submission uuid, p_email text, p_affiliation text, p_orcid text) returns void
+-- Drafts only; a revision carries its details in public.submit_revision().
+create function public.describe_submission(
+  p_submission uuid, p_authors jsonb, p_competing text, p_funding text) returns void
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare s public.submissions := app.lock_submission(p_submission);
 begin
-  if app.may_describe(s.id) is not true then perform app.deny(); end if;
-  update public.submission_authors
-    set affiliation = nullif(trim(p_affiliation), ''), orcid = nullif(upper(trim(p_orcid)), '')
-    where submission_id = s.id and email = lower(trim(p_email));
-  if not found then raise exception 'that author is not listed'; end if;
-  perform app.log(s.journal_id, s.id, 'author details saved');
+  if (app.is_author(s.id) and s.status = 'draft' and app.verified(auth.uid())) is not true
+  then perform app.deny(); end if;
+  perform app.save_details(s.id, p_authors, p_competing, p_funding);
+  perform app.log(s.journal_id, s.id, 'details saved');
 end $$;
 
 drop function public.update_journal(uuid, text, text, text);
@@ -126,11 +144,12 @@ begin
   perform app.log(s.journal_id, s.id, 'published');
 end $$;
 
-revoke execute on function app.stamp_submitted(), app.may_describe(uuid),
-  public.set_statements(uuid, text, text), public.set_author_details(uuid, text, text, text),
+revoke execute on function app.stamp_submitted(), app.all_text(jsonb), app.orcid(text),
+  app.save_details(uuid, jsonb, text, text),
+  public.describe_submission(uuid, jsonb, text, text),
   public.update_journal(uuid, text, text, text, jsonb)
   from public, anon, authenticated;
 grant execute on function
-  public.set_statements(uuid, text, text), public.set_author_details(uuid, text, text, text),
+  public.describe_submission(uuid, jsonb, text, text),
   public.update_journal(uuid, text, text, text, jsonb)
 to authenticated;

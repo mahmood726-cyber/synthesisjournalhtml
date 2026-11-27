@@ -2,14 +2,13 @@ import {h, field, due, day, empty, RECOMMENDATION} from '../ui.js';
 import {fileList} from './files.js';
 
 async function myAssignments({store}) {
-	const [mine, papers] = await Promise.all([
+	const [mine, rounds] = await Promise.all([
 		store.select('review_assignments', {reviewer_id: store.userId}),
-		store.select('submissions'),
+		store.select('rounds'),
 	]);
 	return mine.map((a) => {
-		const paper = papers.find((p) => p.id === a.submission_id);
-		const open = ['invited', 'accepted'].includes(a.status)
-			&& ['submitted', 'under_review'].includes(paper?.status) && a.round === paper.round;
+		const paper = rounds.find((r) => r.submission_id === a.submission_id && r.round === a.round);
+		const open = ['invited', 'accepted'].includes(a.status) && Boolean(paper);
 		return {...a, paper, open};
 	}).sort((a, b) => a.due_date - b.due_date);
 }
@@ -20,7 +19,7 @@ const CLOSED = {
 	declined: 'You declined this request.',
 	cancelled: 'The editor cancelled this request.',
 	recused: 'You declared a conflict of interest.',
-	closed: 'The editor decided before this was finished. Nothing more to do.',
+	closed: 'This request ended before it was finished: the editor decided, or the authors withdrew. Nothing more to do.',
 };
 const nameOf = (a) => {
 	const title = a.paper?.title ?? 'A manuscript you can no longer open';
@@ -67,6 +66,8 @@ export async function reviewOne(ctx, id) {
 	const [mine] = await ctx.store.select('reviews', {assignment_id: id});
 	const replies = await ctx.store.select('revisions', {submission_id: a.submission_id});
 	const hidden = ctx.journal.review_model === 'double_anonymous';
+	const names = !hidden && (a.open || a.status === 'submitted')
+		? await ctx.store.rpc('author_names', {p_submission: a.submission_id}) : [];
 
 	let draft;
 	const form = h('form', {onsubmit: (event) => {
@@ -98,6 +99,7 @@ export async function reviewOne(ctx, id) {
 			: h('p', {class: 'next'}, CLOSED[a.status] ?? 'The editor has decided. Nothing more to do.'),
 		a.open && a.status === 'invited' && answerButtons(ctx, a),
 		hidden && h('p', {class: 'muted'}, 'The authors’ names are hidden from you.'),
+		names.length > 0 && h('p', {class: 'by', dir: 'auto'}, `By ${names.map((n) => n.author_names ?? n).join(', ')}`),
 		h('p', {class: 'prose', dir: 'auto'}, a.paper.abstract),
 		['accepted', 'submitted'].includes(a.status) && [h('h2', {}, 'Files'), fileList(ctx, files)],
 		replies.filter((r) => r.round <= a.round).sort((x, y) => y.round - x.round).map((r) => [

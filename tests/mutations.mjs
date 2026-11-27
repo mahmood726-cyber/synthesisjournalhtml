@@ -2,18 +2,19 @@
 import {spawnSync} from 'node:child_process';
 
 const mutations = {
-	'conflicts ignored': `create or replace function app.is_conflicted(p_submission uuid) returns boolean
-		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select false'`,
+	'conflicts ignored': `create or replace function app.user_conflicted(p_submission uuid, p_user uuid)
+		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp
+		as 'select false'`,
 	'conflicts not remembered': `drop trigger remember_author on public.submission_authors;
 		drop trigger remember_account on auth.users`,
 	'account changes not watched': 'drop trigger remember_account on auth.users',
 	'role changes while conflicted': `create or replace function app.blocks_role_changes(p_journal uuid)
 		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp
 		as 'select false'`,
-	'reviewing staff keep editor access': `create or replace function app.can_edit(p_submission uuid)
+	'reviewing staff keep editor access': `create or replace function app.eligible(p_submission uuid, p_user uuid)
 		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp as
-		'select exists (select 1 from public.submissions s where s.id = p_submission and s.status <> ''draft''
-		 and app.has_role(s.journal_id, array[''manager'', ''editor''])) and not app.is_conflicted(p_submission)'`,
+		'select exists (select 1 from public.submissions s join public.journal_roles r on r.journal_id = s.journal_id
+		 and r.user_id = p_user where s.id = p_submission and s.status <> ''draft'') and app.verified(p_user)'`,
 	'unconfirmed accounts trusted': `create or replace function app.verified(p_user uuid) returns boolean
 		language sql stable security definer set search_path = pg_catalog, pg_temp
 		as 'select p_user is not null'`,
@@ -32,17 +33,14 @@ const mutations = {
 		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select auth.uid() is not null'`,
 	'anyone can upload': `create or replace function app.may_upload(p_path text) returns boolean
 		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select true'`,
-	'tainted roles honoured': `create or replace function app.can_edit(p_submission uuid)
-		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp as
-		'select exists (select 1 from public.submissions s where s.id = p_submission and s.status <> ''draft''
-		 and app.has_role(s.journal_id, array[''manager'', ''editor''])) and not app.is_conflicted(p_submission)
-		 and not exists (select 1 from public.review_assignments r where r.submission_id = p_submission
-		 and r.reviewer_id = auth.uid() and r.status not in (''declined'', ''cancelled''))'`,
+	'tainted roles honoured': `create or replace function app.role_tainted(p_submission uuid, p_user uuid, p_role text)
+		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp
+		as 'select false'`,
+	'reviewers see every round': `create policy weak on public.rounds for select to authenticated using (true)`,
 	'reviewer list readable': 'grant select on public.reviewer_pool to authenticated',
 	'authors can publish': `create or replace function app.can_edit(p_submission uuid) returns boolean
 		language sql stable security definer set search_path = pg_catalog, pg_temp
-		as 'select app.is_author(p_submission) or app.has_role((select journal_id from public.submissions
-		where id = p_submission), array[''manager'', ''editor''])'`,
+		as 'select app.is_author(p_submission) or app.eligible(p_submission, auth.uid())'`,
 	'unsent revisions visible': `create policy weak on public.files for select to authenticated
 		using (app.can_edit(submission_id))`,
 	'messages readable': 'create policy weak on public.messages for select to authenticated using (true)',

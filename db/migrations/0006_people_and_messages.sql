@@ -4,11 +4,16 @@
 
 -- Finds a confirmed account by address, for people who may add it to the journal.
 create function app.account(p_email text) returns uuid
-language sql stable security definer set search_path = pg_catalog, pg_temp as $$
-  select u.id from auth.users u
-  where lower(trim(u.email)) = lower(trim(p_email)) and u.email_confirmed_at is not null
-  order by u.id limit 1
-$$;
+language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+declare found_ids uuid[];
+begin
+  select array_agg(u.id) into found_ids from auth.users u
+    where lower(trim(u.email)) = lower(trim(p_email)) and u.email_confirmed_at is not null;
+  if cardinality(found_ids) > 1 then
+    raise exception 'more than one account has that address; ask the person to keep one';
+  end if;
+  return found_ids[1];
+end $$;
 
 create function public.add_reviewer(p_journal uuid, p_email text, p_name text) returns void
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
@@ -18,6 +23,11 @@ begin
   if who is null then
     raise exception 'no confirmed account has that address; ask the person to sign up first';
   end if;
+  -- Changing an existing entry is for a manager with no open conflict
+  if exists (select 1 from public.reviewer_pool p
+             where p.journal_id = p_journal and p.user_id = who)
+     and (not app.has_role(p_journal, array['manager']) or app.blocks_role_changes(p_journal))
+  then raise exception 'this person is already listed'; end if;
   insert into public.reviewer_pool (journal_id, user_id, full_name)
     values (p_journal, who, p_name)
     on conflict (journal_id, user_id) do update set full_name = excluded.full_name;
@@ -27,7 +37,8 @@ end $$;
 create function public.remove_reviewer(p_journal uuid, p_user uuid) returns void
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 begin
-  if app.has_role(p_journal, array['manager']) is not true then perform app.deny(); end if;
+  if (app.has_role(p_journal, array['manager'])
+      and not app.blocks_role_changes(p_journal)) is not true then perform app.deny(); end if;
   delete from public.reviewer_pool where journal_id = p_journal and user_id = p_user;
   if found then perform app.log(p_journal, null, 'reviewer unlisted: ' || p_user); end if;
 end $$;
@@ -95,10 +106,7 @@ begin
   if app.can_edit(s.id) is not true then perform app.deny(); end if;
   if p_editor is null then
     delete from public.handling where submission_id = s.id;
-  elsif not exists (select 1 from public.journal_roles r
-                    where r.journal_id = s.journal_id and r.user_id = p_editor)
-     or exists (select 1 from public.conflicts c
-                where c.submission_id = s.id and c.user_id = p_editor) then
+  elsif (app.eligible(s.id, p_editor) and not app.user_conflicted(s.id, p_editor)) is not true then
     raise exception 'choose a member of staff without a conflict on this paper';
   else
     insert into public.handling values (s.id, p_editor)
@@ -129,6 +137,11 @@ language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 begin
   if new.status = 'invited' and (tg_op = 'INSERT' or old.status <> 'invited') then
     perform app.queue(new.submission_id, new.reviewer_id, 'invitation', new.due_date);
+  elsif new.status not in ('invited', 'accepted') then
+    -- Never leave a request waiting to be sent after it has ended
+    delete from public.messages m using auth.users u
+      where u.id = new.reviewer_id and m.submission_id = new.submission_id
+        and m.to_email = u.email and m.kind in ('invitation', 'reminder') and m.sent_at is null;
   end if;
   return new;
 end $$;

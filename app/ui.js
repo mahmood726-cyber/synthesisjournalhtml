@@ -155,11 +155,17 @@ const FIELDS = [
 	[/listed twice|email_check|email_key/, 'coEmail'], [/address|sign up/, 'email'],
 	[/full_name_check/, 'coName'], [/comments_to_author/, 'toAuthor'], [/letter_to_author/, 'letter'],
 	[/response/, 'response'], [/orcid/, 'orcid'], [/issn/, 'issn'], [/doi/, 'doi'],
-	[/due date/, 'due'], [/identical|previous version/, 'anonymised'],
+	[/due date/, 'due'], [/the manuscript is the same/, 'manuscript'], [/identical|previous version/, 'anonymised'],
 ];
 export function faultyField(form, error) {
 	if (!form?.isConnected) return null;
 	const raw = String(error?.message ?? error);
+	if (/orcid_check/.test(raw)) {
+		const ORCID = /^((https?:\/\/)?(www\.)?orcid\.org\/)?(\d{4}-?){3}\d{3}[\dX]$/i;
+		const bad = [...form.querySelectorAll('input[name$="rcid"]')]
+			.find((c) => c.value.trim() && !ORCID.test(c.value.trim()));
+		if (bad) return bad;
+	}
 	const match = FIELDS.find(([pattern, name]) => pattern.test(raw) && form.elements[name]);
 	if (!match) return null;
 	const control = form.elements[match[1]];

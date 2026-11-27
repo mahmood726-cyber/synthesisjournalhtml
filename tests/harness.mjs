@@ -30,11 +30,22 @@ async function schemaSql() {
 	return parts;
 }
 
-export async function freshSite({model = 'double_anonymous'} = {}) {
+// The rules are loaded once per test file; each test gets its own copy
+let template;
+async function prepare() {
 	const db = new PGlite();
 	for (const sql of await schemaSql()) await db.exec(sql);
 	// tests/mutations.mjs weakens one rule at a time to prove the tests notice
 	if (process.env.MUTATION_SQL) await db.exec(process.env.MUTATION_SQL);
+	const copy = await db.dumpDataDir('none');
+	await db.close();
+	return copy;
+}
+
+export async function freshSite({model = 'double_anonymous'} = {}) {
+	template ??= prepare();
+	const db = new PGlite({loadDataDir: await template});
+	await db.waitReady;
 
 	for (const [name, userId] of Object.entries(people)) {
 		await db.query('insert into auth.users (id, email) values ($1, $2)', [userId, email(name)]);
@@ -126,7 +137,9 @@ export const versionOf = async (site, paper) =>
 export const reviewsOf = async (site, paper) =>
 	(await site.db.query(
 		`select r.assignment_id from public.reviews r
-		 join public.review_assignments a on a.id = r.assignment_id where a.submission_id = $1`,
+		 join public.review_assignments a on a.id = r.assignment_id
+		 join public.submissions s on s.id = a.submission_id and s.round = a.round
+		 where a.submission_id = $1`,
 		[paper])).rows.map((r) => r.assignment_id);
 
 export const requestsOf = async (site, paper) =>

@@ -214,6 +214,8 @@ async function start() {
 			: /reviews/.test(home) ? '#/reviews' : '#/author';
 		document.body.dataset.ready = '';
 		memory.desk = '#/editor';
+		memory.search = '';
+		memory.mine = false;
 		say('');
 		// Focus stays on the list, so arrow keys can keep moving through it
 		if (location.hash === next) render();

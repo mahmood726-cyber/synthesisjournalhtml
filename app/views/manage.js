@@ -9,9 +9,11 @@ const tabs = (current) => h('p', {class: 'tabs'},
 export {tabs};
 
 export async function messagesPage(ctx) {
-	const messages = (await ctx.store.select('messages'))
-		.sort((a, b) => Boolean(a.sent_at) - Boolean(b.sent_at) || b.created_at - a.created_at);
+	const [all, papers] = await Promise.all([ctx.store.select('messages'), ctx.store.select('submissions')]);
+	const messages = all.sort((a, b) => b.created_at - a.created_at);
 	const waiting = messages.filter((m) => !m.sent_at);
+	const sent = messages.filter((m) => m.sent_at);
+	const about = (m) => papers.find((p) => p.id === m.submission_id)?.title ?? '';
 	const mail = (m) => `mailto:${encodeURIComponent(m.to_email)}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
 	return [
 		h('h1', {}, 'Messages'),
@@ -27,13 +29,21 @@ export async function messagesPage(ctx) {
 		h('h2', {}, `Waiting to be sent: ${waiting.length}`),
 		waiting.length === 0 && empty('No messages are waiting.'),
 		h('ul', {class: 'rows'}, waiting.map((m) => h('li', {},
-			h('strong', {}, m.subject), h('p', {class: 'muted'}, `To ${m.to_email}. Prepared ${day(m.created_at)}.`),
+			h('strong', {}, m.subject), h('p', {class: 'muted', dir: 'auto'},
+				`${about(m)}. To ${m.to_email}. Prepared ${day(m.created_at)}.`),
 			h('details', {}, h('summary', {}, 'Read the message'), h('p', {class: 'prose', dir: 'auto'}, m.body)),
 			h('div', {class: 'actions'},
-				h('a', {class: 'button', href: mail(m)}, 'Open in e-mail'),
+				// Some mail programs cut long links short, so those are copied instead
+				mail(m).length < 1900 && h('a', {class: 'button', href: mail(m)}, 'Open in e-mail'),
+				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
+					() => navigator.clipboard.writeText(`To: ${m.to_email}\nSubject: ${m.subject}\n\n${m.body}`),
+					{stay: true, done: 'Copied.'})}, 'Copy text'),
 				h('button', {type: 'button', class: 'quiet', 'aria-label': `Mark sent: ${m.subject} to ${m.to_email}`,
 					onclick: () => ctx.attempt(() => ctx.store.rpc('mark_sent', {p_message: m.id}), {done: 'Marked as sent.'})},
 					'Mark sent'))))),
+		sent.length > 0 && h('details', {}, h('summary', {}, `Marked as sent: ${sent.length}`),
+			h('ul', {class: 'rows'}, sent.map((m) => h('li', {dir: 'auto'},
+				`${m.subject}. ${about(m)}. To ${m.to_email}, ${day(m.sent_at)}.`)))),
 	];
 }
 
@@ -110,13 +120,33 @@ export async function journalPage(ctx) {
 		h('button', {type: 'submit'}, 'Save journal details'));
 	if (manager) draft = ctx.keepDraft(settings, 'journal');
 
-	const base = h('input', {type: 'url', value: 'https://journal.example.org/'});
+	const saved = `pj.site.${journal.id}`;
+	let remembered = '';
+	try {
+		remembered = localStorage.getItem(saved) ?? '';
+	} catch { /* optional */ }
+	const base = h('input', {type: 'text', value: remembered, placeholder: 'https://your-journal.org/'});
+	/** Accepts the address however it was typed */
+	const address = () => {
+		let value = base.value.trim();
+		if (!value) throw new Error('type the web address your site will have');
+		if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
+		if (!value.endsWith('/')) value += '/';
+		if (/\/\/([^/]*\.)?example\.(org|com|net)\//i.test(value)) {
+			throw new Error('that is an example address; give your own');
+		}
+		base.value = value;
+		try {
+			localStorage.setItem(saved, value);
+		} catch { /* optional */ }
+		return value;
+	};
 	const build = () => ctx.attempt(async () => {
 		const [articles, notices] = await Promise.all([
 			ctx.store.select('articles', {journal_id: journal.id}), ctx.store.select('article_notices')]);
 		const files = new Map();
 		for (const a of articles) files.set(a.submission_id, await ctx.store.download(a.file_path));
-		const archive = zip(buildSite({journal, articles, notices, files}, base.value.trim()));
+		const archive = zip(buildSite({journal, articles, notices, files}, address()));
 		const url = URL.createObjectURL(new Blob([archive], {type: 'application/zip'}));
 		const link = h('a', {href: url, download: 'journal-website.zip'});
 		document.body.append(link);

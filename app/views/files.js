@@ -1,7 +1,9 @@
 import {h} from '../ui.js';
 
-export const KIND = {manuscript: 'Manuscript', anonymised_manuscript: 'Manuscript with names removed'};
-const NAMES = {manuscript: 'manuscript', anonymised_manuscript: 'manuscript-names-removed'};
+export const KIND = {manuscript: 'Manuscript', anonymised_manuscript: 'Manuscript with names removed',
+	published: 'Published file'};
+const NAMES = {manuscript: 'manuscript', anonymised_manuscript: 'manuscript-names-removed',
+	published: 'published-article'};
 export const TYPES = {
 	pdf: 'application/pdf',
 	docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

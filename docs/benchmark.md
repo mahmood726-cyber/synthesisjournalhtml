@@ -16,7 +16,7 @@ were timed and no users took part, so nothing here shows it is faster or easier.
 | Sign-in | Yes | Yes | **No** | Needs the hosted service |
 | Submission with metadata | Yes | Yes | Yes | Fixed fields; no custom metadata |
 | Revision rounds | Yes | Yes | Yes | |
-| Anonymity models | Three | Four | Three | Chosen per journal |
+| Anonymity models | Three | Four | Partly | Three kinds, fixed when the journal is set up; no screen changes it |
 | Reviewer joins by one-click link | Yes (optional) | Yes (default) | **No** | Needs the hosted service |
 | Automatic e-mail and reminders | Yes | Yes | **No** | Messages are prepared; an editor sends them |
 | Custom review forms | Yes | Yes | No | Not added: two boxes and a recommendation cover the basic need |
@@ -26,15 +26,15 @@ were timed and no users took part, so nothing here shows it is faster or easier.
 | Published formats | PDF, HTML, XML, others | PDF, HTML, JATS | Partly | One file per article; no HTML full text or JATS |
 | Issues | Yes | Yes | Partly | Volume and issue numbers only; no issue pages |
 | Corrections and retractions | Partly (new versions) | Partly (notes, article types) | Yes, as notices | No replacement versions of the file |
-| DOI registration | Crossref, DataCite | Crossref, DataCite | No | A DOI can be entered; registration is manual |
+| DOI registration | Crossref, DataCite | Crossref, DataCite | No | A DOI can be entered. A Crossref deposit file can be built and passes the format check; no button yet |
 | Google Scholar tags | Plugin | Yes | Yes | In the exported site; not yet checked by Scholar |
 | OAI-PMH | Yes | Yes | No | Needs a server function |
-| DOAJ export | Yes | Plugin | No | A website checklist only; metadata upload not built |
+| DOAJ export | Yes | Plugin | No | A website checklist. The upload file can be built and passes the format check; no button yet |
 | ORCID | Verified sign-in | Verified sign-in | Partly | Typed in, not verified |
 | ROR, CRediT, funding | Mostly yes | Yes | Partly | Free-text affiliation and funding |
 | Multilingual and right-to-left | Yes | Partly | **No** | Right-to-left layout preview only; English text |
 | Usage statistics | Yes | Yes | No | Static hosts or an analytics service can count visits |
-| Import from another system | Yes | Includes an OJS importer | **No** | Needed before moving any existing journal |
+| Import from another system | Yes | Includes an OJS importer | **No** | OJS export files can be read; there is no import screen yet |
 | Long-term preservation | LOCKSS, CLOCKSS, PKP PN | LOCKSS, Portico | No | Exported files can be deposited by hand |
 | Accessibility | Own report lists critical gaps in 3.5 editor screens | No report found for 1.8.4 | Untested | Some checks only; no screen reader testing |
 | Payments | Yes | Partly | No | Not added: not needed by journals without charges |

@@ -26,7 +26,7 @@ create table public.submissions (
   journal_id uuid not null references public.journals (id),
   title text not null check (length(title) <= 500
     and title ~ '[^[:space:]\u200B-\u200F\u2060\uFEFF]'
-    and title !~ '[\u202A-\u202E\u2066-\u2069]'),
+    and title !~ '[[:cntrl:]\u202A-\u202E\u2066-\u2069]'),
   abstract text not null default '' check (length(abstract) <= 10000),
   status text not null default 'draft' check (status in
     ('draft', 'submitted', 'under_review', 'revisions_requested', 'accepted', 'rejected',
@@ -45,7 +45,9 @@ create table public.submission_authors (
     and full_name !~ '[\u202A-\u202E\u2066-\u2069]'),
   -- Printable ASCII only: a tab or an invisible character must not make two
   -- spellings of one address look different to the conflict check.
-  email text not null check (email = lower(email) and email ~ '^[!-~]+@[!-~]+$'),
+  -- One plain address: no commas or other characters a mail link could split on.
+  email text not null check (email = lower(email)
+    and email ~ '^[a-z0-9!#$&''*+/=^_`{|}~.-]+@[a-z0-9.-]+$'),
   primary key (submission_id, position),
   unique (submission_id, email)
 );
@@ -70,6 +72,7 @@ create table public.review_assignments (
   due_date date not null,
   round integer not null default 1,
   invited_at timestamptz not null default clock_timestamp(),
+  accepted_at timestamptz,
   unique (submission_id, reviewer_id, round)
 );
 
@@ -122,7 +125,34 @@ create table public.files (
 create table app.grant_history (
   journal_id uuid not null references public.journals (id),
   user_id uuid not null references auth.users (id),
-  granted_by uuid not null references auth.users (id)
+  role text not null,
+  granted_by uuid not null references auth.users (id),
+  granted_at timestamptz not null default clock_timestamp()
+);
+
+-- Which listed address made each authorship conflict, so that removing one
+-- co-author cannot lift a conflict that came from another.
+create table app.author_conflicts (
+  submission_id uuid not null references public.submissions (id),
+  user_id uuid not null references auth.users (id),
+  email text not null,
+  primary key (submission_id, user_id, email)
+);
+
+-- The reviews each decision passed to the authors, fixed at that moment.
+create table app.released (
+  decision_id uuid not null references public.decisions (id),
+  assignment_id uuid not null references public.review_assignments (id),
+  primary key (decision_id, assignment_id)
+);
+
+-- The title and abstract as each round sent them. Reviewers read only their own.
+create table public.rounds (
+  submission_id uuid not null references public.submissions (id),
+  round integer not null,
+  title text not null,
+  abstract text not null,
+  primary key (submission_id, round)
 );
 
 -- Who may fill each file, and what actually arrived. Not readable by app users.

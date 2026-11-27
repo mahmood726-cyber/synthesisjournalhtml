@@ -19,10 +19,14 @@ $$;
 create function app.remember_author() returns trigger
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 begin
+  insert into app.author_conflicts (submission_id, user_id, email)
+    select new.submission_id, u.id, new.email from auth.users u
+    where u.id = new.user_id or lower(trim(u.email)) = new.email
+    on conflict do nothing;
   insert into public.conflicts (submission_id, user_id, reason)
     select new.submission_id, u.id, 'author' from auth.users u
     where u.id = new.user_id or lower(trim(u.email)) = new.email
-    on conflict do nothing;
+    on conflict (submission_id, user_id) do update set reason = 'author';
   return new;
 end $$;
 
@@ -32,11 +36,15 @@ create trigger remember_author after insert or update on public.submission_autho
 create function app.remember_account() returns trigger
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 begin
-  insert into public.conflicts (submission_id, user_id, reason)
-    select a.submission_id, new.id, 'author' from public.submission_authors a
+  insert into app.author_conflicts (submission_id, user_id, email)
+    select a.submission_id, new.id, a.email from public.submission_authors a
     where a.email = lower(trim(new.email))
        or (tg_op = 'UPDATE' and a.email = lower(trim(old.email)))
     on conflict do nothing;
+  insert into public.conflicts (submission_id, user_id, reason)
+    select distinct c.submission_id, c.user_id, 'author' from app.author_conflicts c
+    where c.user_id = new.id
+    on conflict (submission_id, user_id) do update set reason = 'author';
   return new;
 end $$;
 
@@ -52,15 +60,21 @@ $$;
 
 -- An author (by account OR by e-mail address) or a recorded conflict.
 -- E-mail only ever takes access away; it never grants any.
-create function app.is_conflicted(p_submission uuid) returns boolean
+create function app.user_conflicted(p_submission uuid, p_user uuid) returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select exists (
-    select 1 from public.submission_authors a
-    where a.submission_id = p_submission
-      and (a.user_id = auth.uid() or a.email = app.email()))
-  or exists (
     select 1 from public.conflicts c
-    where c.submission_id = p_submission and c.user_id = auth.uid())
+    where c.submission_id = p_submission and c.user_id = p_user)
+  or exists (
+    select 1 from public.submission_authors a
+    left join auth.users u on u.id = p_user
+    where a.submission_id = p_submission
+      and (a.user_id = p_user or a.email = lower(trim(u.email))))
+$$;
+
+create function app.is_conflicted(p_submission uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select app.user_conflicted(p_submission, auth.uid())
 $$;
 
 create function app.has_role(p_journal uuid, p_roles text[]) returns boolean
@@ -73,28 +87,47 @@ $$;
 
 -- Editorial access: staff of that journal, never to drafts, never when
 -- conflicted, and never while also holding a review of the same paper.
-create function app.can_edit(p_submission uuid) returns boolean
+-- Whether this appointment traces back, however far, to someone conflicted on the
+-- paper. Authorship taints every appointment; a declaration taints only those
+-- made after it, so that stepping back honestly does not strip colleagues.
+create function app.role_tainted(p_submission uuid, p_user uuid, p_role text) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  with recursive givers (person, at) as (
+    select h.granted_by, h.granted_at from app.grant_history h
+    join public.submissions s on s.journal_id = h.journal_id
+    where s.id = p_submission and h.user_id = p_user and h.role = p_role
+    union
+    select h.granted_by, h.granted_at from givers g
+    join public.submissions s on s.id = p_submission
+    join app.grant_history h
+      on h.journal_id = s.journal_id and h.user_id = g.person and h.role = 'manager')
+  select exists (
+    select 1 from givers g
+    join public.conflicts c on c.submission_id = p_submission and c.user_id = g.person
+    where c.reason = 'author' or g.at > c.recorded_at)
+$$;
+
+-- Editorial access for any person: staff of that journal with an untainted
+-- appointment, never to drafts, never when conflicted, and never after being asked
+-- to review the paper (unless they declined or were cancelled before agreeing).
+create function app.eligible(p_submission uuid, p_user uuid) returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select exists (
     select 1 from public.submissions s
-    join public.journal_roles r on r.journal_id = s.journal_id and r.user_id = auth.uid()
+    join public.journal_roles r on r.journal_id = s.journal_id and r.user_id = p_user
     where s.id = p_submission and s.status <> 'draft'
-      -- No role that traces back, however indirectly, to someone conflicted here
-      and not exists (
-        with recursive givers (person, depth) as (
-          select r.granted_by, 1
-          union
-          select h.granted_by, g.depth + 1 from givers g
-          join app.grant_history h on h.journal_id = s.journal_id and h.user_id = g.person
-          where g.depth < 20)
-        select 1 from givers g
-        join public.conflicts c on c.submission_id = s.id and c.user_id = g.person))
-  and app.verified(auth.uid())
-  and not app.is_conflicted(p_submission)
+      and not app.role_tainted(s.id, p_user, r.role))
+  and app.verified(p_user)
   and not exists (
-    select 1 from public.review_assignments r
-    where r.submission_id = p_submission and r.reviewer_id = auth.uid()
-      and r.status not in ('declined', 'cancelled'))
+    select 1 from public.review_assignments a
+    where a.submission_id = p_submission and a.reviewer_id = p_user
+      and (a.status in ('invited', 'accepted', 'submitted', 'recused')
+           or a.accepted_at is not null))
+$$;
+
+create function app.can_edit(p_submission uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select app.eligible(p_submission, auth.uid()) and not app.is_conflicted(p_submission)
 $$;
 
 create function app.is_reviewer(p_submission uuid, p_statuses text[]) returns boolean
@@ -186,8 +219,8 @@ create policy read_roles on public.journal_roles for select to authenticated
   using (user_id = auth.uid() or app.has_role(journal_id, array['manager']));
 
 create policy read_submissions on public.submissions for select to authenticated
-  using (app.is_author(id) or app.can_edit(id)
-         or app.is_reviewer(id, array['invited', 'accepted', 'submitted', 'closed']));
+  -- Reviewers read public.rounds instead: this row changes after their round.
+  using (app.is_author(id) or app.can_edit(id));
 
 -- Reviewers never read this table; see public.author_names() for open models.
 create policy read_authors on public.submission_authors for select to authenticated
@@ -216,6 +249,23 @@ create policy read_files on public.files for select to authenticated
              and (kind = 'anonymised_manuscript'
                   or (kind = 'manuscript'
                       and app.review_model(submission_id) <> 'double_anonymous'))));
+
+create function app.may_see_round(p_submission uuid, p_round integer) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select exists (
+    select 1 from public.review_assignments a
+    where a.submission_id = p_submission and a.round = p_round and a.reviewer_id = auth.uid()
+      and (a.status in ('invited', 'accepted', 'submitted')
+           or (a.status = 'closed' and a.accepted_at is not null)))
+  and not app.is_conflicted(p_submission)
+  and app.verified(auth.uid())
+$$;
+
+alter table public.rounds enable row level security;
+grant select on public.rounds to authenticated;
+create policy read_rounds on public.rounds for select to authenticated
+  using (app.is_author(submission_id) or app.can_edit(submission_id)
+         or app.may_see_round(submission_id, round));
 
 alter table public.revisions enable row level security;
 grant select on public.revisions to authenticated;

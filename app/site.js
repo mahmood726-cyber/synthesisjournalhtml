@@ -47,7 +47,9 @@ function articlePage(journal, article, notices, base) {
 	const file = `article.${article.file_extension}`;
 	const authors = article.author_details?.length ? article.author_details
 		: article.authors.map((name) => ({name}));
-	const head = meta('citation_title', article.title)
+	const retracted = notices.some((n) => n.kind === 'retraction');
+	const heading = retracted ? `Retracted: ${article.title}` : article.title;
+	const head = meta('citation_title', heading)
 		+ authors.map((a) => meta('citation_author', a.name)
 			+ meta('citation_author_institution', a.affiliation) + meta('citation_author_orcid', a.orcid)).join('')
 		+ meta('citation_publication_date', iso(article.published_at).replaceAll('-', '/'))
@@ -59,13 +61,12 @@ function articlePage(journal, article, notices, base) {
 		+ (article.file_extension === 'pdf'
 			? meta('citation_pdf_url', `${base}${articlePath(article)}${file}`) : '')
 		+ `<link rel="canonical" href="${escape(base + articlePath(article))}">\n`;
-	const retracted = notices.some((n) => n.kind === 'retraction');
 	const where = [article.volume && `Volume ${article.volume}`, article.issue && `issue ${article.issue}`,
 		article.first_page && `pages ${article.first_page}${article.last_page ? `–${article.last_page}` : ''}`]
 		.filter(Boolean).join(', ');
 	const section = (title, text) => (text ? `<h2>${title}</h2>\n<p class="text">${escape(text)}</p>\n` : '');
 	const body = `<main>
-<h1>${retracted ? 'Retracted: ' : ''}${escape(article.title)}</h1>
+<h1>${escape(heading)}</h1>
 ${notices.map((n) => `<div class="${n.kind === 'retraction' ? 'retracted' : ''}"><h2>${n.kind === 'retraction' ? 'Retraction' : 'Correction'}, ${iso(n.published_at)}</h2><p class="text">${escape(n.body)}</p></div>`).join('\n')}
 <ul>${authors.map((a) => `<li>${escape(a.name)}${a.affiliation ? `, ${escape(a.affiliation)}` : ''}${a.orcid ? `, <a href="https://orcid.org/${escape(a.orcid)}">ORCID ${escape(a.orcid)}</a>` : ''}</li>`).join('')}</ul>
 <p>${escape(journal.name)}${where ? `. ${escape(where)}` : ''}</p>
@@ -75,7 +76,7 @@ ${article.doi ? `<p><a href="https://doi.org/${escape(article.doi)}">https://doi
 ${section('Abstract', article.abstract)}${section('Competing interests', article.competing_interests)}${section('Funding', article.funding)}
 <p>Licence: ${escape(article.licence)}</p>
 </main>`;
-	return page(`${article.title} | ${journal.name}`, head, body, '../../');
+	return page(`${heading} | ${journal.name}`, head, body, '../../');
 }
 
 /**
@@ -130,7 +131,10 @@ const crc32 = (bytes) => {
 };
 
 /** A ZIP archive without compression: enough to hand over a folder of files */
-export function zip(files) {
+export function zip(files, now = new Date()) {
+	// ZIP stores local time in two 16-bit fields
+	const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+	const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
 	const encoder = new TextEncoder();
 	const parts = [];
 	const directory = [];
@@ -150,7 +154,7 @@ export function zip(files) {
 		const path = encoder.encode(name);
 		const crc = crc32(data);
 		// Bit 11 says the name is UTF-8
-		const shared = [[2, 20], [2, 0x0800], [2, 0], [2, 0], [2, 0x21], [4, crc],
+		const shared = [[2, 20], [2, 0x0800], [2, 0], [2, time], [2, date], [4, crc],
 			[4, data.length], [4, data.length], [2, path.length], [2, 0]];
 		parts.push(record(30, [[4, 0x04034b50], ...shared]), path, data);
 		directory.push(record(46, [[4, 0x02014b50], [2, 20], ...shared, [2, 0], [2, 0], [2, 0],

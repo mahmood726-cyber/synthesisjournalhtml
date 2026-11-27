@@ -147,6 +147,13 @@ test('the editor accepts and publishes', async () => {
 	await page.getByRole('button', {name: 'Upload published file'}).click();
 	await message('File saved.');
 	await page.getByLabel('Volume (optional)').fill('2');
+	// Typed details survive another upload
+	await page.getByLabel('Replace the published file').setInputFiles(path.join(work, 'final.pdf'));
+	await page.getByRole('button', {name: 'Publish article'}).click();
+	await message('did not upload it');
+	await page.getByRole('button', {name: 'Upload published file'}).click();
+	await message('File saved.');
+	assert.equal(await page.getByLabel('Volume (optional)').inputValue(), '2');
 	await page.getByRole('button', {name: 'Publish article'}).click();
 	await confirmYes();
 	await message('Published.');
@@ -240,9 +247,17 @@ test('a draft can be corrected and then sent', async () => {
 		await message('File saved.');
 		await page.getByLabel(label.replace('Add', 'Replace'), {exact: true}).waitFor();
 	}
+	// Sending saves whatever is in the boxes, without a separate "save" step
+	await page.getByLabel('Competing interests').fill('None, said at the last moment.');
 	await page.getByRole('button', {name: 'Submit manuscript'}).click();
 	await confirmYes();
 	await message('Submitted.');
+	await viewAs('Omar Editor');
+	await page.getByRole('link', {name: 'Notes towards a study of stair use'}).click();
+	await page.getByText('Author details and statements').click();
+	await page.getByText('Competing interests: None, said at the last moment.').waitFor();
+	await page.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
+	await page.getByLabel('Find by title or author').waitFor();
 });
 
 test('the desk finds a paper, and a declined reviewer can be asked again', async () => {
@@ -294,6 +309,9 @@ test('a manager adds people, prepares reminders and downloads the website', asyn
 	await page.getByRole('button', {name: 'Save journal details'}).click();
 	await message('Journal details saved.');
 	await shot('11-journal');
+	await page.getByRole('button', {name: 'Download public website (.zip)'}).click();
+	await message('Type the web address');
+	await page.getByLabel('Web address the site will have').fill('journal.test-site.net');
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', {name: 'Download public website (.zip)'}).click();
 	const saved = await download;
@@ -306,6 +324,7 @@ test('an author sends a revision and the reviewer sees the new version', async (
 	await viewAs('Ben Author');
 	await page.getByRole('link', {name: SALT}).click();
 	await page.getByLabel('Your reply to the editor and reviewers').fill('The main outcome now comes first.');
+	await page.getByLabel('Competing interests').fill('None declared in revision.');
 	await writeFile(path.join(work, 'v2-full.txt'), 'revised with names');
 	await writeFile(path.join(work, 'v2-blind.txt'), 'revised, names removed');
 	await page.locator('input[name="manuscript"]').setInputFiles(path.join(work, 'v2-full.txt'));
@@ -316,6 +335,8 @@ test('an author sends a revision and the reviewer sees the new version', async (
 	await viewAs('Omar Editor');
 	await page.getByRole('link', {name: SALT}).click();
 	await page.getByText('The main outcome now comes first.').waitFor();
+	await page.getByText('Author details and statements').click();
+	await page.getByText('Competing interests: None declared in revision.').waitFor();
 	await page.getByLabel('Reviewer', {exact: true}).selectOption({label: 'Li Reviewer'});
 	await page.getByRole('button', {name: 'Invite reviewer'}).click();
 	await message('Invitation recorded.');

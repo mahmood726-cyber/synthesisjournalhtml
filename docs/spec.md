@@ -28,17 +28,20 @@ Supabase is the intended first host; it has not been set up or tested.
 - Authors read their own papers. Feedback comes only through `author_feedback`,
   only after a decision, without reviewer identity, private notes or
   recommendation, and without reviews by anyone who then declared a conflict.
-- Reviewers read only assigned papers; files only after accepting; under
-  double-anonymous review only the anonymised file and no author records.
+- Reviewers read only assigned papers, with the title and abstract as sent in
+  their own round; files only after accepting; under double-anonymous review only
+  the anonymised file and no author records.
 - Editors and managers read only their journal, never drafts.
-- Conflict of interest (author by account or e-mail, or declared) is permanent,
-  except that removing a co-author from a draft removes that entry's conflict. It
-  removes all editorial and reviewing access, and any role given by a conflicted
-  person never opens that paper.
+- Conflict of interest (author by account or e-mail, or declared) removes all
+  editorial and reviewing access. Removing a co-author from a draft lifts only the
+  conflicts that came from that address. A manager can lift a declared conflict,
+  unless the person who declared it appointed them.
+- A role that traces back to an author of the paper never opens it. A role given
+  after someone declared a conflict, tracing back to them, never opens it either.
 - Staff, reviewers and authors need a confirmed e-mail address.
 - Only invited members of the journal's reviewer list can review. Journal staff
-  cannot review in double-anonymous journals, and anyone holding a review of a
-  paper has no editorial access to it.
+  cannot be invited to review, and anyone who agreed to review a paper has no
+  editorial access to it.
 - Only a manager grants roles; each journal keeps a manager. A manager conflicted
   on a paper that is undecided or awaiting publication cannot change roles.
 - All authors are saved together. A file can be filled once, by whoever
@@ -46,7 +49,8 @@ Supabase is the intended first host; it has not been set up or tested.
   files.
 - Text and files are frozen at the decision. A decision can be taken back until
   publication. A decision closes open review requests and is refused if the
-  reviews changed since the editor looked, or if the version is stale.
+  reviews changed since the editor looked, or if the version is stale. The
+  comments released to authors are fixed at that moment.
 
 ## Not covered
 
@@ -58,8 +62,14 @@ Supabase is the intended first host; it has not been set up or tested.
 - Sending e-mail (messages are prepared only), account sign-up, invitations.
 - Hidden author names inside uploaded files, titles, abstracts or replies.
 - Linking a co-author's account to a paper (needs a verified e-mail).
-- DOI registration, OAI-PMH, DOAJ metadata upload, JATS, HTML full text, issue
-  pages, import from other systems, translations.
+- Sending files to Crossref or DOAJ, OAI-PMH, JATS, HTML full text, issue pages,
+  an import screen, translations.
+- Changing a published article's details: only a public correction or retraction.
+- An author who lists a founding manager can leave that author's own paper with
+  nobody able to handle it; only whoever runs the database can appoint someone
+  independent.
+- A reviewer who sent a review can still open that round's files after the
+  authors withdraw.
 - Rate limits, data deletion and retention duties.
 - A conflict hidden behind a different e-mail address and not declared.
 - If every manager is conflicted on an open paper, role changes need whoever runs
@@ -67,8 +77,7 @@ Supabase is the intended first host; it has not been set up or tested.
 - Unverified against a real hosted service: row estimates (`count=planned`) may
   reveal how often a value occurs in rows the caller cannot read; locking rules
   cannot be tested on a single-connection database.
-- Rules added after the second review round (revisions, publishing, people,
-  messages) have had **no independent review**.
+- The latest fixes (below) have had **no independent review**.
 
 ## Independent review of step 1 (2026-11-27)
 
@@ -81,14 +90,16 @@ with a decision; version numbers and log numbering revealing activity; false log
 entries. Its attacks were replayed and blocked. Authors shutting out editors is
 now reported to managers, not prevented. Row estimates remain unverified.
 
-The fixes have not had a second independent review, and no person has reviewed
-the rules.
+Later rounds by separate AI reviewers found further holes, also fixed with tests.
+The fourth round (2026-11-27) covered the added screens and rules; its attacks
+were replayed after the fixes and refused. The fixes from that round have not been
+independently reviewed, and no person has reviewed the rules.
 
 ## Targets and how they are measured
 
 | Target | Measure | Status |
 |---|---|---|
-| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 97 tests and 17 browser tests pass; hosted: not run |
+| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 109 tests and 17 browser tests pass; hosted: not run |
 | Setup under 30 minutes | A non-technical person follows the guide, timed | not started |
 | Submission under 5 minutes | Timed with new users, same task in OJS | not started |
 | Reviewer accepts in 2 actions, phone friendly | Browser test and user trial | not started |
