@@ -6,10 +6,12 @@
 // service holding real data. Start one with:
 //   npm run hosted:prepare && supabase start
 // and set API_URL, PUBLISHABLE_KEY (or ANON_KEY), SECRET_KEY (or
-// SERVICE_ROLE_KEY) and MAILPIT_URL, as "supabase status -o env" prints them.
+// SERVICE_ROLE_KEY), MAILPIT_URL and DB_URL, as "supabase status -o env" prints
+// them. psql must be installed.
 import {test, before, after, describe} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {execFileSync} from 'node:child_process';
 import {mkdtemp, rm, readFile, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -23,15 +25,19 @@ const url = env.API_URL;
 const key = env.PUBLISHABLE_KEY || env.ANON_KEY;
 const secret = env.SECRET_KEY || env.SERVICE_ROLE_KEY;
 const mail = env.MAILPIT_URL || env.INBUCKET_URL;
+const database = env.DB_URL;
 const SITE_PORT = 8100; // listed in supabase/config.toml as an allowed return address
 const SITE = `http://127.0.0.1:${SITE_PORT}/`;
 const run = Date.now().toString(36);
 
-if (!url || !key || !secret || !mail) {
-	throw new Error('set API_URL, PUBLISHABLE_KEY or ANON_KEY, SECRET_KEY or SERVICE_ROLE_KEY, and MAILPIT_URL');
+if (!url || !key || !secret || !mail || !database) {
+	throw new Error('set API_URL, PUBLISHABLE_KEY or ANON_KEY, SECRET_KEY or SERVICE_ROLE_KEY, MAILPIT_URL and DB_URL');
 }
 // This test writes freely, so it only runs against a service on this machine
-assert.ok(['127.0.0.1', 'localhost'].includes(new URL(url).hostname), 'the live test runs only against a local service');
+for (const service of [url, database]) {
+	assert.ok(['127.0.0.1', 'localhost'].includes(new URL(service).hostname),
+		'the live test runs only against a local service');
+}
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const address = (who) => `${who}-${run}@example.org`;
@@ -81,23 +87,19 @@ async function signIn(who, how = 'link') {
 	return {...person, id: person.auth.user().id, email: address(who)};
 }
 
-/** The owner of the service, for setting up a journal */
-async function owner(path_, {method = 'GET', body, headers = {}} = {}) {
-	const response = await fetch(`${url}${path_}`, {method, body: body && JSON.stringify(body),
-		headers: {apikey: secret, Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json', ...headers}});
-	const text = await response.text();
-	return {ok: response.ok, status: response.status, body: text ? JSON.parse(text) : null};
-}
+/** Runs SQL as the database owner, as the dashboard's SQL editor does */
+const sql = (statement) => execFileSync('psql', [database, '-v', 'ON_ERROR_STOP=1', '-At', '-c', statement],
+	{encoding: 'utf8'}).trim();
 
-async function makeJournal(slug, name, manager) {
-	const made = await owner('/rest/v1/journals', {method: 'POST', body: {slug, name},
-		headers: {Prefer: 'return=representation'}});
-	assert.ok(made.ok, JSON.stringify(made.body));
-	const [journal] = made.body;
-	const role = await owner('/rest/v1/journal_roles', {method: 'POST',
-		body: {journal_id: journal.id, user_id: manager, role: 'manager'}});
-	assert.ok(role.ok, JSON.stringify(role.body));
-	return journal;
+/** The statements of docs/hosting.md; every value here is made up by this test */
+function makeJournal(slug, name, managerAddress) {
+	const id = sql(`insert into public.journals (slug, name, review_model)
+		values ('${slug}', '${name}', 'double_anonymous') returning id`).split(/\s/)[0];
+	const made = sql(`insert into public.journal_roles (journal_id, user_id, role)
+		select j.id, u.id, 'manager' from public.journals j, auth.users u
+		where j.slug = '${slug}' and u.email = '${managerAddress}' and u.email_confirmed_at is not null`);
+	assert.equal(made, 'INSERT 0 1');
+	return {id};
 }
 
 const pdf = (words) => new TextEncoder().encode(`%PDF-1.7\n${words}\n`);
@@ -117,7 +119,7 @@ describe('sign-in on the real service', () => {
 		author = await signIn('author', 'code');
 		reviewer = await signIn('reviewer');
 		stranger = await signIn('stranger');
-		journal = await makeJournal(`live-${run}`, 'Live Test Journal', manager.id);
+		journal = makeJournal(`live-${run}`, 'Live Test Journal', manager.email);
 	});
 
 	test('a link is useless in another browser', async () => {
@@ -249,8 +251,8 @@ describe('a manuscript on the real service', () => {
 	});
 
 	test('lists longer than one answer arrive whole', async () => {
-		const many = Array.from({length: 1005}, (_, i) => ({slug: `many-${run}-${i}`, name: `Journal ${i}`}));
-		assert.ok((await owner('/rest/v1/journals', {method: 'POST', body: many})).ok);
+		sql(`insert into public.journals (slug, name)
+			select 'many-${run}-' || n, 'Journal ' || n from generate_series(1, 1005) n`);
 		const all = await visitor().store.select('journals');
 		assert.equal(all.filter((j) => j.slug.startsWith(`many-${run}-`)).length, 1005);
 	});
@@ -265,7 +267,7 @@ describe('the built site in a browser', () => {
 
 	before(async () => {
 		const editor = await signIn('site-manager');
-		await makeJournal(`site-${run}`, 'Browser Test Journal', editor.id);
+		makeJournal(`site-${run}`, 'Browser Test Journal', editor.email);
 		folder = await mkdtemp(path.join(tmpdir(), 'pj-live-'));
 		const out = path.join(folder, 'dist');
 		await build({url: new URL(url).origin, key, journal: `site-${run}`, name: 'Browser Test Journal', out});
