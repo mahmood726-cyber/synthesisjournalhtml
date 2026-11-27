@@ -6,10 +6,15 @@
     "node": ">=20"
   },
   "scripts": {
+    "start": "node scripts/serve.mjs",
     "test": "node --test tests/access.test.mjs tests/sweep.test.mjs",
+    "test:ui": "node --test tests/ui.test.mjs",
     "test:teeth": "node tests/mutations.mjs"
   },
   "devDependencies": {
+    "playwright-core": "1.55.1"
+  },
+  "dependencies": {
     "@electric-sql/pglite": "0.5.14"
   }
 }

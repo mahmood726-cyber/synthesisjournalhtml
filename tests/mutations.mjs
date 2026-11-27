@@ -30,6 +30,11 @@ const mutations = {
 		using (app.has_role(journal_id, array['manager','editor']))`,
 	'anyone manages roles': `create or replace function app.has_role(p_journal uuid, p_roles text[]) returns boolean
 		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select auth.uid() is not null'`,
+	'reviewer list readable': 'grant select on public.reviewer_pool to authenticated',
+	'authors can publish': `create or replace function app.can_edit(p_submission uuid) returns boolean
+		language sql stable security definer set search_path = pg_catalog, pg_temp
+		as 'select app.is_author(p_submission) or app.has_role((select journal_id from public.submissions
+		where id = p_submission), array[''manager'', ''editor''])'`,
 	'new function left open': `create function public.leak() returns setof public.reviews
 		language sql security definer as 'select * from public.reviews'`,
 };

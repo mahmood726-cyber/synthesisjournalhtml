@@ -22,7 +22,8 @@ describe('visitors and strangers', () => {
 	test('a visitor reads journal names and nothing else', withSite(async (site) => {
 		await reviewed(site);
 		assert.equal(await site.count(null, 'journals'), 2);
-		for (const table of PRIVATE) await denied(site.count(null, table));
+		assert.equal(await site.count(null, 'articles'), 0);
+		for (const table of [...PRIVATE, 'reviewer_pool']) await denied(site.count(null, table));
 	}));
 
 	test('a signed-in stranger sees no records', withSite(async (site) => {
@@ -443,5 +444,49 @@ describe('found by independent review', () => {
 		for (const who of ['editor', 'author', 'otherEditor']) {
 			await denied(site.run(who, 'select * from public.withheld_submissions($1)', [JOURNAL]));
 		}
+	}));
+});
+
+describe('publication and the reviewer list', () => {
+	const pool = (site, ...names) => Promise.all(names.map((who) => site.db.query(
+		'insert into public.reviewer_pool values ($1, $2, $3)', [JOURNAL, people[who], who])));
+	const publish = async (site, who, paper) =>
+		site.call(who, 'publish', paper, await versionOf(site, paper));
+
+	test('nothing is public until an editor publishes an accepted paper', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		await denied(publish(site, 'editor', paper));
+		await decide(site, 'editor', paper, 'accept', 'Yes');
+		assert.equal(await site.count(null, 'articles'), 0);
+		for (const who of ['author', 'reviewer1', 'otherEditor', 'editorAuthor', 'emailEditor']) {
+			await denied(publish(site, who, paper));
+		}
+		await assert.rejects(site.call('editor', 'publish', paper, 1), /reload/);
+		await publish(site, 'editor', paper);
+		const [article] = await site.run(null, 'select * from public.articles');
+		assert.deepEqual(article.authors, ['Ada Author', 'Eli Editor-Author', 'Mo Email']);
+		assert.ok(!JSON.stringify(article).includes('@'));
+		await assert.rejects(publish(site, 'editor', paper), /already published/);
+	}));
+
+	test('a rejected paper cannot be published', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		await decide(site, 'editor', paper, 'reject', 'No');
+		await denied(publish(site, 'editor', paper));
+	}));
+
+	test('only an editor of the paper sees who could review it, and why not', withSite(async (site) => {
+		const paper = await submitted(site);
+		await pool(site, 'reviewer1', 'reviewer2', 'emailEditor', 'editor', 'stranger');
+		await site.call('editor', 'invite_reviewer', paper, people.reviewer2, tomorrow());
+		const rows = await site.run('manager', 'select * from public.reviewer_choices($1)', [paper]);
+		assert.deepEqual(Object.fromEntries(rows.map((r) => [r.full_name, r.problem])), {
+			editor: 'journal staff', emailEditor: 'conflict of interest', reviewer1: null,
+			reviewer2: 'already invited', stranger: null,
+		});
+		for (const who of ['author', 'reviewer1', 'otherEditor', 'emailEditor', 'stranger']) {
+			await denied(site.run(who, 'select * from public.reviewer_choices($1)', [paper]));
+		}
+		await denied(site.count('manager', 'reviewer_pool'));
 	}));
 });

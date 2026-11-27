@@ -2,15 +2,32 @@
 
 Early work on a journal system: plain HTML in front of a secure hosted store.
 
-**What exists:** the database access rules for submission and peer review, and
-tests that try to break them. There are no screens yet, nothing is deployed, and
-it has not been run on a hosted service. Do not put real manuscripts in it.
+**What exists:** the access rules for submission, peer review and publication,
+screens for authors, reviewers, editors and the public, and a demo that runs the
+rules inside your browser. Nothing is deployed and it has not been run on a
+hosted service. **Do not put real manuscripts in it.**
+
+## Try the demo
+
+Double-click `start-demo.cmd`, or run:
 
 ```
 npm install
-npm test             # access tests, in-memory Postgres (about a minute)
-npm run test:teeth   # weakens rules in turn; tests must fail (about 15 minutes)
+npm start            # then open http://127.0.0.1:8000/
 ```
 
-`db/migrations/` holds the rules. `tests/hosted-shim.sql` imitates a Supabase
-style service and is for tests only. See `docs/spec.md` for scope and limits.
+Use "View as" to switch between invented people. The demo shows how the system
+behaves. It does not show that a hosted service would be secure: in the demo,
+everything, including the other people's records, is inside your own browser.
+
+## Tests
+
+```
+npm test             # access rules, in-memory Postgres (about a minute)
+npm run test:ui      # one manuscript's journey in Edge (set BROWSER_CHANNEL=chrome for Chrome)
+npm run test:teeth   # weakens rules in turn; tests must fail (about 17 minutes)
+```
+
+`db/migrations/` holds the rules. `db/local/hosted-shim.sql` imitates a Supabase
+style service for tests and the demo. `app/store.js` is the only part of the
+screens that knows where data lives. See `docs/spec.md` for scope and limits.

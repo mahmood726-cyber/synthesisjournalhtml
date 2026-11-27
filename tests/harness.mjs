@@ -25,7 +25,7 @@ export const OTHER_JOURNAL = id(101);
 
 async function schemaSql() {
 	const names = (await readdir(migrations)).filter((n) => n.endsWith('.sql')).sort();
-	const parts = [await readFile(new URL('hosted-shim.sql', here), 'utf8')];
+	const parts = [await readFile(new URL('../db/local/hosted-shim.sql', here), 'utf8')];
 	for (const name of names) parts.push(await readFile(new URL(name, migrations), 'utf8'));
 	return parts;
 }

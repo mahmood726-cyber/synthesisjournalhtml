@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en" data-theme="harbour">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<title>plainjournal demo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app/styles.css">
+<script type="module" src="/app/main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="demo" role="region" aria-label="Demo settings">
+  <p>Demo with invented people. Everything stays in this browser.</p>
+  <label>View as <select id="person"></select></label>
+  <label>Look
+    <select id="theme">
+      <option value="harbour">Harbour</option>
+      <option value="moss">Moss</option>
+      <option value="plum">Plum</option>
+      <option value="night">Night</option>
+    </select>
+  </label>
+  <label class="check"><input type="checkbox" id="direction"> Right-to-left layout</label>
+  <button type="button" id="reset" class="quiet">Reset demo</button>
+</div>
+<header>
+  <span class="brand">plainjournal</span>
+  <nav id="nav" aria-label="Main"></nav>
+</header>
+<p id="message" role="status" aria-live="polite"></p>
+<main id="main" tabindex="-1">
+  <p>Setting up the journal. The first visit takes a few seconds.</p>
+</main>
+<dialog id="confirm">
+  <form method="dialog">
+    <p></p>
+    <div class="actions">
+      <button value="yes">Yes, continue</button>
+      <button value="no" class="quiet">Go back</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

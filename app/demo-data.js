@@ -1,0 +1,113 @@
+// Everyone and everything here is invented. Papers are created through the same
+// functions the screens use, so the demo cannot reach a state the rules forbid.
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+export const JOURNAL = id(100);
+
+export const PEOPLE = [
+	{id: id(4), name: 'Ada Author', hint: 'writes papers', email: 'ada@example.org'},
+	{id: id(10), name: 'Ben Author', hint: 'writes papers', email: 'ben@example.org'},
+	{id: id(5), name: 'Rui Reviewer', hint: 'reviews', email: 'rui@example.org'},
+	{id: id(6), name: 'Noor Reviewer', hint: 'reviews', email: 'noor@example.org'},
+	{id: id(11), name: 'Li Reviewer', hint: 'reviews', email: 'li@example.org'},
+	{id: id(2), name: 'Omar Editor', hint: 'edits', email: 'omar@example.org'},
+	{id: id(3), name: 'Eve Editor', hint: 'edits, and co-wrote one paper', email: 'eve@example.org'},
+	{id: id(1), name: 'Maryam Manager', hint: 'manages the journal', email: 'maryam@example.org'},
+];
+const who = Object.fromEntries(PEOPLE.map((p) => [p.name.split(' ')[0].toLowerCase(), p.id]));
+
+export const dayFromNow = (days) =>
+	new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+
+const text = (value) => new TextEncoder().encode(value);
+
+export async function seed({db, session}) {
+	for (const p of PEOPLE) {
+		await db.query('insert into auth.users (id, email) values ($1, $2)', [p.id, p.email]);
+	}
+	await db.query(
+		`insert into public.journals (id, slug, name, review_model)
+		 values ($1, 'demo', 'Journal of Imagined Medicine', 'double_anonymous')`, [JOURNAL]);
+	await db.query(
+		`insert into public.journal_roles (journal_id, user_id, role)
+		 values ($1, $2, 'manager'), ($1, $3, 'editor'), ($1, $4, 'editor')`,
+		[JOURNAL, who.maryam, who.omar, who.eve]);
+	for (const p of PEOPLE.filter((p) => p.hint === 'reviews')) {
+		await db.query('insert into public.reviewer_pool values ($1, $2, $3)', [JOURNAL, p.id, p.name]);
+	}
+
+	const editor = session(who.omar);
+	const version = async (paper) =>
+		(await editor.select('submissions', {id: paper}))[0].version;
+
+	async function paper(authorKey, title, abstract, {coauthors = [], submit = true} = {}) {
+		const author = session(who[authorKey]);
+		const person = PEOPLE.find((p) => p.id === who[authorKey]);
+		const submission = await author.rpc('create_submission', {
+			p_journal: JOURNAL, p_title: title, p_abstract: abstract, p_author_name: person.name});
+		for (const [name, email] of coauthors) {
+			await author.rpc('add_coauthor', {p_submission: submission, p_name: name, p_email: email});
+		}
+		if (!submit) return submission;
+		for (const [kind, label] of [['manuscript', 'with names'], ['anonymised_manuscript', 'names removed']]) {
+			const path = await author.rpc('add_file', {p_submission: submission, p_kind: kind});
+			await author.upload(path, text(`${title}\n(${label}; invented demonstration text)\n\n${abstract}\n`));
+		}
+		await author.rpc('submit_submission', {p_submission: submission});
+		return submission;
+	}
+	const invite = (submission, reviewer, days) => editor.rpc('invite_reviewer',
+		{p_submission: submission, p_reviewer: who[reviewer], p_due: dayFromNow(days)});
+	const accept = (assignment, reviewer) => session(who[reviewer]).rpc('respond_to_invitation',
+		{p_assignment: assignment, p_accept: true});
+	const review = (assignment, reviewer, toAuthor, toEditor, recommendation) =>
+		session(who[reviewer]).rpc('submit_review', {p_assignment: assignment,
+			p_to_author: toAuthor, p_to_editor: toEditor, p_recommendation: recommendation});
+	const decide = async (submission, decision, letter) => editor.rpc('record_decision', {
+		p_submission: submission, p_expected_version: await version(submission),
+		p_decision: decision, p_letter: letter,
+		p_reviews_seen: await seen(submission)});
+	const seen = async (submission) => {
+		const assignments = await editor.select('review_assignments', {submission_id: submission});
+		return assignments.filter((a) => a.status === 'submitted').map((a) => a.id);
+	};
+
+	await paper('ada', 'Walking after lunch and afternoon blood sugar',
+		'An invented trial of 120 office workers who walked for ten minutes after lunch or stayed seated.');
+
+	const reminders = await paper('ben', 'Text reminders and clinic attendance',
+		'An invented cohort comparing missed appointments before and after text reminders began.',
+		{coauthors: [['Eve Editor', 'eve@example.org']]});
+	await accept(await invite(reminders, 'rui', 12), 'rui');
+
+	const sleep = await paper('ada', 'Sleep length among night-shift nurses',
+		'An invented survey of sleep duration across three shift patterns.',
+		{coauthors: [['Sam Colleague', 'sam@example.org']]});
+	await invite(sleep, 'rui', 9);
+	const noor = await invite(sleep, 'noor', 5);
+	await accept(noor, 'noor');
+	await review(noor, 'noor', 'Please report how many nurses declined to take part.',
+		'The sample may be unrepresentative.', 'minor_revisions');
+	const li = await invite(sleep, 'li', 1);
+	await accept(li, 'li');
+	// Only the demo does this: it makes one review late
+	await db.query('update public.review_assignments set due_date = $1 where id = $2', [dayFromNow(-6), li]);
+
+	const salt = await paper('ben', 'Salt substitutes in village kitchens',
+		'An invented pilot of a lower-sodium salt in 40 households.');
+	const saltReview = await invite(salt, 'li', 14);
+	await accept(saltReview, 'li');
+	await review(saltReview, 'li', 'State the main outcome before the results.', '', 'major_revisions');
+	await decide(salt, 'revisions', 'Please address the reviewer’s point about the main outcome.');
+
+	const posters = await paper('ada', 'Handwashing posters in primary schools',
+		'An invented study of soap use before and after posters were placed by school sinks.',
+		{coauthors: [['Mina Teacher', 'mina@example.org']]});
+	const postersReview = await invite(posters, 'noor', 14);
+	await accept(postersReview, 'noor');
+	await review(postersReview, 'noor', 'A clear and useful report.', '', 'accept');
+	await decide(posters, 'accept', 'We are pleased to accept your article.');
+	await editor.rpc('publish', {p_submission: posters, p_expected_version: await version(posters)});
+
+	await paper('ada', 'Notes towards a study of stair use', '', {submit: false});
+}

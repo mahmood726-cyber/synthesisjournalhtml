@@ -25,12 +25,13 @@ test('app users hold no right to change any table', async () => {
 		where c.relkind in ('r', 'v', 'm') and has_table_privilege(r.rolname, c.oid, p.privilege)`), []);
 });
 
-test('visitors can read only the journal list', async () => {
+test('visitors can read only journals and published articles', async () => {
 	assert.deepEqual(await rows(`
 		select c.relname from pg_class c
 		join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
-		where c.relkind in ('r', 'v', 'm') and has_table_privilege('anon', c.oid, 'SELECT')`),
-		[{relname: 'journals'}]);
+		where c.relkind in ('r', 'v', 'm') and has_table_privilege('anon', c.oid, 'SELECT')
+		order by 1`),
+		[{relname: 'articles'}, {relname: 'journals'}]);
 });
 
 test('visitors can run no function', async () => {
@@ -65,8 +66,9 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'app.verified',
 		'public.add_coauthor', 'public.add_file', 'public.author_feedback', 'public.author_names',
 		'public.cancel_assignment', 'public.create_submission', 'public.declare_conflict',
-		'public.grant_role', 'public.invite_reviewer', 'public.record_decision',
-		'public.respond_to_invitation', 'public.revoke_role', 'public.submit_review',
+		'public.grant_role', 'public.invite_reviewer', 'public.publish', 'public.record_decision',
+		'public.respond_to_invitation', 'public.reviewer_choices', 'public.revoke_role',
+		'public.submit_review',
 		'public.submit_submission', 'public.update_submission', 'public.withheld_submissions',
 	]);
 });

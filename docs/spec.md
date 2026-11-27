@@ -1,6 +1,7 @@
 # plainjournal: specification (working name)
 
-Dated 2026-11-27. Status: step 1 (access rules) done on a local imitation. Nothing is deployed.
+Dated 2026-11-27. Status: step 1 done, and step 2 screens built, both on a local imitation. Nothing
+is deployed; the hosted service part of step 2 is not started.
 
 ## Aim
 
@@ -86,12 +87,28 @@ the rules.
 
 | Target | Measure | Status |
 |---|---|---|
-| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 54 tests pass, 15 of 15 weakened rules caught; hosted: not run |
+| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 57 tests pass; weakened rules caught (15 in a full run, the 2 newer ones run separately); hosted: not run |
 | Setup under 30 minutes | A non-technical person follows the guide, timed | not started |
 | Submission under 5 minutes | Timed with new users, same task in OJS | not started |
 | Reviewer accepts in 2 actions, phone friendly | Browser test and user trial | not started |
 | Accessibility WCAG 2.2 AA | Automated checks and keyboard review | not started |
 | Everything exportable | One action; re-import into an empty site | not started |
+
+## Step 2 screens (local, 2026-11-27)
+
+Author, reviewer, editor and public pages for submit, invite, review, decide and
+publish. `npm run test:ui` (11 tests, Edge) passes, including: no author names on
+the reviewer's page, a conflicted editor not listing the paper, typed HTML shown
+as text, no outside requests, and fit on a phone in dark and right-to-left looks.
+
+Not built: sign-in, inviting people or adding reviewers, e-mails and reminders,
+resubmission after revisions, a published file (only title, abstract and authors
+become public), editing or deleting drafts, translations (right-to-left is a
+layout preview with English text), any accessibility audit beyond labels and
+keyboard-usable controls.
+
+The reviewer list and publication rules (migration 0004) have not had the
+independent review.
 
 ## Order of work
 

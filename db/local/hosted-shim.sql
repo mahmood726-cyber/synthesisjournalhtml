@@ -1,5 +1,6 @@
 -- Stands in for what a hosted Postgres service (Supabase style) provides before
--- our migrations run, including its generous default grants. Tests only.
+-- our migrations run, including its generous default grants. For tests and the
+-- in-browser demo only; a hosted project must never run this file.
 create role anon nologin;
 create role authenticated nologin;
 
