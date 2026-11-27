@@ -65,10 +65,11 @@ export async function seed({db, session}) {
 	const decide = async (submission, decision, letter) => editor.rpc('record_decision', {
 		p_submission: submission, p_expected_version: await version(submission),
 		p_decision: decision, p_letter: letter,
-		p_reviews_seen: await seen(submission)});
-	const seen = async (submission) => {
+		p_reviews_seen: await seen(submission, ['submitted']),
+		p_requests_seen: await seen(submission, ['invited', 'accepted'])});
+	const seen = async (submission, statuses) => {
 		const assignments = await editor.select('review_assignments', {submission_id: submission});
-		return assignments.filter((a) => a.status === 'submitted').map((a) => a.id);
+		return assignments.filter((a) => statuses.includes(a.status)).map((a) => a.id);
 	};
 
 	await paper('ada', 'Walking after lunch and afternoon blood sugar',

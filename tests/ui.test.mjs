@@ -250,13 +250,43 @@ test('the desk finds a paper, and a declined reviewer can be asked again', async
 	await message('Due date changed.');
 });
 
+test('an author sends a revision and the reviewer sees the new version', async () => {
+	const SALT = 'Salt substitutes in village kitchens';
+	await viewAs('Ben Author');
+	await page.getByRole('link', {name: SALT}).click();
+	await page.getByLabel('Your reply to the editor and reviewers').fill('The main outcome now comes first.');
+	await writeFile(path.join(work, 'v2-full.txt'), 'revised with names');
+	await writeFile(path.join(work, 'v2-blind.txt'), 'revised, names removed');
+	await page.locator('input[name="manuscript"]').setInputFiles(path.join(work, 'v2-full.txt'));
+	await page.locator('input[name="anonymised"]').setInputFiles(path.join(work, 'v2-blind.txt'));
+	await page.getByRole('button', {name: 'Check and send revision'}).click();
+	await confirmYes();
+	await message('Revised version sent.');
+	await viewAs('Omar Editor');
+	await page.getByRole('link', {name: SALT}).click();
+	await page.getByText('The main outcome now comes first.').waitFor();
+	await page.getByLabel('Reviewer', {exact: true}).selectOption({label: 'Li Reviewer'});
+	await page.getByRole('button', {name: 'Invite reviewer'}).click();
+	await message('Invitation recorded.');
+	await viewAs('Li Reviewer');
+	await page.getByRole('button', {name: `Accept: ${SALT} (version 2)`}).click();
+	await message('Accepted.');
+	await page.getByRole('link', {name: `${SALT} (version 2)`}).click();
+	await page.getByText('The main outcome now comes first.').waitFor();
+	const download = page.waitForEvent('download');
+	await page.getByRole('button', {name: 'Download: Manuscript with names removed (version 2)'}).click();
+	assert.equal((await download).suggestedFilename(), 'manuscript-names-removed-v2.txt');
+	assert.doesNotMatch(await mainText(), /Ben Author/);
+	await shot('9-revision-review');
+});
+
 test('the skip link, page titles and narrow screens work', async () => {
 	await page.locator('.skip').focus();
 	const before = page.url();
 	await page.keyboard.press('Enter');
 	assert.equal(page.url(), before);
 	assert.equal(await page.evaluate(() => document.activeElement.id), 'main');
-	assert.match(await page.title(), /stair use \| plainjournal demo/);
+	assert.equal(await page.title(), `${await page.locator('#main h1').innerText()} | plainjournal demo`);
 	await page.setViewportSize({width: 320, height: 640});
 	await viewAs('Ben Author');
 	await page.getByRole('link', {name: 'Start a submission'}).click();

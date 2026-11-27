@@ -14,17 +14,22 @@ export const ACCEPT = Object.keys(TYPES).map((e) => `.${e}`).join(',');
 /** Download buttons for the files this person is allowed to see */
 export function fileList(ctx, files) {
 	if (!files.length) return h('p', {class: 'muted'}, 'No files you can open.');
-	return h('ul', {class: 'files'}, files.map((file) =>
-		h('li', {}, h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(async () => {
+	const versions = new Set(files.map((f) => f.round)).size > 1;
+	const ordered = [...files].sort((a, b) => b.round - a.round || a.kind.localeCompare(b.kind));
+	return h('ul', {class: 'files'}, ordered.map((file) => {
+		const version = versions ? ` (version ${file.round})` : '';
+		const suffix = file.round > 1 ? `-v${file.round}` : '';
+		return h('li', {}, h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(async () => {
 			const bytes = await ctx.store.download(file.storage_path);
 			const url = URL.createObjectURL(new Blob([bytes], {type: TYPES[file.extension]}));
 			// A neutral name: the person's own file name could identify them
-			const link = h('a', {href: url, download: `${NAMES[file.kind]}.${file.extension}`});
+			const link = h('a', {href: url, download: `${NAMES[file.kind]}${suffix}.${file.extension}`});
 			document.body.append(link);
 			link.click();
 			link.remove();
 			setTimeout(() => URL.revokeObjectURL(url), 1000);
-		}, {stay: true})}, `Download: ${KIND[file.kind]}`))));
+		}, {stay: true})}, `Download: ${KIND[file.kind]}${version}`));
+	}));
 }
 
 /** Registers a file with the journal, then stores its contents */

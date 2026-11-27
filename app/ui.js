@@ -15,22 +15,24 @@ export function h(tag, props = {}, ...children) {
 
 export const STATUS = {
 	draft: 'Draft',
-	submitted: 'Waiting for reviewers',
+	submitted: 'Looking for reviewers',
 	under_review: 'In review',
 	revisions_requested: 'Revisions requested',
 	accepted: 'Accepted',
 	published: 'Published',
 	rejected: 'Not accepted',
+	withdrawn: 'Withdrawn',
 };
 /** What an author is told happens next */
 export const NEXT = {
 	draft: 'Not sent yet. Open it to finish and submit.',
 	submitted: 'Next: an editor chooses reviewers.',
 	under_review: 'Next: reviewers send comments, then the editor decides.',
-	revisions_requested: 'The editor asked for changes. Sending a revised version here is not built yet, so reply to the editor as their letter says.',
+	revisions_requested: 'The editor asked for changes. Open it to send your revised version.',
 	accepted: 'Next: the editor publishes it.',
 	published: 'It is on the public journal page.',
 	rejected: 'The journal will not publish this version.',
+	withdrawn: 'You withdrew it. The journal will not take it further.',
 };
 export const RECOMMENDATION = {
 	accept: 'Accept',
@@ -67,6 +69,7 @@ const STAGE_OF = {
 
 /** Where one manuscript is, as a line of four stops */
 export function track(status) {
+	if (status === 'withdrawn') return null;
 	const at = STAGE_OF[status];
 	return h('ol', {class: 'track', 'aria-label': `Progress: ${STATUS[status]}`},
 		STAGES.map((stage, i) =>

@@ -8,7 +8,8 @@ async function myAssignments({store}) {
 	]);
 	return mine.map((a) => {
 		const paper = papers.find((p) => p.id === a.submission_id);
-		const open = ['invited', 'accepted'].includes(a.status) && paper?.status === 'under_review';
+		const open = ['invited', 'accepted'].includes(a.status)
+			&& ['submitted', 'under_review'].includes(paper?.status) && a.round === paper.round;
 		return {...a, paper, open};
 	}).sort((a, b) => a.due_date - b.due_date);
 }
@@ -21,7 +22,10 @@ const CLOSED = {
 	recused: 'You declared a conflict of interest.',
 	closed: 'The editor decided before this was finished. Nothing more to do.',
 };
-const nameOf = (a) => a.paper?.title ?? 'A manuscript you can no longer open';
+const nameOf = (a) => {
+	const title = a.paper?.title ?? 'A manuscript you can no longer open';
+	return a.round > 1 ? `${title} (version ${a.round})` : title;
+};
 
 function answerButtons(ctx, a) {
 	const answer = (yes) => ctx.attempt(
@@ -61,6 +65,7 @@ export async function reviewOne(ctx, id) {
 	if (!a?.paper) return [h('h1', {}, 'Review not available'), h('a', {href: '#/reviews'}, 'Back to your reviews')];
 	const files = await ctx.store.select('files', {submission_id: a.submission_id});
 	const [mine] = await ctx.store.select('reviews', {assignment_id: id});
+	const replies = await ctx.store.select('revisions', {submission_id: a.submission_id});
 	const hidden = ctx.journal.review_model === 'double_anonymous';
 
 	let draft;
@@ -88,13 +93,16 @@ export async function reviewOne(ctx, id) {
 
 	return [
 		h('p', {}, h('a', {href: '#/reviews'}, 'Your reviews')),
-		h('h1', {class: 'title', dir: 'auto'}, a.paper.title),
+		h('h1', {class: 'title', dir: 'auto'}, nameOf(a)),
 		a.open ? h('p', {class: 'next'}, a.status === 'invited' ? 'You are invited. ' : 'To review. ', due(a.due_date))
 			: h('p', {class: 'next'}, CLOSED[a.status] ?? 'The editor has decided. Nothing more to do.'),
 		a.open && a.status === 'invited' && answerButtons(ctx, a),
 		hidden && h('p', {class: 'muted'}, 'The authors’ names are hidden from you.'),
 		h('p', {class: 'prose', dir: 'auto'}, a.paper.abstract),
 		['accepted', 'submitted'].includes(a.status) && [h('h2', {}, 'Files'), fileList(ctx, files)],
+		replies.filter((r) => r.round <= a.round).sort((x, y) => y.round - x.round).map((r) => [
+			h('h2', {}, `The authors\u2019 reply with version ${r.round}`),
+			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
 		a.open && a.status === 'accepted' && [h('h2', {}, 'Your review'), form],
 		// A review that can no longer be sent is still there to copy
 		!a.open && !mine && unsent && [h('h2', {}, 'Your unsent text'), h('p', {class: 'prose', dir: 'auto'}, unsent)],

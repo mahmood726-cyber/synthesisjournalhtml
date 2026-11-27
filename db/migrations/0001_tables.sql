@@ -29,7 +29,9 @@ create table public.submissions (
     and title !~ '[\u202A-\u202E\u2066-\u2069]'),
   abstract text not null default '' check (length(abstract) <= 10000),
   status text not null default 'draft' check (status in
-    ('draft', 'submitted', 'under_review', 'revisions_requested', 'accepted', 'rejected')),
+    ('draft', 'submitted', 'under_review', 'revisions_requested', 'accepted', 'rejected',
+     'withdrawn')),
+  round integer not null default 1,
   version integer not null default 1,
   created_at timestamptz not null default now()
 );
@@ -66,7 +68,9 @@ create table public.review_assignments (
     -- recused: declared a conflict; closed: the editor decided first
     check (status in ('invited', 'accepted', 'declined', 'submitted', 'cancelled', 'recused', 'closed')),
   due_date date not null,
-  unique (submission_id, reviewer_id)
+  round integer not null default 1,
+  invited_at timestamptz not null default clock_timestamp(),
+  unique (submission_id, reviewer_id, round)
 );
 
 create table public.reviews (
@@ -87,7 +91,17 @@ create table public.decisions (
   letter_to_author text not null check (length(letter_to_author) <= 50000
     and letter_to_author ~ '[^[:space:]]'),
   decided_at timestamptz not null default clock_timestamp(),
-  withdrawn_at timestamptz
+  withdrawn_at timestamptz,
+  round integer not null default 1
+);
+
+-- The authors' reply that came with each revised version.
+create table public.revisions (
+  submission_id uuid not null references public.submissions (id),
+  round integer not null check (round > 1),
+  response text not null check (length(response) <= 50000 and response ~ '[^[:space:]]'),
+  submitted_at timestamptz not null default clock_timestamp(),
+  primary key (submission_id, round)
 );
 
 -- No uploader and no original file name: both can identify an author.
@@ -98,8 +112,17 @@ create table public.files (
   storage_path text not null unique,
   -- The type only. The person's own file name could identify them.
   extension text not null check (extension in ('pdf', 'docx', 'odt', 'rtf', 'txt')),
-  unique (submission_id, kind),
+  round integer not null default 1,
+  unique (submission_id, kind, round),
   check (storage_path = submission_id::text || '/' || id::text)
+);
+
+-- Every appointment ever made, so that removing someone cannot hide who they
+-- in turn appointed. Not readable by app users.
+create table app.grant_history (
+  journal_id uuid not null references public.journals (id),
+  user_id uuid not null references auth.users (id),
+  granted_by uuid not null references auth.users (id)
 );
 
 -- Who may fill each file, and what actually arrived. Not readable by app users.

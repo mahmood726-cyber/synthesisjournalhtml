@@ -4,19 +4,23 @@ import {dayFromNow} from '../demo-data.js';
 
 const OPEN = ['invited', 'accepted'];
 const LIVE = ['submitted', 'under_review'];
-const STOPS = ['submitted', 'under_review', 'revisions_requested', 'accepted', 'published', 'rejected'];
-const FINISHED = ['published', 'rejected'];
+const STOPS = ['submitted', 'under_review', 'revisions_requested', 'accepted', 'published', 'rejected', 'withdrawn'];
+const FINISHED = ['published', 'rejected', 'withdrawn'];
+const UNANSWERED_AFTER = 7;
 
 /** What a paper is waiting for the editor to do, most urgent first */
 function needs(s, reviews) {
 	if (s.shown === 'accepted') return {rank: 3, text: 'Ready to publish'};
 	if (!LIVE.includes(s.status)) return null;
-	const open = reviews.filter((a) => OPEN.includes(a.status));
+	const round = reviews.filter((a) => a.round === s.round);
+	const open = round.filter((a) => OPEN.includes(a.status));
 	const late = open.filter((a) => daysLeft(a.due_date) < 0).length;
 	if (late) return {rank: 0, text: `${late} ${late === 1 ? 'review' : 'reviews'} late`, late};
+	const silent = open.filter((a) => a.status === 'invited' && daysLeft(a.invited_at) <= -UNANSWERED_AFTER);
+	if (silent.length) return {rank: 1, text: `No answer from ${silent.length} after ${UNANSWERED_AFTER} days`};
 	if (open.length) return null;
-	return reviews.some((a) => a.status === 'submitted')
-		? {rank: 2, text: 'Ready to decide'} : {rank: 1, text: 'Needs a reviewer'};
+	return round.some((a) => a.status === 'submitted') ? {rank: 2, text: 'Ready to decide'}
+		: {rank: 1, text: s.round > 1 ? 'Revision needs a reviewer' : 'Needs a reviewer'};
 }
 
 /** The manuscripts this person edits: never their own, never ones they review */
@@ -60,8 +64,9 @@ export async function editorHome(ctx, filter) {
 	};
 
 	const list = h('ul', {class: 'rows'}, shown.map((p) => {
-		const sent = p.reviews.filter((a) => a.status === 'submitted').length;
-		const waiting = LIVE.includes(p.status) ? p.reviews.filter((a) => OPEN.includes(a.status)).length : 0;
+		const round = p.reviews.filter((a) => a.round === p.round);
+		const sent = round.filter((a) => a.status === 'submitted').length;
+		const waiting = LIVE.includes(p.status) ? round.filter((a) => OPEN.includes(a.status)).length : 0;
 		return h('li', {'data-find': `${p.title} ${p.names.join(' ')}`.toLocaleLowerCase()},
 			h('a', {class: 'title', dir: 'auto', href: `#/editor/${p.id}`}, p.title),
 			statusMark(p.shown),
@@ -127,6 +132,7 @@ function reviewerRow(ctx, paper, a, review, name, declared) {
 const OUTCOME = {accept: 'Accept', revisions: 'Ask for revisions', reject: 'Do not accept'};
 
 function decisionForm(ctx, paper, received) {
+	const now = new Set(paper.reviews.filter((a) => a.round === paper.round).map((a) => a.id));
 	const choices = paper.status === 'revisions_requested' ? ['reject'] : Object.keys(OUTCOME);
 	let draft;
 	const form = h('form', {onsubmit: (event) => {
@@ -139,16 +145,18 @@ function decisionForm(ctx, paper, received) {
 				p_submission: paper.id, p_expected_version: paper.version,
 				p_decision: choice, p_letter: data.get('letter'),
 				// The reviews on this screen; a newer one blocks the decision
-				p_reviews_seen: received.map((r) => r.assignment_id)}), {done: 'Decision recorded.', draft}));
+				p_reviews_seen: received.map((r) => r.assignment_id).filter((id) => now.has(id)),
+				p_requests_seen: paper.reviews.filter((a) => OPEN.includes(a.status)).map((a) => a.id)}),
+			{done: 'Decision recorded.', draft}));
 	}},
 		field('Decision', h('select', {name: 'decision', required: true},
 			h('option', {value: ''}, 'Choose one'),
 			choices.map((value) => h('option', {value}, OUTCOME[value]))),
-			'Asking for revisions ends this round: authors cannot yet upload a new version here.'),
+			'Asking for revisions ends this round. The authors can then send a new version.'),
 		field('Letter to the authors', h('textarea', {name: 'letter', rows: 8, required: true, maxlength: 50000, dir: 'auto'}),
 			'Saved in this browser as you type. The authors also see the reviewers’ comments, without names.'),
 		h('button', {type: 'submit'}, 'Record decision'));
-	draft = ctx.keepDraft(form, `decision.${paper.id}`);
+	draft = ctx.keepDraft(form, `decision.${paper.id}.${paper.round}`);
 	return form;
 }
 
@@ -160,7 +168,7 @@ export async function editorPaper(ctx, id) {
 			h('a', {href: ctx.memory.desk}, 'Back to the editorial desk')];
 	}
 	const canInvite = LIVE.includes(paper.status);
-	const [authors, files, reviews, decisions, choices, conflicts, log] = await Promise.all([
+	const [authors, files, reviews, decisions, choices, conflicts, log, replies] = await Promise.all([
 		ctx.store.select('submission_authors', {submission_id: id}),
 		ctx.store.select('files', {submission_id: id}),
 		Promise.all(paper.reviews.map((a) => ctx.store.select('reviews', {assignment_id: a.id}))),
@@ -168,7 +176,13 @@ export async function editorPaper(ctx, id) {
 		ctx.store.rpc('reviewer_choices', {p_submission: id}),
 		ctx.store.select('conflicts', {submission_id: id}),
 		ctx.roles.includes('manager') ? ctx.store.select('audit_log', {submission_id: id}) : [],
+		ctx.store.select('revisions', {submission_id: id}),
 	]);
+	const rows = (list) => h('ul', {class: 'rows'}, list.map((a) => reviewerRow(ctx, paper, a,
+		received.find((x) => x.assignment_id === a.id), nameOf(a.reviewer_id), declared.has(a.reviewer_id))));
+	const thisRound = paper.reviews.filter((a) => a.round === paper.round);
+	const earlier = paper.reviews.filter((a) => a.round < paper.round);
+	const others = conflicts.filter((c) => c.reason === 'declared' && c.user_id !== ctx.person.id);
 	const received = reviews.flat();
 	const declared = new Set(conflicts.filter((c) => c.reason === 'declared').map((c) => c.user_id));
 	const nameOf = (userId) => choices.find((c) => c.user_id === userId)?.full_name ?? 'Someone outside the reviewer list';
@@ -205,10 +219,20 @@ export async function editorPaper(ctx, id) {
 			field('New copy with names removed', cleaned),
 			h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
 				() => addFile(ctx.store, id, 'anonymised_manuscript', cleaned.files[0]), {done: 'File saved.'})}, 'Upload copy')),
-		h('h2', {}, 'Reviewers'),
-		paper.reviews.length === 0 && empty('No reviewer has been invited yet.'),
-		h('ul', {class: 'rows'}, paper.reviews.map((a) => reviewerRow(ctx, paper, a,
-			received.find((x) => x.assignment_id === a.id), nameOf(a.reviewer_id), declared.has(a.reviewer_id)))),
+		replies.sort((a, b) => b.round - a.round).map((r) => [
+			h('h2', {}, `The authors\u2019 reply with version ${r.round}`),
+			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
+		h('h2', {}, paper.round > 1 ? `Reviewers of version ${paper.round}` : 'Reviewers'),
+		thisRound.length === 0 && empty('No reviewer has been invited for this version yet.'),
+		rows(thisRound),
+		earlier.length > 0 && h('details', {}, h('summary', {}, 'Reviews of earlier versions'), rows(earlier)),
+		ctx.roles.includes('manager') && others.length > 0 && [h('h2', {}, 'Declared conflicts'),
+			h('ul', {class: 'rows'}, others.map((c) => h('li', {}, `${nameOf(c.user_id)}, ${day(c.recorded_at)} `,
+				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
+					`Lift the conflict declared by ${nameOf(c.user_id)} on \u201c${paper.title}\u201d? Do this only if it was recorded by mistake.`,
+					'Lift conflict',
+					() => ctx.attempt(() => ctx.store.rpc('lift_conflict', {p_submission: id, p_user: c.user_id}),
+						{done: 'Conflict lifted.'}))}, `Lift: ${nameOf(c.user_id)}`))))],
 		canInvite && [h('h2', {}, 'Invite a reviewer'), invite],
 		current && [h('h2', {}, `Decision letter, ${day(current.decided_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, current.letter_to_author)],

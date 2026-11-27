@@ -79,9 +79,16 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
     select 1 from public.submissions s
     join public.journal_roles r on r.journal_id = s.journal_id and r.user_id = auth.uid()
     where s.id = p_submission and s.status <> 'draft'
-      -- A role given by someone conflicted on this paper does not open it
-      and not exists (select 1 from public.conflicts c
-                      where c.submission_id = s.id and c.user_id = r.granted_by))
+      -- No role that traces back, however indirectly, to someone conflicted here
+      and not exists (
+        with recursive givers (person, depth) as (
+          select r.granted_by, 1
+          union
+          select h.granted_by, g.depth + 1 from givers g
+          join app.grant_history h on h.journal_id = s.journal_id and h.user_id = g.person
+          where g.depth < 20)
+        select 1 from givers g
+        join public.conflicts c on c.submission_id = s.id and c.user_id = g.person))
   and app.verified(auth.uid())
   and not app.is_conflicted(p_submission)
   and not exists (
@@ -131,10 +138,25 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
     join app.uploads u on u.file_id = f.id
     join public.submissions s on s.id = f.submission_id
     where f.storage_path = p_path and u.registered_by = auth.uid() and u.stored_at is null
-      and ((app.is_author(s.id) and s.status = 'draft')
+      and ((app.is_author(s.id) and s.status = 'draft' and f.round = s.round)
+        or (app.is_author(s.id) and s.status = 'revisions_requested' and f.round = s.round + 1)
         or (app.can_edit(s.id) and s.status in ('submitted', 'under_review')
-            and f.kind = 'anonymised_manuscript')))
+            and f.kind = 'anonymised_manuscript' and f.round = s.round)))
   and app.verified(auth.uid())
+$$;
+
+create function app.current_round(p_submission uuid) returns integer
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select s.round from public.submissions s where s.id = p_submission
+$$;
+
+-- The latest round this person has agreed to review, or 0.
+create function app.reviewer_round(p_submission uuid) returns integer
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select coalesce(max(r.round), 0) from public.review_assignments r
+  where r.submission_id = p_submission and r.reviewer_id = auth.uid()
+    and r.status in ('accepted', 'submitted')
+    and not app.is_conflicted(p_submission) and app.verified(auth.uid())
 $$;
 
 alter table public.journals enable row level security;
@@ -183,11 +205,20 @@ create policy read_reviews on public.reviews for select to authenticated
 create policy read_decisions on public.decisions for select to authenticated
   using (app.can_edit(submission_id));
 
+-- Reviewers see versions up to the round they agreed to review; editors never see
+-- a revision the authors have not sent yet.
 create policy read_files on public.files for select to authenticated
-  using (app.is_author(submission_id) or app.can_edit(submission_id)
-         or (app.is_reviewer(submission_id, array['accepted', 'submitted'])
+  using (app.is_author(submission_id)
+         or (app.can_edit(submission_id) and round <= app.current_round(submission_id))
+         or (round <= app.reviewer_round(submission_id)
              and (kind = 'anonymised_manuscript'
                   or app.review_model(submission_id) <> 'double_anonymous')));
+
+alter table public.revisions enable row level security;
+grant select on public.revisions to authenticated;
+create policy read_revisions on public.revisions for select to authenticated
+  using (app.is_author(submission_id) or app.can_edit(submission_id)
+         or round <= app.reviewer_round(submission_id));
 
 -- Entries about a paper follow editorial access to it, so the log cannot show
 -- drafts, or reviewers to a manager who is conflicted or is reviewing it.

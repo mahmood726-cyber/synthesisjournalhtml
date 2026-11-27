@@ -39,6 +39,7 @@ begin
           then 'conflict of interest'
         when exists (select 1 from public.review_assignments a
                      where a.submission_id = s.id and a.reviewer_id = p.user_id
+                       and a.round = s.round
                        and a.status in ('invited', 'accepted', 'submitted'))
           then 'already invited'
         when app.verified(p.user_id) is not true then 'e-mail not confirmed'

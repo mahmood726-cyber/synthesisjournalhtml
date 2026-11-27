@@ -129,9 +129,14 @@ export const reviewsOf = async (site, paper) =>
 		 join public.review_assignments a on a.id = r.assignment_id where a.submission_id = $1`,
 		[paper])).rows.map((r) => r.assignment_id);
 
+export const requestsOf = async (site, paper) =>
+	(await site.db.query(
+		`select id from public.review_assignments
+		 where submission_id = $1 and status in ('invited', 'accepted')`, [paper])).rows.map((r) => r.id);
+
 export const decide = async (site, who, paper, decision, letter) =>
 	site.call(who, 'record_decision', paper, await versionOf(site, paper), decision, letter,
-		await reviewsOf(site, paper));
+		await reviewsOf(site, paper), await requestsOf(site, paper));
 
 export const denied = (promise) =>
 	assert.rejects(promise, (error) => {

@@ -149,6 +149,41 @@ function draftEditor(ctx, paper, authors, files) {
 			'Submit manuscript'));
 }
 
+function revisionForm(ctx, paper) {
+	const id = paper.id;
+	let draft;
+	const form = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		const data = new FormData(form);
+		ctx.attempt(async () => {
+			const files = [data.get('manuscript'), data.get('anonymised')];
+			const [full, blind] = await Promise.all(files.map(readFile));
+			if (same(full.bytes, blind.bytes)) {
+				throw new Error('the two files are identical; the second must have all names removed');
+			}
+			ctx.confirm(`Send the revised version of \u201c${data.get('title')}\u201d with ${files[0].name} and ${files[1].name}? You cannot change it after sending.`,
+				'Send revised version',
+				() => ctx.attempt(async () => {
+					await addFile(ctx.store, id, 'manuscript', files[0]);
+					await addFile(ctx.store, id, 'anonymised_manuscript', files[1]);
+					await ctx.store.rpc('submit_revision', {p_submission: id, p_title: data.get('title'),
+						p_abstract: data.get('abstract'), p_response: data.get('response')});
+				}, {done: 'Revised version sent.', draft}));
+		}, {stay: true});
+	}},
+		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto', value: paper.title})),
+		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto', value: paper.abstract})),
+		field('Your reply to the editor and reviewers', h('textarea', {name: 'response', rows: 8, required: true, maxlength: 50000, dir: 'auto'}),
+			'Reviewers read this too, so leave out your names. Say what you changed.'),
+		field('Revised manuscript', fileInput('manuscript'), FILE_HINT),
+		field('Revised manuscript with names removed', fileInput('anonymised'), BLIND_HINT),
+		h('button', {type: 'submit'}, 'Check and send revision'));
+	draft = ctx.keepDraft(form, `revision.${id}`);
+	return [h('h2', {}, 'Send your revised version'), form];
+}
+
+const WITHDRAWABLE = ['submitted', 'under_review', 'revisions_requested'];
+
 const DECISION = {accept: 'accepted', reject: 'not accepted', revisions: 'revisions requested'};
 
 export async function authorPaper(ctx, id) {
@@ -174,6 +209,7 @@ export async function authorPaper(ctx, id) {
 		draft ? draftEditor(ctx, paper, authors, files) : [
 			h('h2', {}, 'Files'),
 			fileList(ctx, files),
+			paper.status === 'revisions_requested' && revisionForm(ctx, paper),
 			h('h2', {}, 'Decision and reviewer comments'),
 			feedback.length === 0
 				? empty('Nothing to show yet. Comments appear here when the editor decides.')
@@ -181,6 +217,12 @@ export async function authorPaper(ctx, id) {
 					h('h3', {}, f.source.startsWith('Decision: ')
 						? `Decision: ${DECISION[f.source.slice(10)]}` : f.source),
 					h('p', {class: 'prose', dir: 'auto'}, f.body))),
+			WITHDRAWABLE.includes(paper.status) && h('p', {class: 'danger-zone'},
+				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
+					`Withdraw \u201c${paper.title}\u201d? The journal stops considering it, and this cannot be undone.`,
+					'Withdraw manuscript',
+					() => ctx.attempt(() => ctx.store.rpc('withdraw_submission', {p_submission: id}),
+						{done: 'Withdrawn.'}))}, 'Withdraw this manuscript')),
 		],
 	];
 }
