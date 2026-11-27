@@ -97,6 +97,55 @@ With invented people and two browsers:
 4. Invite a reviewer; confirm they can open only the copy with names removed.
 5. Accept, publish, and open the article without signing in.
 
+## 7. Automatic e-mail (optional)
+
+Without this, editors send the prepared messages themselves. With it, invitations,
+reminders, decisions and notices to the handling editor are sent for them. It
+works with **Resend** or **Postmark**; the tests use a stand-in, and **it has not
+been tried with either service's real system**.
+
+1. At the e-mail service, verify your domain and make an API key.
+2. Make a long random secret (at least 32 characters), for example with
+   `node -e "console.log(crypto.randomUUID() + crypto.randomUUID())"`.
+3. Put these in a file called `mail.env` **outside this folder**:
+
+```
+MAIL_SERVICE=resend
+MAIL_API_KEY=your-api-key
+MAIL_FROM=My Journal <journal@your-domain.org>
+MAIL_SITE_URL=https://your-site-address/
+MAIL_CRON_SECRET=your-long-random-secret
+```
+
+4. Give them to the service and deploy the function:
+
+```
+npx supabase@3.4.0 secrets set --env-file path/to/mail.env
+npx supabase@3.4.0 functions deploy send-mail --no-verify-jwt --use-api
+```
+
+Then delete `mail.env`.
+
+5. In the dashboard's SQL editor, run `db/hosted/schedule-mail.sql` after
+   replacing `SERVICE_ADDRESS` with `https://PROJECT_REF.supabase.co` and
+   `CRON_SECRET` with your secret.
+6. Sign in to the journal as a manager and, under **Editorial desk, Messages**,
+   choose **Send new messages automatically**.
+7. Invite yourself as a reviewer from a test paper and check the e-mail arrives.
+
+How it behaves:
+
+- Only messages prepared after you switch it on are sent.
+- A decision waits 15 minutes. Taking the decision back in that time stops it.
+- A fault that would affect every message (wrong key, unverified domain, quota)
+  leaves them waiting and shows the reason on the Messages page.
+- Other failures are tried up to eight times, ten minutes apart. Then the page
+  shows **Not sent**, with the reason.
+- With Postmark, a connection lost at the wrong moment can send a message twice.
+- "Sent" means the e-mail service accepted it, not that it arrived. Watch the
+  service's own bounce reports.
+- Reminders are still prepared only when an editor asks for them.
+
 ## Updating later
 
 ```
@@ -104,6 +153,7 @@ git pull
 npm run hosted:prepare
 npx supabase@3.4.0 db push --remote
 npx supabase@3.4.0 functions deploy upload --no-verify-jwt --use-api
+npx supabase@3.4.0 functions deploy send-mail --no-verify-jwt --use-api   (if used)
 npm run build -- (the same options as before)
 ```
 
@@ -111,8 +161,7 @@ Back up the database and the file store before an update.
 
 ## What the hosted service does not do yet
 
-- **No e-mail apart from sign-in.** Invitations, reminders and decisions are
-  prepared on the Messages page for an editor to send.
+- No automatic reminders, and no notice to anyone of a new submission.
 - No second sign-in factor, even for managers.
 - No limit on how many files or papers one person may create, beyond the
   service's own limits and 20 MB a file.
@@ -124,5 +173,7 @@ Back up the database and the file store before an update.
 ## If keys leak
 
 Rotate the secret key in the dashboard at once. If you set it by hand for the
-function (`PJ_SECRET_KEY`), update that too. The publishable key is meant to be
-public.
+functions (`PJ_SECRET_KEY`), update that too. For a leaked e-mail key, replace it
+at the e-mail service and set `MAIL_API_KEY` again. For a leaked mail secret, set
+a new `MAIL_CRON_SECRET` and update `plainjournal_mail_secret` in the vault. The
+publishable key is meant to be public.

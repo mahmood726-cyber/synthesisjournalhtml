@@ -6,7 +6,8 @@ Early work on a journal system: plain HTML in front of a secure hosted store.
 publication; screens for authors, reviewers, editors, managers and the public;
 import of published articles from OJS; an export of the public journal as plain
 web pages, with files for DOAJ and Crossref; a connection to Supabase (sign-in by
-e-mail, data, file upload and a site build); and a demo that runs the rules inside
+e-mail, data, file upload and a site build); optional automatic e-mail through
+Resend or Postmark; and a demo that runs the rules inside
 your browser. See `docs/benchmark.md` for what OJS and Janeway do that this does
 not. The connection is tested against a Supabase service started on a build
 server. **Nothing is deployed, no real hosted project has been used, and the new

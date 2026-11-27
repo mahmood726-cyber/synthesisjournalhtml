@@ -23,8 +23,9 @@ The store enforces every rule. Pages are assumed to be alterable by their user.
 Supabase is the first host. Sign-in is by e-mailed link (PKCE) or code. Browsers
 read tables and call functions directly; they can only download from the file
 store. One function (`supabase/functions/upload`) writes to it, after asking the
-database as the person, checking the file and taking its fingerprint. Setup:
-`docs/hosting.md`.
+database as the person, checking the file and taking its fingerprint. Another
+(`supabase/functions/send-mail`), called every minute with a shared secret, sends
+the messages that are due. Setup: `docs/hosting.md`.
 
 ## Rules the store enforces
 
@@ -47,6 +48,9 @@ database as the person, checking the file and taking its fingerprint. Setup:
 - Only invited members of the journal's reviewer list can review. Journal staff
   cannot be invited to review, and anyone who agreed to review a paper has no
   editorial access to it.
+- Only a manager switches automatic e-mail on, and only later messages are sent.
+  Decisions wait 15 minutes. The handling editor, while eligible, is told of a
+  revised version or a withdrawal. Only the service can take messages to send.
 - Only a manager imports published articles. Each is marked publicly as
   imported, needs a past publication date, and cannot be imported twice.
 - Only a manager grants roles; each journal keeps a manager. A manager conflicted
@@ -66,7 +70,9 @@ database as the person, checking the file and taking its fingerprint. Setup:
   hand and nothing checks them.
 - File checks go no further than size and opening bytes; no virus scan. Replaced
   files are deleted at the next successful upload.
-- Sending e-mail other than sign-in (messages are prepared only); invitations.
+- E-mail through a real Resend or Postmark account (stand-ins only so far),
+  bounce handling, automatic reminders, notices of new submissions.
+- Inviting someone who has no account yet.
 - Hidden author names inside uploaded files, titles, abstracts or replies.
 - Linking a co-author's account to a paper (needs a verified e-mail).
 - Sending files to Crossref or DOAJ (they are built for upload by hand),
@@ -110,7 +116,7 @@ independently reviewed, and no person has reviewed the rules.
 
 | Target | Measure | Status |
 |---|---|---|
-| Rules hold | `npm test`, `npm run test:teeth`, `npm run test:hosted`, independent review | local: 155 tests and 18 browser tests pass; Supabase on a build server: sign-in, one manuscript, import and the built site; not the whole local suite; no real hosted project |
+| Rules hold | `npm test`, `npm run test:teeth`, `npm run test:hosted`, independent review | local: 171 tests and 18 browser tests pass; Supabase on a build server: sign-in, one manuscript, import, scheduled e-mail to a stand-in and the built site; not the whole local suite; no real hosted project |
 | Setup under 30 minutes | A non-technical person follows the guide, timed | guide written; nobody has followed it |
 | Submission under 5 minutes | Timed with new users, same task in OJS | not started |
 | Reviewer accepts in 2 actions, phone friendly | Browser test and user trial | not started |

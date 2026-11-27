@@ -19,7 +19,7 @@ part, so nothing here shows it is faster or easier.
 | Revision rounds | Yes | Yes | Yes | |
 | Anonymity models | Three | Four | Partly | Three kinds, fixed when the journal is set up; no screen changes it |
 | Reviewer joins by one-click link | Yes (optional) | Yes (default) | **No** | Not built. Reviewers sign in once, then an editor lists them |
-| Automatic e-mail and reminders | Yes | Yes | **No** | Messages are prepared; an editor sends them |
+| Automatic e-mail and reminders | Yes | Yes | Partly | Optional, through Resend or Postmark, tested with a stand-in only. Reminders are prepared on request |
 | Custom review forms | Yes | Yes | No | Not added: two boxes and a recommendation cover the basic need |
 | Conflicts of interest | Partly (statements) | Partly (statements) | Yes | Statements, plus enforced recusal of editors and reviewers. Editor recusal handling was not found in the other two |
 | Handling editor | Yes, with auto-assign | Yes, with auto-assign | Partly | Manual only |
@@ -69,8 +69,8 @@ article pages, corrections and retractions, Scholar tags and static site, journa
 statements, affiliations, ORCID, competing interests, funding, reviewer and staff
 management, handling editor, prepared messages.
 
-Still needed before real use, in order: a trial on a real hosted project and an
-independent review of the new code; automatic e-mail; translation. Left out on purpose: payments, plugins, production stages, in-system
+Still needed before real use, in order: a trial on a real hosted project with a
+real e-mail service, and an independent review of the new code; translation. Left out on purpose: payments, plugins, production stages, in-system
 discussions, custom review forms.
 
 ## Sources
