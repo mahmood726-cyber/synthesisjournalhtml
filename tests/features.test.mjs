@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, rm, writeFile, mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {freshSite, submitted, decide, publishPaper, denied, JOURNAL, OTHER_JOURNAL} from './harness.mjs';
+import {freshSite, submitted, decide, publishPaper, denied, people, tomorrow, JOURNAL, OTHER_JOURNAL} from './harness.mjs';
 import {buildSite, missingForIndexing} from '../app/site.js';
 import {issuesOf, issueName, issueSlug} from '../app/issues.js';
 import {ris} from '../app/cite.js';
@@ -89,6 +89,150 @@ describe('sections and keywords', () => {
 		assert.equal(await site.count(null, 'issues'), 1);
 		await site.call('editor', 'save_issue', JOURNAL, '2', '1', '', '');
 		assert.equal(await site.count(null, 'issues'), 0);
+	}));
+});
+
+const asService = (site, sql, params = []) => site.db.transaction(async (tx) => {
+	await tx.exec('set local role service_role');
+	return (await tx.query(sql, params)).rows;
+});
+const talk = (site, who, paper) => site.run(who, 'select * from public.discussion($1)', [paper]);
+const messagesOf = async (site, kind) =>
+	(await site.db.query('select * from public.messages where kind = $1 order by created_at', [kind])).rows;
+
+describe('messages between authors and editors', () => {
+	test('both sides write and read; nobody else, and no editor is named', withSite(async (site) => {
+		const paper = await submitted(site);
+		await site.call('editor', 'assign_editor', paper, people.editor);
+		await site.call('author', 'post_message', paper, 'When will we hear?');
+		await site.call('editor', 'post_message', paper, 'Soon.');
+		const seen = await talk(site, 'author', paper);
+		assert.deepEqual(seen.map((m) => [m.from_side, m.mine]), [['authors', true], ['editors', false]]);
+		assert.deepEqual(Object.keys(seen[0]).sort(), ['body', 'created_at', 'from_side', 'mine']);
+		assert.equal((await talk(site, 'editor', paper)).length, 2);
+		const invited = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', invited, true);
+		for (const who of ['stranger', 'reviewer1', 'otherEditor', null]) {
+			await denied(talk(site, who, paper));
+			await denied(site.call(who, 'post_message', paper, 'Hello'));
+		}
+		await denied(site.run('author', 'select * from public.discussion'));
+		// A conflicted editor is an author here, and speaks as one
+		await site.call('editorAuthor', 'post_message', paper, 'From a co-author');
+		assert.equal((await talk(site, 'editor', paper)).at(-1).from_side, 'authors');
+		const mail = await messagesOf(site, 'discussion');
+		assert.equal(mail.filter((m) => m.to_email === site.email('editor')).length, 2);
+		assert.equal(mail.filter((m) => /A message from the editors/.test(m.subject)).length, 3);
+	}));
+
+	test('not on a draft, not empty, and not without end', withSite(async (site) => {
+		const draftPaper = await draft(site);
+		await denied(site.call('author', 'post_message', draftPaper, 'Early'));
+		const paper = await submitted(site);
+		await assert.rejects(site.call('author', 'post_message', paper, '  '), /check/);
+		for (let i = 0; i < 20; i += 1) await site.call('author', 'post_message', paper, `n${i}`);
+		await assert.rejects(site.call('author', 'post_message', paper, 'more'), /too many/);
+		await site.call('editor', 'post_message', paper, 'The other side may still answer.');
+	}));
+});
+
+describe('the journal’s review questions', () => {
+	const ask = (site, prompt, kind, more = {}) => site.call('manager', 'save_question', JOURNAL, more.id ?? null,
+		prompt, kind, more.position ?? 1, more.required ?? true, more.active ?? true);
+	const accept = async (site, paper) => {
+		const a = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', a, true);
+		return a;
+	};
+	const send = (site, a, answers) => site.run('reviewer1',
+		'select public.submit_review($1, $2, $3, $4, $5)', [a, 'To authors', '', 'accept', JSON.stringify(answers)]);
+
+	test('only a manager sets them', withSite(async (site) => {
+		for (const who of ['editor', 'author', null]) {
+			await denied(site.call(who, 'save_question', JOURNAL, null, 'Q', 'text', 1, true, true));
+		}
+		await assert.rejects(ask(site, 'Q', 'essay'), /check/);
+	}));
+
+	test('are required, checked, and kept as they were asked', withSite(async (site) => {
+		const sound = await ask(site, 'Are the methods sound?', 'yesno');
+		const score = await ask(site, 'Importance', 'scale', {position: 2});
+		const note = await ask(site, 'Anything else?', 'text', {position: 3, required: false});
+		await ask(site, 'Retired', 'text', {active: false});
+		const paper = await submitted(site);
+		const a = await accept(site, paper);
+		await assert.rejects(send(site, a, {}), /required question/);
+		await assert.rejects(send(site, a, {[sound]: 'maybe', [score]: '3'}), /expected form/);
+		await assert.rejects(send(site, a, {[sound]: 'yes', [score]: '9'}), /expected form/);
+		await send(site, a, {[sound]: 'no', [score]: '4', [note]: ' ', stray: 'x'});
+		await ask(site, 'Changed wording', 'yesno', {id: sound});
+		const [review] = await site.run('editor', 'select answers from public.reviews');
+		assert.deepEqual(review.answers.map((x) => [x.prompt, x.answer]),
+			[['Are the methods sound?', 'no'], ['Importance', '4']]);
+		assert.equal(await site.count('author', 'reviews'), 0);
+	}));
+});
+
+describe('e-mail wording and reminders', () => {
+	test('uses the journal’s wording and never drops the letter', withSite(async (site) => {
+		for (const who of ['editor', 'author', null]) {
+			await denied(site.call(who, 'save_template', JOURNAL, 'decision', 'S', 'B'));
+		}
+		await assert.rejects(site.call('manager', 'save_template', JOURNAL, 'decision', 'two\nlines', ''), /check/);
+		await site.call('manager', 'save_template', JOURNAL, 'decision', '{journal}: about {title}', 'Dear colleague,');
+		await site.call('manager', 'save_template', JOURNAL, 'invitation', '', 'Please help {journal}.\n{message}\nThanks.');
+		const paper = await submitted(site);
+		await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		const [invitation] = await messagesOf(site, 'invitation');
+		assert.match(invitation.body, /^Please help Pilot Journal\.\nWould you review[\s\S]*\nThanks\.$/);
+		assert.match(invitation.subject, /^Invitation to review for/);
+		await decide(site, 'editor', paper, 'reject', 'The letter with {journal} in it.');
+		const [decision] = await messagesOf(site, 'decision');
+		assert.equal(decision.subject, 'Pilot Journal: about A made-up trial');
+		assert.match(decision.body, /^Dear colleague,\n\nA decision has been made[\s\S]*The letter with \{journal\} in it\./);
+		await site.call('manager', 'save_template', JOURNAL, 'decision', '', '');
+		assert.equal(await site.count('editor', 'message_templates'), 1);
+		assert.equal(await site.count('author', 'message_templates'), 0);
+	}));
+
+	test('reminds reviewers by itself only where automatic e-mail is on, and not too often', withSite(async (site) => {
+		const paper = await submitted(site);
+		const a = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', a, true);
+		const claim = () => asService(site, 'select * from public.store_claim_mail(50)');
+		const age = () => site.db.query(`update public.messages set created_at = created_at - interval '8 days'`);
+		const reminders = async () => (await messagesOf(site, 'reminder'));
+		await age();
+		await claim();
+		assert.equal((await reminders()).length, 0);
+		await site.call('manager', 'set_automatic_mail', JOURNAL, true);
+		await claim();
+		assert.match((await reminders())[0].body, /is due on/);
+		await claim();
+		assert.equal((await reminders()).length, 1);
+		await site.db.query('update public.review_assignments set due_date = current_date - 1 where id = $1', [a]);
+		for (let i = 0; i < 6; i += 1) {
+			await age();
+			await claim();
+		}
+		const all = await reminders();
+		assert.equal(all.length, 4);
+		assert.match(all.at(-1).body, /was due on/);
+	}));
+
+	test('nudges an unanswered invitation, but not a reviewer who has stepped back', withSite(async (site) => {
+		await site.call('manager', 'set_automatic_mail', JOURNAL, true);
+		const paper = await submitted(site);
+		const due = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+		await site.call('editor', 'invite_reviewer', paper, people.reviewer1, due);
+		await site.call('editor', 'invite_reviewer', paper, people.reviewer2, due);
+		await site.call('reviewer2', 'declare_conflict', paper);
+		await site.db.query(`update public.review_assignments set invited_at = invited_at - interval '6 days'`);
+		await site.db.query(`update public.messages set created_at = created_at - interval '6 days'`);
+		await asService(site, 'select * from public.store_claim_mail(50)');
+		const sent = await messagesOf(site, 'reminder');
+		assert.deepEqual(sent.map((m) => m.to_email), [site.email('reviewer1')]);
+		assert.match(sent[0].body, /have not heard from you/);
 	}));
 });
 

@@ -1,5 +1,6 @@
 import {h, field, due, day, empty, goTo, step, daysLeft, RECOMMENDATION} from '../ui.js';
 import {fileList} from './files.js';
+import {questionFields, answerList} from './questions.js';
 
 async function myAssignments({store}) {
 	const [mine, rounds] = await Promise.all([
@@ -66,6 +67,7 @@ export async function reviewOne(ctx, id) {
 	const [mine] = await ctx.store.select('reviews', {assignment_id: id});
 	const replies = await ctx.store.select('revisions', {submission_id: a.submission_id});
 	const hidden = ctx.journal.review_model === 'double_anonymous';
+	const asked = questionFields(await ctx.store.select('review_questions', {journal_id: ctx.journal.id}));
 	const names = !hidden && (a.open || a.status === 'submitted')
 		? await ctx.store.rpc('author_names', {p_submission: a.submission_id}) : [];
 
@@ -79,11 +81,12 @@ export async function reviewOne(ctx, id) {
 			'Send review',
 			() => ctx.attempt(() => ctx.store.rpc('submit_review', {
 				p_assignment: id, p_to_author: data.get('toAuthor'), p_to_editor: data.get('toEditor'),
-				p_recommendation: choice}), {done: 'Review sent. Thank you.', draft}));
+				p_recommendation: choice, p_answers: asked.read(data)}), {done: 'Review sent. Thank you.', draft}));
 	}},
 		h('p', {class: 'muted'}, 'Your text is saved in this browser as you type.'),
 		field('Comments for the authors', h('textarea', {name: 'toAuthor', rows: 10, required: true, maxlength: 50000, dir: 'auto'}),
 			'Authors see this after the editor decides. Your name is not shown to them.'),
+		asked.view,
 		field('Private note for the editor (optional)', h('textarea', {name: 'toEditor', rows: 3, maxlength: 50000, dir: 'auto'})),
 		field('Recommendation', h('select', {name: 'recommendation', required: true},
 			h('option', {value: ''}, 'Choose one'),
@@ -113,6 +116,7 @@ export async function reviewOne(ctx, id) {
 		mine && [h('h2', {}, `What you sent on ${day(mine.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, mine.comments_to_author),
 			mine.comments_to_editor && h('p', {class: 'prose muted', dir: 'auto'}, `Private note: ${mine.comments_to_editor}`),
+			answerList(mine.answers),
 			h('p', {}, `Recommendation: ${RECOMMENDATION[mine.recommendation]}`)],
 	];
 	return [

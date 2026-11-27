@@ -1,6 +1,8 @@
 import {h, field, due, day, isoDay, daysLeft, empty, statusMark, track, STATUS, RECOMMENDATION, dayFromNow, turn, goTo, step} from '../ui.js';
 import {fileList, addFile, ACCEPT} from './files.js';
 import {classFields} from './classify.js';
+import {answerList} from './questions.js';
+import {discussion} from './discussion.js';
 import {tabs} from './manage.js';
 
 const PAGE = 50;
@@ -174,6 +176,7 @@ function reviewerRow(ctx, paper, a, review, name, declared) {
 		declared && a.status === 'submitted' && h('p', {class: 'late'},
 			'This reviewer then declared a conflict. The authors will not be sent these comments.'),
 		review && [h('p', {class: 'prose', dir: 'auto'}, review.comments_to_author),
+			answerList(review.answers),
 			review.comments_to_editor && h('p', {class: 'prose muted', dir: 'auto'}, `Private note: ${review.comments_to_editor}`)],
 		live && h('div', {class: 'controls'},
 			field(`New due date for ${name}`, date),
@@ -320,6 +323,7 @@ export async function editorPaper(ctx, id) {
 	const canInvite = LIVE.includes(paper.status);
 	const [statement] = await ctx.store.select('statements', {submission_id: id});
 	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
+	const talk = await discussion(ctx, id, 'editors');
 	const [people, [handling], notices] = await Promise.all([
 		ctx.store.rpc('journal_people', {p_journal: ctx.journal.id}),
 		ctx.store.select('handling', {submission_id: id}),
@@ -396,6 +400,7 @@ export async function editorPaper(ctx, id) {
 			() => ctx.attempt(() => ctx.store.rpc('reopen_decision', {p_submission: id, p_expected_version: paper.version}),
 				{done: 'Decision taken back.'}))}, 'Take back this decision')),
 		paper.shown === 'published' && h('p', {}, h('a', {href: `#/article/${id}`}, 'See the public article page')),
+		talk,
 	];
 
 	const particulars = [

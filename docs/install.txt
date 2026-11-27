@@ -69,5 +69,5 @@ Editorial desk, Messages.
 MOVING TO ANOTHER COMPUTER OR A SERVER
 Run "plainjournal backup", copy the new backup folder across, and run
 "plainjournal restore" there. Backups hold the journal's data and files, not
-settings.json: set that up again on the new computer. A ready-made server install
-is not built yet.
+settings.json: set that up again on the new computer. For a server with a web
+address, use the Linux package and follow the guide inside it.

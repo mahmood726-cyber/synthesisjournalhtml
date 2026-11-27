@@ -1,6 +1,7 @@
 import {h, field, track, statusMark, empty, day, NEXT, turn, goTo, step} from '../ui.js';
 import {fileList, addFile, readFile, KIND, ACCEPT} from './files.js';
 import {classFields} from './classify.js';
+import {discussion} from './discussion.js';
 
 async function myPapers({store, journal}) {
 	const mine = await store.select('submission_authors', {user_id: store.userId});
@@ -337,6 +338,7 @@ export async function authorPaper(ctx, id) {
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
+		await discussion(ctx, id, 'authors'),
 	];
 	return [top,
 		h('div', {class: 'layout'}, h('div', {}, work),

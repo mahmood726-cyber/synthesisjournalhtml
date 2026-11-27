@@ -13,8 +13,10 @@ export const TABLES = {
 	issues: ['journal_id', 'volume', 'number'],
 	journal_roles: ['journal_id', 'user_id', 'role'],
 	journals: ['id'],
+	message_templates: ['journal_id', 'kind'],
 	messages: ['id'],
 	review_assignments: ['id'],
+	review_questions: ['id'],
 	reviews: ['assignment_id'],
 	revisions: ['submission_id', 'round'],
 	rounds: ['submission_id', 'round'],
@@ -32,10 +34,10 @@ export const DATE_COLUMNS = new Set([
 ]);
 
 /** Function arguments the database takes as JSON */
-export const JSON_ARGUMENTS = new Set(['p_about', 'p_authors', 'p_coauthors', 'p_details']);
+export const JSON_ARGUMENTS = new Set(['p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_details']);
 
 /** Functions that return rows; every other function returns one value */
 export const TABLE_FUNCTIONS = new Set([
-	'author_feedback', 'author_names', 'imported_articles', 'journal_people', 'reviewer_choices',
+	'author_feedback', 'author_names', 'discussion', 'imported_articles', 'journal_people', 'reviewer_choices',
 	'withheld_submissions',
 ]);

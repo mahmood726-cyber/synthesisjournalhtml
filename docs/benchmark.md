@@ -13,34 +13,35 @@ part, so nothing here shows it is faster or easier.
 
 | Need | OJS | Janeway | plainjournal | Note on plainjournal |
 |---|---|---|---|---|
-| Install | PHP, database, web server | Python/Django, database, web server | Partly | One Windows zip, double-click, for use on that computer. No server install yet; not tried by an outside user |
+| Install | PHP, database, web server | Python/Django, database, web server | Partly | One folder on Windows (double-click) or one command on a Linux server with HTTPS; tested by machine, not yet by an outside user or a real domain |
 | Sign-in | Yes | Yes | Partly | Passwords and one-time links (e-mailed links or codes on Supabase); no second factor |
 | Submission with metadata | Yes | Yes | Yes | Fixed fields; no custom metadata |
 | Revision rounds | Yes | Yes | Yes | |
 | Anonymity models | Three | Four | Partly | Three kinds, fixed when the journal is set up; no screen changes it |
-| Reviewer joins by one-click link | Yes (optional) | Yes (default) | **No** | Not built. Reviewers sign in once, then an editor lists them |
-| Automatic e-mail and reminders | Yes | Yes | Partly | Optional, through any SMTP account (or Resend, Postmark on Supabase), tested with stand-ins only. Reminders are prepared on request |
-| Custom review forms | Yes | Yes | No | Not added: two boxes and a recommendation cover the basic need |
+| Reviewer joins by one-click link | Yes (optional) | Yes (default) | Partly | An invitation link makes the account and lists the reviewer; accepting a review is a further step |
+| Automatic e-mail and reminders | Yes | Yes | Partly | Through any SMTP account, with automatic reminders and the journal’s own wording; tested with stand-ins only |
+| Custom review forms | Yes | Yes | Partly | Added questions (text, yes/no, score), one form per journal |
 | Conflicts of interest | Partly (statements) | Partly (statements) | Yes | Statements, plus enforced recusal of editors and reviewers. Editor recusal handling was not found in the other two |
 | Handling editor | Yes, with auto-assign | Yes, with auto-assign | Partly | Manual only |
 | Copyediting and production stages | Yes | Yes | No | Not added: small journals can do this outside and upload the final file |
 | Published formats | PDF, HTML, XML, others | PDF, HTML, JATS | Partly | One file per article; no HTML full text or JATS |
-| Issues | Yes | Yes | Partly | Volume and issue numbers only; no issue pages |
+| Issues | Yes | Yes | Partly | Issue pages made from volume and issue numbers, with title and description; no scheduling of future issues |
 | Corrections and retractions | Partly (new versions) | Partly (notes, article types) | Yes, as notices | No replacement versions of the file |
 | DOI registration | Crossref, DataCite | Crossref, DataCite | Partly | Builds a Crossref file to upload by hand; the format passes Crossref’s schema; never sent to Crossref. No DataCite |
-| Google Scholar tags | Plugin | Yes | Yes | In the exported site; not yet checked by Scholar |
-| OAI-PMH | Yes | Yes | No | Needs a server function |
+| Google Scholar tags | Plugin | Yes | Yes | On the public pages; not yet checked by Scholar |
+| OAI-PMH | Yes | Yes | Partly | Dublin Core only, no sets; passes the protocol’s schema; never harvested by a real index. Self-contained server only |
 | DOAJ export | Yes | Plugin | Partly | Builds an article file to upload by hand; passes DOAJ’s schema; never uploaded to DOAJ |
 | ORCID | Verified sign-in | Verified sign-in | Partly | Typed in, not verified |
 | ROR, CRediT, funding | Mostly yes | Yes | Partly | Free-text affiliation and funding |
 | Multilingual and right-to-left | Yes | Partly | **No** | Right-to-left layout preview only; English text |
-| Usage statistics | Yes | Yes | No | Static hosts or an analytics service can count visits |
+| Usage statistics | Yes | Yes | Partly | Page views and downloads per article, self-contained server only; not COUNTER |
 | Import from another system | Yes | Includes an OJS importer | Partly | Published articles from OJS 3.3–3.5 export files, with old article links redirected. Not reviews, users or unpublished work |
 | Long-term preservation | LOCKSS, CLOCKSS, PKP PN | LOCKSS, Portico | No | Exported files can be deposited by hand |
 | Accessibility | Own report lists critical gaps in 3.5 editor screens | No report found for 1.8.4 | Untested | Some checks only; no screen reader testing |
 | Payments | Yes | Partly | No | Not added: not needed by journals without charges |
 | Plugins | Yes | Yes | No | Deliberately left out |
-| Discussions within a paper | Yes | Partly | No | Not added: e-mail serves a small team |
+| Discussions within a paper | Yes | Partly | Partly | Messages between authors and editors; no attachments or reviewer threads |
+| Sections and keywords | Yes | Yes | Yes | |
 | Public site works without a running application | No | No | Yes | Plain files from the export |
 
 ## What indexes ask for
@@ -69,9 +70,16 @@ article pages, corrections and retractions, Scholar tags and static site, journa
 statements, affiliations, ORCID, competing interests, funding, reviewer and staff
 management, handling editor, prepared messages.
 
-Still needed before real use, in order: a trial on a real hosted project with a
-real e-mail service, and an independent review of the new code; translation. Left out on purpose: payments, plugins, production stages, in-system
-discussions, custom review forms.
+Added since: the self-contained and server installs, sections, keywords, issue
+pages, messages on a manuscript, review questions, e-mail wording, automatic
+reminders, reports, usage counts and OAI-PMH.
+
+Still needed before real use: a trial by people outside its making and an
+independent security review. Largest gaps against OJS: translation (including
+Arabic), copyediting and production stages, HTML or JATS full text, verified
+ORCID and DOI registration, a second sign-in factor, more than one journal in one
+install, importing users and unpublished work, and preservation networks. Left out
+on purpose: payments and plugins.
 
 ## Sources
 

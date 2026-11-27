@@ -34,6 +34,7 @@ const message = (page, text) => page.locator('#message', {hasText: text}).waitFo
 const shot = (page, name) => shots && page.screenshot({path: path.join(shots, `local-${name}.png`), fullPage: true});
 
 let manager;
+let reviewer;
 let link;
 
 before(async () => {
@@ -161,9 +162,41 @@ test('a reviewer added in one step is on the list once they join', async () => {
 	await page.getByLabel('The same password again').fill(PASSWORD);
 	await page.getByRole('button', {name: 'Make my account'}).click();
 	await heading(page, 'To do');
+	reviewer = page;
 	await manager.reload();
 	await manager.getByRole('heading', {name: 'Reviewers: 1'}).waitFor();
 	await shot(manager, '7-people');
+});
+
+test('a review question is asked and answered, and both sides can write', async () => {
+	await manager.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
+	await manager.getByRole('link', {name: 'Review form and e-mails'}).click();
+	await manager.getByLabel('Wording of new question').fill('Are the methods sound?');
+	await manager.getByLabel('Kind of answer (new question)').selectOption('yesno');
+	await manager.getByRole('button', {name: 'Add question'}).click();
+	await message(manager, 'Question saved.');
+	await shot(manager, '10-wording');
+	await manager.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
+	await manager.getByRole('link', {name: 'A local trial'}).click();
+	await manager.getByLabel('Reviewer', {exact: true}).selectOption({label: 'Rui Reviewer'});
+	await manager.getByRole('button', {name: 'Invite reviewer'}).click();
+	await message(manager, 'Invitation recorded.');
+	await manager.getByLabel('Write to the authors').fill('One reviewer is on the way.');
+	await manager.getByRole('button', {name: 'Send message'}).click();
+	await message(manager, 'Message sent.');
+
+	await reviewer.locator('#nav').getByRole('link', {name: 'To do'}).click();
+	await reviewer.getByRole('link', {name: 'Answer: A local trial'}).click();
+	await reviewer.getByRole('button', {name: 'Accept: A local trial'}).click();
+	await message(reviewer, 'Accepted.');
+	await reviewer.getByLabel('Comments for the authors').fill('Clear.');
+	await reviewer.getByLabel('Are the methods sound?').selectOption('yes');
+	await reviewer.getByLabel('Recommendation').selectOption('accept');
+	await reviewer.getByRole('button', {name: 'Send review'}).click();
+	await reviewer.locator('#yes').click();
+	await message(reviewer, 'Review sent.');
+	await manager.reload();
+	await manager.getByText('Are the methods sound?').waitFor();
 });
 
 test('the editor changes the keywords and reads the reports', async () => {
@@ -176,7 +209,7 @@ test('the editor changes the keywords and reads the reports', async () => {
 	await manager.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
 	await manager.getByRole('link', {name: 'Reports'}).click();
 	await heading(manager, 'Reports');
-	await manager.getByText('Reviews: 0 asked').waitFor();
+	await manager.getByText('Reviews: 1 asked, 1 received').waitFor();
 	const download = manager.waitForEvent('download');
 	await manager.getByRole('button', {name: /spreadsheet/}).click();
 	const sheet = (await readFile(await (await download).path(), 'utf8')).split('\r\n');
@@ -189,7 +222,7 @@ test('the editor changes the keywords and reads the reports', async () => {
 test('it fits a phone screen', async () => {
 	await manager.setViewportSize({width: 360, height: 800});
 	for (const route of ['#/', '#/todo', '#/editor', '#/editor/people', '#/editor/contents', '#/editor/reports',
-		'#/editor/journal', '#/account', '#/author/new']) {
+		'#/editor/wording', '#/editor/journal', '#/account', '#/author/new']) {
 		await manager.goto(`${running.address}${route}`);
 		await manager.getByRole('heading', {level: 1}).waitFor();
 		assert.equal(await manager.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);

@@ -40,6 +40,12 @@ jobs:
           # The harvesting protocol's own format, with Dublin Core inside records
           curl -sSfL -o OAI-PMH.xsd https://www.openarchives.org/OAI/2.0/OAI-PMH.xsd
           curl -sSfL -o oai_dc.xsd https://www.openarchives.org/OAI/2.0/oai_dc.xsd
+          # The validator cannot fetch what these refer to, so bring those too
+          curl -sSfL -o simpledc.xsd https://www.dublincore.org/schemas/xmls/simpledc20021212.xsd
+          curl -sSfL -o xml.xsd https://www.w3.org/2001/03/xml.xsd
+          sed -i 's#schemaLocation="http://dublincore.org/schemas/xmls/simpledc20021212.xsd"#schemaLocation="simpledc.xsd"#' oai_dc.xsd
+          sed -i 's#schemaLocation="http://www.w3.org/2001/03/xml.xsd"#schemaLocation="xml.xsd"#' simpledc.xsd
+          grep -q 'schemaLocation="simpledc.xsd"' oai_dc.xsd
           cat > both.xsd <<'END'
           <schema xmlns="http://www.w3.org/2001/XMLSchema">
             <import namespace="http://www.openarchives.org/OAI/2.0/" schemaLocation="OAI-PMH.xsd"/>

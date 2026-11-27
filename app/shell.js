@@ -10,6 +10,7 @@ import {editorHome, editorPaper} from './views/editor.js';
 import {importPage} from './views/import.js';
 import {contentsPage} from './views/contents.js';
 import {reportsPage} from './views/reports.js';
+import {wordingPage} from './views/wording.js';
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -105,7 +106,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 				view = part ? reviewOne(ctx, part) : reviewHome(ctx);
 			} else if (area === 'editor' && roles.length) {
 				const pages = {messages: messagesPage, people: peoplePage, journal: journalPage, import: importPage,
-					contents: contentsPage, reports: reportsPage};
+					contents: contentsPage, reports: reportsPage, wording: wordingPage};
 				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
 					: part ? editorPaper(ctx, part) : editorHome(ctx);
 			} else if (area === 'article' && part) {
@@ -187,6 +188,15 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 		keepFor = null;
 		render({fresh: !stayPut});
 		stayPut = false;
+	});
+
+	// Choosing the page already shown brings it up to date
+	$('#nav').addEventListener('click', (event) => {
+		const link = event.target.closest('a');
+		if (link && link.getAttribute('href') === location.hash && !busy) {
+			say('');
+			render({fresh: true});
+		}
 	});
 
 	/** Shows the same site to somebody else, starting at the given address */

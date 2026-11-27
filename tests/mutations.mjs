@@ -76,6 +76,17 @@ const mutations = {
 		returns void language sql security definer set search_path = pg_catalog, pg_temp
 		as 'update public.submissions set section_id = p_section, keywords = p_keywords where id = p_submission'`,
 	'sections optional': 'drop trigger require_section on public.submissions',
+	'anyone reads messages': `create policy weak on public.discussion for select to authenticated using (true);
+		grant select on public.discussion to authenticated`,
+	'anyone writes messages': `create or replace function public.post_message(p_submission uuid, p_body text) returns void
+		language sql security definer set search_path = pg_catalog, pg_temp
+		as 'insert into public.discussion (submission_id, from_side, sender, body) values (p_submission, ''authors'', auth.uid(), p_body)'`,
+	'questions optional': `create or replace function public.save_question(p_journal uuid, p_question uuid, p_prompt text,
+		p_kind text, p_position integer, p_required boolean, p_active boolean) returns uuid language sql security definer
+		set search_path = pg_catalog, pg_temp as 'insert into public.review_questions (journal_id, prompt, kind) values (p_journal, p_prompt, p_kind) returning id'`,
+	'standard wording only': 'drop trigger apply_template on public.messages',
+	'no automatic reminders': `create or replace function app.queue_due_reminders() returns void language sql security definer
+		set search_path = pg_catalog, pg_temp as 'select'`,
 	'new function left open': `create function public.leak() returns setof public.reviews
 		language sql security definer as 'select * from public.reviews'`,
 };

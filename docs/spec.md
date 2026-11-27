@@ -38,11 +38,17 @@ reset only from the computer itself. It listens on 127.0.0.1 only, checks the
 Host and Origin of requests, and writes files after the same upload rules. One
 program at a time may open the data. A backup is made daily and before updates.
 
-Not covered: a server install with HTTPS (planned: behind a proxy on a rented
-server), a second sign-in factor, signed installer, other systems than Windows
-for the packaged install, power-cut durability (tested only by killing the
-program), large journals (the database does one thing at a time), and any
-independent security review. A manager who invites a new address without e-mail
+On a server, `scripts/install.sh` sets it up as a service behind Caddy, which
+obtains the HTTPS certificate; set-up then needs a code only the installer sees.
+It serves the public journal as plain pages at `/journal/`, answers OAI-PMH at
+`/oai` once the journal has a contact address, and counts views and downloads
+without recording who. The install is tested on a fresh Ubuntu machine with a
+certificate made there.
+
+Not covered: a real server and domain, a second sign-in factor, signed installer,
+packaged installs for Mac, power-cut durability (tested only by killing the
+program), large journals (the database does one thing at a time), copying backups
+off the machine, and any independent security review. A manager who invites a new address without e-mail
 holds the link and could use it: that account is only as trustworthy as the
 manager.
 
@@ -70,6 +76,9 @@ manager.
 - Only a manager switches automatic e-mail on, and only later messages are sent.
   Decisions wait 15 minutes. The handling editor, while eligible, is told of a
   revised version or a withdrawal. Only the service can take messages to send.
+- Messages between authors and editors are read only through a function that does
+  not say which person wrote. Reviewers never see them. A manager sets sections,
+  review questions and e-mail wording; answers to review questions go to editors.
 - Only a manager imports published articles. Each is marked publicly as
   imported, needs a past publication date, and cannot be imported twice.
 - Only a manager grants roles; each journal keeps a manager. A manager conflicted
@@ -89,13 +98,14 @@ manager.
   hand and nothing checks them.
 - File checks go no further than size and opening bytes; no virus scan. Replaced
   files are deleted at the next successful upload.
-- E-mail through a real Resend or Postmark account (stand-ins only so far),
-  bounce handling, automatic reminders, notices of new submissions.
-- Inviting someone who has no account yet.
+- E-mail through a real account (stand-ins only so far), bounce handling,
+  notices of new submissions.
+- On Supabase: inviting someone who has no account, the public pages, OAI-PMH and
+  usage counts.
 - Hidden author names inside uploaded files, titles, abstracts or replies.
 - Linking a co-author's account to a paper (needs a verified e-mail).
 - Sending files to Crossref or DOAJ (they are built for upload by hand),
-  OAI-PMH, JATS, HTML full text, issue pages, translations.
+  JATS, HTML full text, translations, copyediting stages.
 - Importing reviews, user accounts or unpublished submissions. Import was tried
   on small test journals made with OJS 3.3, 3.4 and 3.5, not on a large one. Old
   links to file downloads are not redirected, only article pages, and only if the

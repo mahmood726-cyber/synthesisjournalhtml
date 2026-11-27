@@ -5,7 +5,8 @@ import {doajXml, crossrefXml} from '../deposit.js';
 
 const tabs = (current) => h('p', {class: 'tabs'},
 	[['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
-		['#/editor/contents', 'Sections and issues'], ['#/editor/reports', 'Reports'],
+		['#/editor/contents', 'Sections and issues'], ['#/editor/wording', 'Review form and e-mails'],
+		['#/editor/reports', 'Reports'],
 		['#/editor/journal', 'Journal and website'], ['#/editor/import', 'Import']].map(([href, label]) =>
 		h('a', {href, 'aria-current': current === href ? 'page' : null}, label)));
 export {tabs};
@@ -37,7 +38,7 @@ function mailSwitch(ctx) {
 		{p_journal: ctx.journal.id, p_on: !on}),
 	{done: on ? 'Automatic sending is off.' : 'Automatic sending is on.'});
 	return h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: on ? change : () => ctx.confirm(
-		'Send messages automatically? Those prepared from now on will go by e-mail; decisions wait 15 minutes first. Set up the e-mail service before switching this on.',
+		'Send messages automatically? Those prepared from now on will go by e-mail, reviewers are reminded without being asked, and decisions wait 15 minutes first. Set up the e-mail service before switching this on.',
 		'Switch on', change)}, on ? 'Stop sending automatically' : 'Send new messages automatically'));
 }
 
