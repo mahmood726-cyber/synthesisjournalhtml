@@ -27,6 +27,25 @@ database as the person, checking the file and taking its fingerprint. Another
 (`supabase/functions/send-mail`), called every minute with a shared secret, sends
 the messages that are due. Setup: `docs/hosting.md`.
 
+## Self-contained server
+
+The default way to run it. One folder holds Node, the program, an embedded
+Postgres (PGlite), manuscript files and backups; data is kept outside the program
+folder. The same migrations and read rules apply as on a hosted service. Accounts
+use scrypt password hashes, sessions that end after 12 idle hours, and one-time
+links; without e-mail a manager passes invitation links on, and passwords are
+reset only from the computer itself. It listens on 127.0.0.1 only, checks the
+Host and Origin of requests, and writes files after the same upload rules. One
+program at a time may open the data. A backup is made daily and before updates.
+
+Not covered: a server install with HTTPS (planned: behind a proxy on a rented
+server), a second sign-in factor, signed installer, other systems than Windows
+for the packaged install, power-cut durability (tested only by killing the
+program), large journals (the database does one thing at a time), and any
+independent security review. A manager who invites a new address without e-mail
+holds the link and could use it: that account is only as trustworthy as the
+manager.
+
 ## Rules the store enforces
 
 - App users read tables only through row-level security and change nothing
@@ -116,7 +135,7 @@ independently reviewed, and no person has reviewed the rules.
 
 | Target | Measure | Status |
 |---|---|---|
-| Rules hold | `npm test`, `npm run test:teeth`, `npm run test:hosted`, independent review | local: 171 tests and 18 browser tests pass; Supabase on a build server: sign-in, one manuscript, import, scheduled e-mail to a stand-in and the built site; not the whole local suite; no real hosted project |
+| Rules hold | `npm test`, `npm run test:teeth`, `npm run test:hosted`, independent review | local: 194 tests and 24 browser tests pass; Supabase on a build server: sign-in, one manuscript, import, scheduled e-mail to a stand-in and the built site; not the whole local suite; no real hosted project |
 | Setup under 30 minutes | A non-technical person follows the guide, timed | guide written; nobody has followed it |
 | Submission under 5 minutes | Timed with new users, same task in OJS | not started |
 | Reviewer accepts in 2 actions, phone friendly | Browser test and user trial | not started |

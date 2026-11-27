@@ -6,7 +6,9 @@ import path from 'node:path';
 
 const app = fileURLToPath(new URL('../app/', import.meta.url));
 // Parts of the demo, which a real journal must not carry
-const DEMO_ONLY = new Set(['main.js', 'store.js', 'demo-data.js', 'look.js', 'index.html', 'hosted.html']);
+const DEMO_ONLY = new Set(['main.js', 'store.js', 'demo-data.js', 'look.js', 'index.html', 'hosted.html',
+	// and of the self-contained server
+	'sql-verbs.js', 'local.js', 'local.html', 'local-pages.js', 'server-store.js']);
 const MARK = '.plainjournal-build';
 const THEMES = ['harbour', 'moss', 'plum', 'night'];
 

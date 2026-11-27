@@ -1,0 +1,72 @@
+plainjournal (working name)
+
+THIS IS EARLY SOFTWARE. No one independent has reviewed its security. Try it
+with invented people and papers before anything real.
+
+INSTALL
+1. Unzip this folder anywhere, for example into Documents.
+2. Double-click "Start plainjournal".
+3. Your browser opens. Fill in the journal's name, your e-mail address and a
+   password. That is all.
+
+Windows may warn that the file is from an unknown publisher, because it is not
+signed. Choose "More info", then "Run anyway", if you got the file from someone
+you trust.
+
+Keep the black window open while you use the journal. Close it to stop.
+Double-click "Start plainjournal" to start again.
+
+Nothing else is needed: no database to install, no account anywhere, no internet.
+The journal can be reached from this computer only.
+
+YOUR DATA
+It is kept outside this folder, in:
+    %LOCALAPPDATA%\plainjournal
+(Paste that line into the address bar of File Explorer.)
+
+A backup is made each day the journal runs, in the "backups" folder there. The
+newest 14 are kept. They are on the same disk: copy them somewhere else too.
+
+UPDATING
+Stop the journal. Replace this folder with the new one. Start it. Your data is
+backed up before it is updated.
+
+BRINGING PEOPLE IN
+Editorial desk, People, "Invite someone to make an account". Without e-mail set
+up, copy the link shown and send it to the person yourself. A link works on this
+computer only while the journal runs.
+
+OTHER TASKS
+Open this folder, click in the address bar, type "cmd" and press Enter. Stop the
+journal first (except for the e-mail test).
+
+    plainjournal backup
+    plainjournal restore "C:\path\to\a\backup\folder"
+    plainjournal reset-password person@example.org
+    plainjournal mail-test you@example.org
+
+E-MAIL (OPTIONAL)
+Open settings.json in the data folder and fill in "mail" with the outgoing (SMTP)
+details of a mail account, then restart:
+
+{
+    "port": 8321,
+    "address": null,
+    "mail": {
+        "host": "smtp.your-provider.org",
+        "port": 465,
+        "user": "journal@your-domain.org",
+        "password": "the account's password",
+        "from": "My Journal <journal@your-domain.org>"
+    }
+}
+
+The password is stored in that file as plain text. Use a mailbox made for the
+journal. Then, as a manager, choose "Send new messages automatically" under
+Editorial desk, Messages.
+
+MOVING TO ANOTHER COMPUTER OR A SERVER
+Run "plainjournal backup", copy the new backup folder across, and run
+"plainjournal restore" there. Backups hold the journal's data and files, not
+settings.json: set that up again on the new computer. A ready-made server install
+is not built yet.

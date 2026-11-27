@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-theme="harbour">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>plainjournal</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app/styles.css">
+<script type="module" src="/app/local.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <span class="brand" id="brand">plainjournal</span>
+  <nav id="nav" aria-label="Main"></nav>
+  <div id="account" class="account"></div>
+</header>
+<p id="message" role="status" tabindex="-1"></p>
+<main id="main" tabindex="-1">
+  <p>Loading…</p>
+  <noscript><p>This site needs JavaScript.</p></noscript>
+</main>
+<dialog id="confirm" aria-labelledby="question">
+  <form method="dialog">
+    <p id="question"></p>
+    <div class="actions">
+      <button value="yes" id="yes">Continue</button>
+      <button value="no" class="quiet" autofocus>Go back</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

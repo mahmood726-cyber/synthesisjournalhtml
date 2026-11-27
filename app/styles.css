@@ -41,6 +41,8 @@ nav a[aria-current] { background: var(--on-bar); color: var(--bar); }
 nav a:focus-visible { outline-color: var(--on-bar); }
 .account { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; margin-inline-start: auto; font-size: 0.875rem; overflow-wrap: anywhere; }
 .account:empty { display: none; }
+.account a { color: var(--on-bar); }
+.account a:focus-visible { outline-color: var(--on-bar); }
 header .account button { color: var(--on-bar); border-color: var(--on-bar); font-size: 0.875rem; padding-block: 0.2rem; }
 header .account button:focus-visible { outline-color: var(--on-bar); }
 
@@ -131,7 +133,7 @@ input, select, textarea { font: inherit; color: inherit; background: var(--paper
 textarea { width: 100%; }
 input[type="file"] { border-style: dashed; width: 100%; min-width: 0; }
 input[type="search"] { width: 100%; }
-.field input:is(:not([type]), [type="text"], [type="url"], [type="email"]) { width: min(100%, 32rem); }
+.field input:is(:not([type]), [type="text"], [type="url"], [type="email"], [type="password"]) { width: min(100%, 32rem); }
 button, .button { font: 600 0.95rem var(--sans); background: var(--accent); color: var(--on-accent); border: 2px solid var(--accent); border-radius: 0.3rem; padding: 0.45rem 1rem; cursor: pointer; text-decoration: none; }
 button.quiet { background: transparent; color: var(--accent); }
 .demo button, .demo select { font-size: 0.875rem; padding-block: 0.2rem; min-height: 0; }

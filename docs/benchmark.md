@@ -13,13 +13,13 @@ part, so nothing here shows it is faster or easier.
 
 | Need | OJS | Janeway | plainjournal | Note on plainjournal |
 |---|---|---|---|---|
-| Install | PHP, database, web server | Python/Django, database, web server | Partly | Supabase plus static pages. Command-line steps; guide not yet tried on a real project |
-| Sign-in | Yes | Yes | Partly | E-mailed link or code; no second factor. Needs an e-mail service |
+| Install | PHP, database, web server | Python/Django, database, web server | Partly | One Windows zip, double-click, for use on that computer. No server install yet; not tried by an outside user |
+| Sign-in | Yes | Yes | Partly | Passwords and one-time links (e-mailed links or codes on Supabase); no second factor |
 | Submission with metadata | Yes | Yes | Yes | Fixed fields; no custom metadata |
 | Revision rounds | Yes | Yes | Yes | |
 | Anonymity models | Three | Four | Partly | Three kinds, fixed when the journal is set up; no screen changes it |
 | Reviewer joins by one-click link | Yes (optional) | Yes (default) | **No** | Not built. Reviewers sign in once, then an editor lists them |
-| Automatic e-mail and reminders | Yes | Yes | Partly | Optional, through Resend or Postmark, tested with a stand-in only. Reminders are prepared on request |
+| Automatic e-mail and reminders | Yes | Yes | Partly | Optional, through any SMTP account (or Resend, Postmark on Supabase), tested with stand-ins only. Reminders are prepared on request |
 | Custom review forms | Yes | Yes | No | Not added: two boxes and a recommendation cover the basic need |
 | Conflicts of interest | Partly (statements) | Partly (statements) | Yes | Statements, plus enforced recusal of editors and reviewers. Editor recusal handling was not found in the other two |
 | Handling editor | Yes, with auto-assign | Yes, with auto-assign | Partly | Manual only |

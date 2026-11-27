@@ -1,0 +1,273 @@
+// The web server: the pages, and a small interface the pages talk to. It listens
+// on this computer only. To put it on the internet, run it behind an HTTPS proxy
+// that forwards to it.
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+import {makeVerbs, name} from '../app/sql-verbs.js';
+import {MAX_STORED_BYTES} from '../app/filetype.js';
+import {accounts, address as checkAddress, checkPassword, hashPassword, limiter, Refused} from './accounts.mjs';
+import {files} from './files.mjs';
+
+const app = fileURLToPath(new URL('../app/', import.meta.url));
+const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+	'.css': 'text/css; charset=utf-8'};
+const MAX_JSON_BYTES = 1024 * 1024;
+const HEADERS = {
+	'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+	'X-Content-Type-Options': 'nosniff',
+	'Referrer-Policy': 'no-referrer',
+	'Cross-Origin-Resource-Policy': 'same-origin',
+};
+// Database refusals whose words are meant for the person: raised by a rule, a
+// broken constraint, bad input, no permission, an unknown name, or a change made
+// meanwhile
+const TELLABLE = /^(P0001|42501|42883|40001|23\d{3}|22\w{3})$/;
+
+async function body(request, most) {
+	const parts = [];
+	let size = 0;
+	for await (const part of request) {
+		size += part.length;
+		if (size > most) throw new Refused(most === MAX_JSON_BYTES
+			? 'too much was sent at once' : 'the file is larger than 20 MB', 413);
+		parts.push(part);
+	}
+	return Buffer.concat(parts);
+}
+
+/**
+ * @param {object} site
+ * @param {object} site.data  the open database
+ * @param {string} [site.publicAddress]  the address people use, if not this computer's
+ * @param {object} [site.post]  the mail sender, if e-mail is set up
+ */
+export async function serve({data, port = 8321, publicAddress, post, log = console.error}) {
+	const people = accounts(data);
+	const store = files(data);
+	const mailing = limiter(5, 60);
+	const allMailing = limiter(100, 60);
+	let hosts;
+	let own;
+	let home;
+
+	const journal = async () => (await data.own('select id, slug, name from public.journals order by slug limit 1'))[0];
+	const linkFor = (token) => `${home}#/link/${token}`;
+
+	/** The signed-in person, or null for a visitor; a stale token is refused */
+	async function who(request) {
+		const header = request.headers.authorization;
+		if (!header) return null;
+		const user = header.startsWith('Bearer ') ? await people.session(header.slice(7)) : null;
+		if (!user) throw new Refused('your sign-in has ended; sign in again', 401);
+		return user;
+	}
+	const signedIn = async (request) => {
+		const user = await who(request);
+		if (!user) throw new Refused('sign in first', 401);
+		return user;
+	};
+
+	async function sendLink(email, purpose, token) {
+		const title = (await journal()).name;
+		await post.send({to: email,
+			subject: purpose === 'join' ? `Make your account for ${title}` : `New password for ${title}`,
+			text: `${purpose === 'join' ? 'To make your account' : 'To choose a new password'}, open this link:\n\n`
+				+ `${linkFor(token)}\n\nIt works once and for a limited time. If you did not expect it, ignore this message.\n`});
+	}
+
+	const actions = {
+		'GET site': async () => {
+			const found = await journal();
+			return {setup: !found, journal: found && {slug: found.slug, name: found.name}, mail: Boolean(post)};
+		},
+
+		// Only once: afterwards a journal exists and this is refused
+		'POST setup': async ({request, input}) => {
+			// Whoever sets up becomes the manager, so it must be done at this computer
+			if (!own.has(request.headers.host)) {
+				throw new Refused('set the journal up from the computer it runs on', 403);
+			}
+			const email = checkAddress(input.email);
+			const hash = await hashPassword(checkPassword(input.password));
+			const user = await data.db.transaction(async (tx) => {
+				if ((await tx.query('select 1 from public.journals')).rows.length) {
+					throw new Refused('this journal is already set up', 409);
+				}
+				const {rows: [made]} = await tx.query(
+					'insert into public.journals (slug, name, review_model) values ($1, $2, $3) returning id',
+					[String(input.slug ?? ''), String(input.journal ?? '').trim(), String(input.review_model ?? '')]);
+				const account = await people.create(tx, email, hash);
+				await tx.query(`insert into public.journal_roles (journal_id, user_id, role)
+					values ($1, $2, 'manager'), ($1, $2, 'editor')`, [made.id, account.id]);
+				return account;
+			});
+			return people.startSession(user);
+		},
+
+		'POST sign-in': ({input}) => people.signIn(input.email, input.password),
+		'POST sign-out': async ({request}) => {
+			const header = request.headers.authorization ?? '';
+			if (header.startsWith('Bearer ')) await people.signOut(header.slice(7));
+			return {};
+		},
+		'POST password': async ({request, input}) => {
+			const user = await signedIn(request);
+			await people.changePassword(user.id, input.current, input.next);
+			return people.startSession(user);
+		},
+
+		'POST invite': async ({request, input}) => {
+			const user = await signedIn(request);
+			const found = await journal();
+			const [role] = await data.asUser(user.id,
+				`select 1 from public.journal_roles where journal_id = $1 and user_id = $2 and role = 'manager'`,
+				[found.id, user.id]);
+			if (!role) throw new Refused('not allowed', 403);
+			const email = checkAddress(input.email);
+			if (await people.byAddress(email)) throw new Refused('this address already has an account', 409);
+			if (post) {
+				mailing.take(email);
+				allMailing.take('all');
+			}
+			const token = await people.link(email, 'join');
+			await data.own('insert into public.audit_log (actor, journal_id, action) values ($1, $2, $3)',
+				[user.id, found.id, `account invitation: ${email}`]);
+			if (!post) return {link: linkFor(token)};
+			// E-mailed only, so that the person who invites cannot use it themselves
+			try {
+				await sendLink(email, 'join', token);
+			} catch (error) {
+				log(error);
+				throw new Refused('the invitation could not be e-mailed; check the mail settings', 502);
+			}
+			return {sent: true};
+		},
+
+		// Asking for a link: to join, or for a new password. The answer is the same.
+		'POST email-link': async ({input}) => {
+			if (!post) throw new Refused('this journal cannot send e-mail; ask its manager for a link', 409);
+			const email = checkAddress(input.email);
+			mailing.take(email);
+			allMailing.take('all');
+			const purpose = await people.byAddress(email) ? 'reset' : 'join';
+			const token = await people.link(email, purpose);
+			// Not awaited, so that the time taken tells nothing
+			sendLink(email, purpose, token).catch(log);
+			return {};
+		},
+
+		'POST link': ({input}) => people.look(input.token),
+		'POST link/accept': ({input}) => people.accept(input.token, input.password),
+
+		'POST select': async ({request, input}) => {
+			const user = await who(request);
+			const {select} = makeVerbs((sql, params) => data.asUser(user?.id, sql, params));
+			return {rows: await select(input.table, input.where ?? {})};
+		},
+		'POST rpc': async ({request, input}) => {
+			const user = await who(request);
+			const {rpc} = makeVerbs((sql, params) => data.asUser(user?.id, sql, params));
+			Object.keys(input.args ?? {}).forEach(name);
+			return {value: await rpc(input.fn, input.args ?? {})};
+		},
+
+		'PUT file': async ({request, url}) => {
+			const user = await signedIn(request);
+			const at = url.searchParams.get('path');
+			// Refused before the file is read
+			await store.slot(user.id, at);
+			await store.upload(user.id, at, await body(request, MAX_STORED_BYTES));
+			return {};
+		},
+		'GET file': async ({request, url}) => {
+			const user = await who(request);
+			return store.download(user?.id ?? null, url.searchParams.get('path'));
+		},
+	};
+
+	async function page(pathname) {
+		if (pathname === '/') return path.join(app, 'local.html');
+		if (!pathname.startsWith('/app/')) return null;
+		const file = path.resolve(app, pathname.slice(5));
+		return file.startsWith(app) && TYPES[path.extname(file)] ? file : null;
+	}
+
+	const server = createServer(async (request, response) => {
+		const send = (status, type, content, extra = {}) => {
+			response.writeHead(status, {...HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store', ...extra});
+			response.end(content);
+		};
+		const json = (status, value) => send(status, 'application/json', JSON.stringify(value));
+		try {
+			// A web page elsewhere must not reach this server under another name
+			if (!hosts.has(request.headers.host)) return json(421, {message: 'unknown address'});
+			const url = new URL(request.url, home);
+			if (!url.pathname.startsWith('/api/')) {
+				if (request.method !== 'GET' && request.method !== 'HEAD') return json(405, {message: 'GET only'});
+				let pathname = null;
+				try {
+					pathname = decodeURIComponent(url.pathname);
+				} catch { /* not a real address */ }
+				const file = pathname && await page(pathname);
+				const content = file && await readFile(file).catch(() => null);
+				return content ? send(200, TYPES[path.extname(file)], content)
+					: send(404, 'text/plain', 'not found');
+			}
+			const route = `${request.method} ${url.pathname.slice(5)}`;
+			if (!Object.hasOwn(actions, route)) return json(404, {message: 'not found'});
+			const origin = request.headers.origin;
+			if (origin && !hosts.has(origin.replace(/^https?:\/\//, ''))) {
+				return json(403, {message: 'not allowed'});
+			}
+			let input = {};
+			if (request.method === 'POST') {
+				// A plain web form cannot send this type, so it cannot act here
+				if (!request.headers['content-type']?.startsWith('application/json')) {
+					return json(415, {message: 'send JSON'});
+				}
+				try {
+					input = JSON.parse(await body(request, MAX_JSON_BYTES) || '{}');
+				} catch (error) {
+					if (error instanceof Refused) throw error;
+					return json(400, {message: 'not understood'});
+				}
+				if (!input || typeof input !== 'object') return json(400, {message: 'not understood'});
+			}
+			const result = await actions[route]({request, url, input});
+			if (route === 'GET file') {
+				return send(200, 'application/octet-stream', result, {'Content-Disposition': 'attachment'});
+			}
+			return json(200, result);
+		} catch (error) {
+			if (error instanceof Refused) return json(error.status, {message: error.message});
+			if (TELLABLE.test(error.code ?? '') || /^bad name/.test(error.message)) {
+				const status = error.code === '42501' ? 403 : error.code === '40001' ? 409 : 400;
+				return json(status, {message: error.message, code: error.code});
+			}
+			// Anything else is ours to look at, not the visitor's
+			log(error);
+			return json(500, {message: 'something went wrong on the server'});
+		}
+	});
+
+	await new Promise((resolve, reject) => {
+		server.once('error', reject);
+		server.listen(port, '127.0.0.1', resolve);
+	});
+	const actual = server.address().port;
+	home = publicAddress ?? `http://127.0.0.1:${actual}/`;
+	own = new Set([`127.0.0.1:${actual}`, `localhost:${actual}`]);
+	hosts = new Set([...own, new URL(home).host]);
+	post?.start({own: data.own, address: home});
+
+	return {server, address: home, people,
+		async close() {
+			await new Promise((resolve) => {
+				server.close(resolve);
+				server.closeAllConnections();
+			});
+			await post?.stop();
+		}};
+}

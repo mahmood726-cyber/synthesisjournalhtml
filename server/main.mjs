@@ -1,0 +1,171 @@
+// Starts the self-contained journal, and looks after its data.
+//   node server/main.mjs [start] [--open]
+//   node server/main.mjs backup | restore <folder> | reset-password <address> | mail-test <address>
+import {readFile, writeFile, mkdir} from 'node:fs/promises';
+import {spawn} from 'node:child_process';
+import {homedir} from 'node:os';
+import path from 'node:path';
+import {openDatabase, restore, listBackups} from './database.mjs';
+import {serve} from './http.mjs';
+import {accounts, address as checkAddress} from './accounts.mjs';
+import {mailer, mailSettings} from './mail.mjs';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Kept apart from the program, so that replacing the program keeps the journal */
+export function dataFolder(given, env = process.env, platform = process.platform) {
+	if (given || env.PLAINJOURNAL_DATA) return path.resolve(given || env.PLAINJOURNAL_DATA);
+	if (platform === 'win32') return path.join(env.LOCALAPPDATA ?? homedir(), 'plainjournal');
+	return path.join(homedir(), '.plainjournal');
+}
+
+export async function readSettings(dataDir) {
+	const file = path.join(dataDir, 'settings.json');
+	let text;
+	try {
+		text = await readFile(file, 'utf8');
+	} catch (error) {
+		if (error.code !== 'ENOENT') throw error;
+		await mkdir(dataDir, {recursive: true});
+		text = `${JSON.stringify({port: 8321, address: null, mail: null}, null, '\t')}\n`;
+		await writeFile(file, text, {mode: 0o600});
+	}
+	let settings;
+	try {
+		settings = JSON.parse(text.replace(/^﻿/, ''));
+	} catch (error) {
+		throw new Error(`${file} is not valid: ${error.message}`);
+	}
+	const {port = 8321, address = null, mail = null} = settings;
+	if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`${file}: "port" must be a number`);
+	if (address !== null) {
+		const url = new URL(address);
+		if (url.protocol !== 'https:' || url.pathname !== '/') {
+			throw new Error(`${file}: "address" must be an https:// address ending /, or null`);
+		}
+	}
+	return {port, address, mail: mailSettings(mail)};
+}
+
+export async function start({dataDir, log = console.log, port}) {
+	const settings = await readSettings(dataDir);
+	const data = await openDatabase(dataDir, {log});
+	try {
+		const site = await serve({data, port: port ?? settings.port, publicAddress: settings.address ?? undefined,
+			post: settings.mail ? mailer(settings.mail) : undefined});
+		// A backup a day, if the journal has anything in it
+		const daily = async () => {
+			if (!await accounts(data).any()) return;
+			const today = new Date().toISOString().slice(0, 10);
+			if (!(await listBackups(dataDir)).some((n) => n.startsWith(today))) await data.backup('daily');
+		};
+		await daily();
+		const timer = setInterval(() => daily().catch((error) => log(`Backup failed: ${error.message}`)), DAY_MS / 24);
+		timer.unref();
+		return {address: site.address, data, site,
+			async close() {
+				clearInterval(timer);
+				await site.close();
+				await data.close();
+			}};
+	} catch (error) {
+		await data.close();
+		throw error;
+	}
+}
+
+function openBrowser(url) {
+	const [command, args] = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
+		: process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+	spawn(command, args, {stdio: 'ignore', detached: true}).on('error', () => {}).unref();
+}
+
+async function command(args) {
+	const options = {rest: []};
+	for (let i = 0; i < args.length; i += 1) {
+		if (args[i] === '--open') options.open = true;
+		else if (args[i] === '--data') options.data = args[++i];
+		else if (args[i].startsWith('--')) throw new Error(`not understood: ${args[i]}`);
+		else options.rest.push(args[i]);
+	}
+	const [action = 'start', value] = options.rest;
+	const dataDir = dataFolder(options.data);
+
+	if (action === 'start') {
+		console.log('Starting the journal. The first start takes a little longer.');
+		let running;
+		try {
+			running = await start({dataDir});
+		} catch (error) {
+			// Double-clicked a second time: show the journal that is already running
+			if (options.open && /already running/.test(error.message)) {
+				const settings = await readSettings(dataDir);
+				openBrowser(settings.address ?? `http://127.0.0.1:${settings.port}/`);
+				console.log('The journal is already running. It has been opened in your browser.');
+				return;
+			}
+			if (error.code === 'EADDRINUSE') {
+				throw new Error(`the port is already in use; change "port" in ${path.join(dataDir, 'settings.json')}`);
+			}
+			throw error;
+		}
+		console.log(`\nThe journal is running at ${running.address}`);
+		console.log(`Your data is in ${dataDir}`);
+		console.log('Keep this window open. Press Ctrl+C to stop.\n');
+		if (options.open) openBrowser(running.address);
+		let stopping = false;
+		const stop = async () => {
+			if (stopping) return;
+			stopping = true;
+			console.log('Stopping…');
+			await running.close();
+			process.exit(0);
+		};
+		// SIGHUP and SIGBREAK: the window being closed on Windows
+		for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(signal, stop);
+		return;
+	}
+
+	if (action === 'restore') {
+		if (!value) throw new Error('give the backup folder: restore <folder>');
+		const aside = await restore(dataDir, path.resolve(value));
+		console.log(`Restored.${aside ? ` What was there before is in ${aside}` : ''}`);
+		return;
+	}
+
+	if (!['backup', 'reset-password', 'mail-test'].includes(action)) {
+		throw new Error(`unknown command: ${action}`);
+	}
+	const settings = await readSettings(dataDir);
+	if (action === 'mail-test') {
+		if (!settings.mail) throw new Error('"mail" is not filled in in settings.json');
+		await mailer(settings.mail).send({to: checkAddress(value), subject: 'Test message',
+			text: 'Your journal can send e-mail.\n'});
+		console.log('The mail server accepted the test message.');
+		return;
+	}
+	const data = await openDatabase(dataDir);
+	try {
+		if (action === 'backup') {
+			console.log(`Backup made: ${await data.backup('by-hand')}`);
+		} else {
+			// Only someone at this computer can do this; they can already read everything
+			const email = checkAddress(value);
+			const people = accounts(data);
+			if (!await people.byAddress(email)) throw new Error('no account has that address');
+			const token = await people.link(email, 'reset');
+			const home = settings.address ?? `http://127.0.0.1:${settings.port}/`;
+			console.log(`Start the journal, then open this within an hour:\n${home}#/link/${token}`);
+		}
+	} finally {
+		await data.close();
+	}
+}
+
+const run = process.argv[1] && import.meta.filename === path.resolve(process.argv[1]);
+if (run) {
+	command(process.argv.slice(2)).catch((error) => {
+		console.error(`\nThe journal could not do that: ${error.message}`);
+		process.exit(1);
+	});
+}

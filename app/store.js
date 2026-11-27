@@ -2,13 +2,8 @@
 // This one runs the real database rules inside the browser for the demo. A hosted
 // service adapter has to offer the same four verbs.
 import {seed} from './demo-data.js';
-import {TABLE_FUNCTIONS} from './schema.js';
+import {makeVerbs} from './sql-verbs.js';
 import {MAX_STORED_BYTES} from './filetype.js';
-
-const name = (value) => {
-	if (!/^[a-z_]+$/.test(value)) throw new Error(`bad name: ${value}`);
-	return value;
-};
 
 /**
  * @param {object} PGlite  the database class
@@ -35,20 +30,7 @@ export async function openStore({PGlite, loadText, dataDir}) {
 		});
 
 	function session(userId) {
-		const select = (table, where = {}) => {
-			const keys = Object.keys(where);
-			const filter = keys.map((k, i) => `${name(k)} = $${i + 1}`).join(' and ');
-			return asUser(userId,
-				`select * from public.${name(table)}${filter ? ` where ${filter}` : ''}`,
-				keys.map((k) => where[k]));
-		};
-		const rpc = async (fn, args = {}) => {
-			const keys = Object.keys(args);
-			const named = keys.map((k, i) => `${name(k)} => $${i + 1}`).join(', ');
-			const rows = await asUser(userId, `select * from public.${name(fn)}(${named})`,
-				keys.map((k) => args[k]));
-			return TABLE_FUNCTIONS.has(fn) ? rows : rows[0]?.[fn];
-		};
+		const {select, rpc} = makeVerbs((sql, params) => asUser(userId, sql, params));
 		const upload = async (path, bytes) => {
 			if (!bytes.length) throw new Error('the file is empty');
 			if (bytes.length > MAX_STORED_BYTES) throw new Error('the file is larger than 20 MB');

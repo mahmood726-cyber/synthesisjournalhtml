@@ -100,6 +100,28 @@ export async function messagesPage(ctx) {
 	];
 }
 
+/** Where the site keeps its own accounts, a manager brings people in by link */
+function inviteForm(ctx) {
+	const email = h('input', {type: 'email', name: 'invite', required: true, maxlength: 254});
+	const result = h('div', {});
+	const form = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		ctx.attempt(async () => {
+			const to = email.value.trim();
+			const {link} = await ctx.accounts.invite(to);
+			result.replaceChildren(...link ? [
+				h('p', {}, `Send this link to ${to} yourself. It works once, for seven days. Anyone who has it can make that account.`),
+				h('p', {class: 'prose note', dir: 'ltr'}, link),
+				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
+					() => navigator.clipboard.writeText(link), {stay: true, done: 'Copied.'})}, 'Copy link'),
+			] : [h('p', {}, `A link has been e-mailed to ${to}.`)]);
+		}, {stay: true, done: 'Invitation made.'});
+	}},
+	field('E-mail address of the new person', email),
+	h('button', {type: 'submit', class: 'quiet'}, 'Make an invitation'));
+	return [h('h2', {}, 'Invite someone to make an account'), form, result];
+}
+
 export async function peoplePage(ctx) {
 	const people = await ctx.store.rpc('journal_people', {p_journal: ctx.journal.id});
 	const manager = ctx.roles.includes('manager');
@@ -132,6 +154,7 @@ export async function peoplePage(ctx) {
 		h('h1', {}, 'People'),
 		tabs('#/editor/people'),
 		h('p', {class: 'muted'}, 'A person needs an account before they can be added.'),
+		manager && ctx.accounts && inviteForm(ctx),
 		h('h2', {}, 'Editors and managers'),
 		h('ul', {class: 'rows'}, staff.map((p) => h('li', {},
 			h('span', {dir: 'auto'}, p.name ?? p.email), ` (${p.role}) `,

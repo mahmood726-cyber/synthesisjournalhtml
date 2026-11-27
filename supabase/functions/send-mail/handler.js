@@ -67,11 +67,34 @@ function checkSetup({service, apiKey, from, siteUrl, cronSecret, apiUrl}) {
 	}
 }
 
+/**
+ * Takes the messages that are due, sends each and reports what happened. Used by
+ * this function and by the self-contained server.
+ */
+export async function deliver({claim, report, send, now = Date.now, log = console.error,
+	pause = () => new Promise((resolve) => setTimeout(resolve, 150))}) {
+	const started = now();
+	const messages = await claim(BATCH);
+	const count = {sent: 0, retry: 0, failed: 0, wait: 0};
+	let halt;
+	for (const [i, message] of messages.entries()) {
+		if (!halt && now() - started > BUDGET_MS) halt = 'not tried yet: the run took too long';
+		if (i && !halt) await pause();
+		const result = halt ? {outcome: 'wait', problem: halt} : await send(message);
+		// A fault in the setup would meet every other message too
+		if (result.outcome === 'wait') halt ??= result.problem;
+		count[result.outcome] += 1;
+		await report(message.id, result.outcome, result.problem ?? null);
+		if (result.problem && !halt) log(result.problem);
+	}
+	if (halt) log(halt);
+	return count;
+}
+
 export function createMailHandler(setup) {
 	checkSetup(setup);
 	const {url, secretKey, service, apiKey, from, siteUrl, cronSecret, apiUrl,
-		fetch = globalThis.fetch, log = console.error, now = Date.now,
-		pause = () => new Promise((resolve) => setTimeout(resolve, 150))} = setup;
+		fetch = globalThis.fetch, log = console.error, now, pause} = setup;
 	const provider = SERVICES[service];
 
 	async function rpc(fn, args) {
@@ -102,33 +125,16 @@ export function createMailHandler(setup) {
 		}
 	}
 
-	async function run() {
-		const started = now();
-		const messages = await rpc('store_claim_mail', {p_limit: BATCH});
-		const count = {sent: 0, retry: 0, failed: 0, wait: 0};
-		let halt;
-		for (const [i, message] of messages.entries()) {
-			if (!halt && now() - started > BUDGET_MS) halt = 'not tried yet: the run took too long';
-			if (i && !halt) await pause();
-			const result = halt ? {outcome: 'wait', problem: halt} : await send(message);
-			// A fault in the setup would meet every other message too
-			if (result.outcome === 'wait') halt ??= result.problem;
-			count[result.outcome] += 1;
-			await rpc('store_mail_result', {p_message: message.id, p_outcome: result.outcome,
-				p_problem: result.problem ?? null});
-			if (result.problem && !halt) log(result.problem);
-		}
-		if (halt) log(halt);
-		return count;
-	}
-
 	return async (request) => {
 		if (request.method !== 'POST') return answer(405, {message: 'POST only'});
 		if (!await same(request.headers.get('x-cron-secret') ?? '', cronSecret)) {
 			return answer(401, {message: 'not allowed'});
 		}
 		try {
-			return answer(200, await run());
+			return answer(200, await deliver({send, log, now, pause,
+				claim: (limit) => rpc('store_claim_mail', {p_limit: limit}),
+				report: (id, outcome, problem) => rpc('store_mail_result',
+					{p_message: id, p_outcome: outcome, p_problem: problem})}));
 		} catch (error) {
 			log(error);
 			return answer(502, {message: 'the messages could not be handled'});
