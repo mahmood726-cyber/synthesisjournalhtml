@@ -1,0 +1,141 @@
+// Reads the files made by OJS's "Native XML" export (OJS 3.3 to 3.5) into plain
+// records. Nothing is guessed: what is missing stays empty and is reported.
+
+const NS = 'http://pkp.sfu.ca';
+const PUBLISHED = '3';
+const TYPES = ['pdf', 'docx', 'odt', 'rtf', 'txt'];
+
+const children = (node, name) => [...(node?.childNodes ?? [])].filter(
+	(c) => c.nodeType === 1 && c.localName === name && c.namespaceURI === NS);
+const child = (node, name) => children(node, name)[0];
+const text = (node) => (node?.textContent ?? '').trim();
+
+/** The wanted language if present, otherwise the first that has any text */
+function localised(node, name, locale) {
+	const all = children(node, name).filter((n) => text(n));
+	const match = all.find((n) => n.getAttribute('locale') === locale)
+		?? all.find((n) => n.getAttribute('locale')?.startsWith(locale.slice(0, 2)));
+	return text(match ?? all[0]);
+}
+
+/** OJS stores titles and abstracts as small pieces of HTML */
+function plain(html, DOMParser) {
+	if (!html) return '';
+	const marked = html.replace(/<\s*(br)\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h[1-6]|tr)>/gi, '\n\n');
+	const body = new DOMParser().parseFromString(marked, 'text/html').body;
+	return body.textContent.replace(/ /g, ' ').replace(/[ \t]+/g, ' ')
+		.replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function orcid(value) {
+	const id = value.replace(/^https?:\/\/(sandbox\.)?orcid\.org\//i, '').toUpperCase();
+	return /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(id) ? id : '';
+}
+
+function author(node, locale, DOMParser) {
+	const name = [localised(node, 'givenname', locale), localised(node, 'familyname', locale)]
+		.filter(Boolean).join(' ');
+	// 3.5 writes <affiliation><name/></affiliation> or <rorAffiliation>; older
+	// releases write the text straight into <affiliation>
+	const affiliations = [...children(node, 'affiliation'), ...children(node, 'rorAffiliation')]
+		.map((a) => (child(a, 'name') ? localised(a, 'name', locale) : text(a)))
+		.filter(Boolean);
+	const email = text(child(node, 'email')).toLowerCase();
+	return {
+		name: plain(name, DOMParser),
+		email: /^[!-~]+@[!-~]+$/.test(email) ? email : '',
+		affiliation: [...new Set(affiliations)].join('; ').slice(0, 300),
+		orcid: orcid(text(child(node, 'orcid'))),
+		seq: Number(node.getAttribute('seq') ?? 0),
+	};
+}
+
+/** The stored file behind a galley, as bytes */
+function fileFor(article, publication, locale) {
+	const files = new Map(children(article, 'submission_file').map((f) => [f.getAttribute('id'), f]));
+	const choices = children(publication, 'article_galley').flatMap((galley) => {
+		const ref = child(galley, 'submission_file_ref')?.getAttribute('id');
+		const record = files.get(ref);
+		if (!record) return [];
+		const stored = children(record, 'file');
+		const current = stored.find((f) => f.getAttribute('id') === record.getAttribute('file_id'))
+			?? stored[stored.length - 1];
+		const embed = child(current, 'embed');
+		if (!embed || embed.getAttribute('encoding') !== 'base64') return [];
+		const filename = localised(record, 'name', locale);
+		const extension = (current.getAttribute('extension') || filename.split('.').pop() || '').toLowerCase();
+		return [{extension, embed, sameLanguage: galley.getAttribute('locale') === locale}];
+	}).filter((c) => TYPES.includes(c.extension))
+		// PDF first, then the publication's language
+		.sort((a, b) => TYPES.indexOf(a.extension) - TYPES.indexOf(b.extension) || b.sameLanguage - a.sameLanguage);
+	const [best] = choices;
+	if (!best) return null;
+	const binary = atob(text(best.embed).replace(/\s+/g, ''));
+	return {extension: best.extension, bytes: Uint8Array.from(binary, (c) => c.charCodeAt(0))};
+}
+
+function readArticle(node, DOMParser) {
+	const publications = children(node, 'publication');
+	const published = publications.filter((p) => p.getAttribute('status') === PUBLISHED)
+		.sort((a, b) => Number(b.getAttribute('version')) - Number(a.getAttribute('version')));
+	const sourceId = children(node, 'id').find((i) => i.getAttribute('type') === 'internal');
+	const id = text(sourceId) || node.getAttribute('current_publication_id') || '';
+	const any = published[0] ?? publications[publications.length - 1];
+	const locale = node.getAttribute('locale') || child(any, 'title')?.getAttribute('locale') || 'en';
+	const title = [localised(any, 'prefix', locale), localised(any, 'title', locale)].filter(Boolean);
+	// Some titles already begin with their prefix
+	const main = title.length === 2 && title[1].startsWith(title[0]) ? title[1] : title.join(' ');
+	const subtitle = localised(any, 'subtitle', locale);
+	const heading = plain(subtitle ? `${main}: ${subtitle}` : main, DOMParser);
+	if (!published.length) return {id, title: heading, skip: 'not published in OJS'};
+
+	const p = published[0];
+	const ids = children(p, 'id');
+	const doi = text(ids.find((i) => i.getAttribute('type') === 'doi'));
+	const pages = text(child(p, 'pages')).match(/^\s*([\w.]+)\s*(?:[-–—]+\s*([\w.]+))?\s*$/);
+	const issue = child(p, 'issue_identification');
+	const authors = children(child(p, 'authors'), 'author').map((a) => author(a, locale, DOMParser))
+		.sort((a, b) => a.seq - b.seq);
+	const record = {
+		id,
+		title: heading,
+		abstract: plain(localised(p, 'abstract', locale), DOMParser),
+		published: p.getAttribute('date_published') || '',
+		urlPath: p.getAttribute('url_path') || '',
+		volume: text(child(issue, 'volume')),
+		issue: text(child(issue, 'number')),
+		firstPage: pages?.[1] ?? '',
+		lastPage: pages?.[2] ?? '',
+		doi: /^10\.\d{4,9}\/[!-~]+$/.test(doi) ? doi : '',
+		licence: text(child(p, 'licenseUrl')),
+		authors,
+		file: fileFor(node, p, locale),
+		notes: [],
+	};
+	if (doi && !record.doi) record.notes.push('the DOI is malformed and was left out');
+	if (!record.file) record.notes.push('no file is embedded, so readers get no download');
+	if (!record.licence) record.notes.push('no licence is stated');
+	const problem = !record.title ? 'it has no title'
+		: !record.published ? 'it has no publication date'
+			: !authors.length ? 'it has no authors'
+				: authors.some((a) => !a.name) ? 'an author has no name'
+					: !record.id ? 'it has no identifier' : null;
+	return problem ? {id, title: heading, skip: problem} : record;
+}
+
+/**
+ * @param {string} xml  the contents of one export file
+ * @param {typeof globalThis.DOMParser} [Parser]
+ */
+export function readExport(xml, Parser = globalThis.DOMParser) {
+	if (/<!DOCTYPE/i.test(xml.slice(0, 4000))) throw new Error('this file is not an OJS export');
+	const document = new Parser().parseFromString(xml, 'application/xml');
+	if (document.getElementsByTagName('parsererror').length) {
+		throw new Error('this file is damaged or incomplete; export it again');
+	}
+	const articles = [...document.getElementsByTagNameNS(NS, 'article')];
+	if (!articles.length) {
+		throw new Error('no articles found; in OJS use Tools, Native XML Plugin, then Export Articles or Issues');
+	}
+	return articles.map((a) => readArticle(a, Parser));
+}
