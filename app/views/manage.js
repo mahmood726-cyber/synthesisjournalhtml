@@ -29,6 +29,17 @@ function save(contents, type, name) {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** The switch for automatic sending; only a service that can send offers it */
+function mailSwitch(ctx) {
+	const on = Boolean(ctx.journal.mail_since);
+	const change = () => ctx.attempt(() => ctx.store.rpc('set_automatic_mail',
+		{p_journal: ctx.journal.id, p_on: !on}),
+	{done: on ? 'Automatic sending is off.' : 'Automatic sending is on.'});
+	return h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: on ? change : () => ctx.confirm(
+		'Send messages automatically? Those prepared from now on will go by e-mail; decisions wait 15 minutes first. Set up the e-mail service before switching this on.',
+		'Switch on', change)}, on ? 'Stop sending automatically' : 'Send new messages automatically'));
+}
+
 export async function messagesPage(ctx) {
 	const [all, papers] = await Promise.all([ctx.store.select('messages'), ctx.store.select('submissions')]);
 	const messages = all.sort((a, b) => b.created_at - a.created_at);
@@ -36,10 +47,35 @@ export async function messagesPage(ctx) {
 	const sent = messages.filter((m) => m.sent_at);
 	const about = (m) => papers.find((p) => p.id === m.submission_id)?.title ?? '';
 	const mail = (m) => `mailto:${encodeURIComponent(m.to_email)}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
+	const since = ctx.mail ? ctx.journal.mail_since : null;
+	// The same test the mail function uses; the rest are for a person to send
+	const automatic = (m) => Boolean(since) && m.created_at >= since && !m.failed;
+	const minutes = (m) => Math.ceil((m.send_after - Date.now()) / 60000);
+	const overdue = waiting.some((m) => automatic(m) && minutes(m) < -60);
+
+	const byHand = (m) => h('div', {class: 'actions'},
+		// Some mail programs cut long links short, so those are copied instead
+		mail(m).length < 1900 && h('a', {class: 'button', href: mail(m)}, 'Open in e-mail'),
+		h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
+			() => navigator.clipboard.writeText(`To: ${m.to_email}\nSubject: ${m.subject}\n\n${m.body}`),
+			{stay: true, done: 'Copied.'})}, 'Copy text'),
+		h('button', {type: 'button', class: 'quiet', 'aria-label': `Mark sent: ${m.subject} to ${m.to_email}`,
+			onclick: () => ctx.attempt(() => ctx.store.rpc('mark_sent', {p_message: m.id}), {done: 'Marked as sent.'})},
+		'Mark sent'),
+		m.failed && since && h('button', {type: 'button', class: 'quiet',
+			'aria-label': `Try again: ${m.subject} to ${m.to_email}`,
+			onclick: () => ctx.attempt(() => ctx.store.rpc('retry_message', {p_message: m.id}),
+				{done: 'It will be tried again.'})}, 'Try again'));
+
 	return [
 		h('h1', {}, 'Messages'),
 		tabs('#/editor/messages'),
-		h('p', {class: 'muted'}, 'Nothing is sent automatically. Open each message in your e-mail program, send it, then mark it sent.'),
+		h('p', {class: 'muted'}, since
+			? 'New messages are sent by e-mail automatically. Any marked as not sent are for you to deal with.'
+			: 'Nothing is sent automatically. Open each message in your e-mail program, send it, then mark it sent.'),
+		ctx.mail && ctx.roles.includes('manager') && mailSwitch(ctx),
+		overdue && h('p', {class: 'alert'},
+			'Some messages are more than an hour late. Ask whoever runs the site to check the e-mail set-up.'),
 		h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: () => {
 			let made = 0;
 			ctx.attempt(async () => {
@@ -53,16 +89,12 @@ export async function messagesPage(ctx) {
 			h('strong', {}, m.subject), h('p', {class: 'muted', dir: 'auto'},
 				`${about(m)}. To ${m.to_email}. Prepared ${day(m.created_at)}.`),
 			h('details', {}, h('summary', {}, 'Read the message'), h('p', {class: 'prose', dir: 'auto'}, m.body)),
-			h('div', {class: 'actions'},
-				// Some mail programs cut long links short, so those are copied instead
-				mail(m).length < 1900 && h('a', {class: 'button', href: mail(m)}, 'Open in e-mail'),
-				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
-					() => navigator.clipboard.writeText(`To: ${m.to_email}\nSubject: ${m.subject}\n\n${m.body}`),
-					{stay: true, done: 'Copied.'})}, 'Copy text'),
-				h('button', {type: 'button', class: 'quiet', 'aria-label': `Mark sent: ${m.subject} to ${m.to_email}`,
-					onclick: () => ctx.attempt(() => ctx.store.rpc('mark_sent', {p_message: m.id}), {done: 'Marked as sent.'})},
-					'Mark sent'))))),
-		sent.length > 0 && h('details', {}, h('summary', {}, `Marked as sent: ${sent.length}`),
+			m.failed && h('p', {class: 'late'}, `Not sent: ${m.problem}.`),
+			automatic(m) ? [
+				h('p', {}, minutes(m) > 0 ? `Will be sent in about ${minutes(m)} min.` : 'Will be sent shortly.'),
+				m.problem && h('p', {class: 'muted'}, `Last attempt: ${m.problem}.`),
+			] : byHand(m)))),
+		sent.length > 0 && h('details', {}, h('summary', {}, `Sent: ${sent.length}`),
 			h('ul', {class: 'rows'}, sent.map((m) => h('li', {dir: 'auto'},
 				`${m.subject}. ${about(m)}. To ${m.to_email}, ${day(m.sent_at)}.`)))),
 	];

@@ -25,7 +25,8 @@ export const TABLES = {
 /** Columns holding a date or a time; the screens expect Date values */
 export const DATE_COLUMNS = new Set([
 	'accepted_at', 'accepted_on', 'at', 'created_at', 'decided_at', 'due_date', 'invited_at',
-	'published_at', 'received_on', 'recorded_at', 'sent_at', 'submitted_at', 'withdrawn_at',
+	'mail_since', 'published_at', 'received_on', 'recorded_at', 'send_after', 'sent_at', 'submitted_at',
+	'tried_at', 'withdrawn_at',
 ]);
 
 /** Function arguments the database takes as JSON */

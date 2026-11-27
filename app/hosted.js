@@ -52,6 +52,7 @@ async function start() {
 		page: (area, ctx) => (!ctx.person && (area === 'sign-in' || PRIVATE.includes(area))
 			? signInPage(ctx, auth, returnTo) : null),
 		links: (person) => [['#/sign-in', 'Sign in', !person]],
+		mail: true,
 	});
 
 	// Signing in or out in another tab changes who this one is showing

@@ -20,6 +20,18 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: 3.4.0
+      - name: Point the mail function at the test's stand-in
+        run: |
+          secret=$(openssl rand -hex 32)
+          cat > supabase/functions/.env <<END
+          MAIL_SERVICE=resend
+          MAIL_API_KEY=made-up-mail-key
+          MAIL_FROM=Test Journal <journal@example.org>
+          MAIL_SITE_URL=http://127.0.0.1:8100/
+          MAIL_CRON_SECRET=$secret
+          MAIL_API_URL=http://host.docker.internal:8101
+          END
+          echo "MAIL_CRON_SECRET=$secret" >> "$GITHUB_ENV"
       - name: Start the service
         run: |
           npm run hosted:prepare

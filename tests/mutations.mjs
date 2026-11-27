@@ -57,13 +57,24 @@ const mutations = {
 	'anyone records uploads': 'grant execute on function public.store_record_upload(text, integer, text) to authenticated',
 	'upload slot for anyone': `create or replace function public.upload_slot(p_path text) returns text
 		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select ''pdf''::text'`,
+	'anyone takes mail': 'grant execute on function public.store_claim_mail(integer) to authenticated',
+	'anyone switches mail on': `create or replace function app.has_role(p_journal uuid, p_roles text[]) returns boolean
+		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select true'`,
+	'old mail sent too': `create function app.backdate() returns trigger language plpgsql security definer
+		set search_path = pg_catalog, pg_temp as $f$ begin
+		if new.mail_since is not null then new.mail_since := '2000-01-01'; end if; return new; end $f$;
+		create trigger backdate before update on public.journals for each row execute function app.backdate()`,
+	'decisions not held': 'drop trigger hold_decision on public.messages',
+	'notices to anyone': `create or replace function app.handles(p_submission uuid, p_email text) returns boolean
+		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select true'`,
 	'new function left open': `create function public.leak() returns setof public.reviews
 		language sql security definer as 'select * from public.reviews'`,
 };
 
 // Pass names as arguments to run only those
 const only = process.argv.slice(2);
-const FILES = ['tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs', 'tests/hosted.test.mjs'];
+const FILES = ['tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs', 'tests/hosted.test.mjs',
+	'tests/mail.test.mjs'];
 
 /** Runs one test file and stops as soon as the answer is known */
 const run = (file, sql) => new Promise((resolve) => {

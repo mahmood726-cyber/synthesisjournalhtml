@@ -9,7 +9,7 @@
     "start": "node scripts/serve.mjs",
     "build": "node scripts/build-site.mjs",
     "hosted:prepare": "node scripts/hosted-prepare.mjs",
-    "test": "node --test tests/access.test.mjs tests/sweep.test.mjs tests/site.test.mjs tests/import.test.mjs tests/hosted.test.mjs",
+    "test": "node --test tests/access.test.mjs tests/sweep.test.mjs tests/site.test.mjs tests/import.test.mjs tests/hosted.test.mjs tests/mail.test.mjs",
     "test:hosted": "node --test tests/hosted-live.test.mjs",
     "test:ui": "node --test tests/ui.test.mjs",
     "test:teeth": "node tests/mutations.mjs"

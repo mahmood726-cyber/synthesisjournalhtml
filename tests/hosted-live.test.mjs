@@ -7,7 +7,9 @@
 //   npm run hosted:prepare && supabase start
 // and set API_URL, PUBLISHABLE_KEY (or ANON_KEY), SECRET_KEY (or
 // SERVICE_ROLE_KEY), MAILPIT_URL and DB_URL, as "supabase status -o env" prints
-// them. psql must be installed.
+// them. psql must be installed. For e-mail, supabase/functions/.env must point the
+// mail function at this test's stand-in (see .github/workflows/hosted.yml), and
+// MAIL_CRON_SECRET must be set here to the same value.
 import {test, before, after, describe} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -259,6 +261,70 @@ describe('a manuscript on the real service', () => {
 	});
 });
 
+describe('automatic e-mail on the real service', () => {
+	const received = [];
+	let standIn;
+
+	before(async () => {
+		assert.ok(env.MAIL_CRON_SECRET, 'set MAIL_CRON_SECRET');
+		// Takes the place of the e-mail service; the function runs in a container
+		standIn = createServer((request, response) => {
+			let body = '';
+			request.on('data', (part) => (body += part));
+			request.on('end', () => {
+				received.push({path: request.url, headers: request.headers, body: JSON.parse(body)});
+				response.writeHead(200, {'Content-Type': 'application/json'});
+				response.end('{"id":"stand-in"}');
+			});
+		});
+		await new Promise((resolve) => standIn.listen(8101, '0.0.0.0', resolve));
+	});
+	after(() => {
+		sql("select cron.unschedule(jobid) from cron.job where jobname = 'plainjournal-mail'");
+		standIn.close();
+	});
+
+	test('the function answers nobody without the secret', async () => {
+		for (const headers of [{}, {apikey: secret, Authorization: `Bearer ${secret}`}, {'x-cron-secret': 'guess'}]) {
+			const response = await fetch(`${url}/functions/v1/send-mail`, {method: 'POST', headers});
+			assert.equal(response.status, 401, await response.text());
+		}
+	});
+
+	test('the scheduled job sends a new invitation once', async () => {
+		await manager.store.rpc('set_automatic_mail', {p_journal: journal.id, p_on: true});
+		const paper = await author.store.rpc('create_submission', {p_journal: journal.id,
+			p_title: 'A paper to be reviewed', p_abstract: '', p_author_name: 'Ada Author'});
+		for (const [kind, words] of [['manuscript', 'second paper'], ['anonymised_manuscript', 'second, blind']]) {
+			await author.store.upload(await author.store.rpc('add_file',
+				{p_submission: paper, p_kind: kind, p_extension: 'pdf'}), pdf(words));
+		}
+		await author.store.rpc('submit_submission', {p_submission: paper});
+		await manager.store.rpc('invite_reviewer', {p_submission: paper, p_reviewer: reviewer.id, p_due: due});
+
+		// The guide's own SQL, on a quicker timetable
+		const script = (await readFile(new URL('../db/hosted/schedule-mail.sql', import.meta.url), 'utf8'))
+			.replace("'SERVICE_ADDRESS'", "'http://kong:8000'")
+			.replace("'CRON_SECRET'", `'${env.MAIL_CRON_SECRET}'`)
+			.replace("'* * * * *'", "'5 seconds'");
+		execFileSync('psql', [database, '-v', 'ON_ERROR_STOP=1', '-q'], {input: script, encoding: 'utf8'});
+
+		for (let tries = 0; tries < 90 && !received.length; tries += 1) await wait(1000);
+		assert.ok(received.length, `nothing was sent. Calls: ${sql(
+			'select coalesce(json_agg(r), \'[]\') from (select status_code, error_msg, content from net._http_response order by id desc limit 3) r')}`);
+		await wait(11000); // two more turns of the job
+		assert.equal(received.length, 1);
+		const [{path: at, headers, body}] = received;
+		assert.equal(at, '/emails');
+		assert.equal(headers.authorization, 'Bearer made-up-mail-key');
+		assert.deepEqual(body.to, [reviewer.email]);
+		assert.match(body.subject, /Invitation to review for Live Test Journal/);
+		assert.match(body.text, /A paper to be reviewed[\s\S]*http:\/\/127\.0\.0\.1:8100\//);
+		const messages = await manager.store.select('messages', {submission_id: paper});
+		assert.ok(messages[0].sent_at instanceof Date, JSON.stringify(messages));
+	});
+});
+
 describe('the built site in a browser', () => {
 	let folder;
 	let server;
@@ -350,6 +416,25 @@ describe('the built site in a browser', () => {
 		await page.getByRole('button', {name: 'Sign in with the code'}).click();
 		await heading('Your manuscripts').waitFor();
 		await page.getByRole('link', {name: 'Hosted browser test'}).waitFor();
+	});
+
+	test('a manager switches automatic sending on and off', async () => {
+		await page.getByRole('button', {name: 'Sign out'}).click();
+		await page.getByRole('link', {name: 'Sign in'}).click();
+		await wait(1500);
+		await page.getByLabel('Your e-mail address').fill(address('site-manager'));
+		await page.getByRole('button', {name: 'E-mail me a sign-in link'}).click();
+		await message('E-mail sent');
+		await page.getByLabel('Code from the e-mail').fill((await letter(address('site-manager'))).code);
+		await page.getByRole('button', {name: 'Sign in with the code'}).click();
+		await message('Signed in.');
+		await page.getByRole('link', {name: 'Editorial desk'}).click();
+		await page.getByRole('link', {name: 'Messages'}).click();
+		await page.getByRole('button', {name: 'Send new messages automatically'}).click();
+		await page.locator('#yes').click();
+		await message('Automatic sending is on.');
+		await page.getByRole('button', {name: 'Stop sending automatically'}).click();
+		await message('Automatic sending is off.');
 	});
 
 	test('no script errors, warnings or requests to other places', () => {

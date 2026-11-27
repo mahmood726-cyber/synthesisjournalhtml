@@ -29,6 +29,10 @@ content_path = "./supabase/templates/sign-in.html"
 subject = "Your sign-in link"
 content_path = "./supabase/templates/sign-in.html"
 
+[functions.send-mail]
+# Only a caller holding MAIL_CRON_SECRET is answered
+verify_jwt = false
+
 [functions.upload]
 # The function checks each person itself, by asking the database as them
 verify_jwt = false
