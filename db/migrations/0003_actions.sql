@@ -24,8 +24,11 @@ begin
   return s;
 end $$;
 
+-- All authors are saved together: if one entry is refused, nothing is saved, so
+-- no co-author (and no conflict of interest) can be silently dropped.
 create function public.create_submission(
-  p_journal uuid, p_title text, p_abstract text, p_author_name text) returns uuid
+  p_journal uuid, p_title text, p_abstract text, p_author_name text,
+  p_coauthors jsonb default '[]') returns uuid
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare new_id uuid;
 begin
@@ -34,6 +37,9 @@ begin
     values (p_journal, p_title, coalesce(p_abstract, '')) returning id into new_id;
   insert into public.submission_authors (submission_id, position, user_id, full_name, email)
     values (new_id, 1, auth.uid(), p_author_name, app.email());
+  insert into public.submission_authors (submission_id, position, full_name, email)
+    select new_id, 1 + x.n, x.entry ->> 'name', lower(trim(x.entry ->> 'email'))
+    from jsonb_array_elements(coalesce(p_coauthors, '[]')) with ordinality as x(entry, n);
   perform app.log(p_journal, new_id, 'submission created');
   return new_id;
 end $$;
@@ -42,38 +48,85 @@ create function public.add_coauthor(p_submission uuid, p_name text, p_email text
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare s public.submissions := app.lock_submission(p_submission);
 begin
-  if app.is_author(s.id) is not true or s.status <> 'draft' then perform app.deny(); end if;
+  if (app.is_author(s.id) and s.status = 'draft' and app.verified(auth.uid())) is not true
+  then perform app.deny(); end if;
   insert into public.submission_authors (submission_id, position, full_name, email)
     select s.id, max(a.position) + 1, p_name, lower(trim(p_email))
     from public.submission_authors a where a.submission_id = s.id;
   perform app.log(s.journal_id, s.id, 'co-author added');
 end $$;
 
-create function public.add_file(p_submission uuid, p_kind text) returns text
+-- Drafts only, so a mistyped address can be taken back before anyone relies on it.
+create function public.remove_coauthor(p_submission uuid, p_email text) returns void
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare s public.submissions := app.lock_submission(p_submission);
+begin
+  if (app.is_author(s.id) and s.status = 'draft' and app.verified(auth.uid())) is not true
+  then perform app.deny(); end if;
+  delete from public.submission_authors
+    where submission_id = s.id and email = p_email and user_id is distinct from auth.uid();
+  if not found then raise exception 'that co-author cannot be removed'; end if;
+  delete from public.conflicts c
+    where c.submission_id = s.id and c.reason = 'author' and not exists (
+      select 1 from public.submission_authors x
+      join auth.users u on u.id = c.user_id
+      where x.submission_id = s.id and (x.user_id = u.id or x.email = lower(trim(u.email))));
+  perform app.log(s.journal_id, s.id, 'co-author removed');
+end $$;
+
+-- Registers a file of one kind, replacing any earlier one. The contents are then
+-- uploaded to the returned path under app.may_upload().
+create function public.add_file(p_submission uuid, p_kind text, p_extension text) returns text
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
   s public.submissions := app.lock_submission(p_submission);
   new_id uuid := gen_random_uuid();
 begin
-  if ((app.is_author(s.id) and s.status = 'draft')
-      or (app.can_edit(s.id) and p_kind = 'anonymised_manuscript')) is not true
+  if (app.verified(auth.uid())
+      and ((app.is_author(s.id) and s.status = 'draft')
+        or (app.can_edit(s.id) and s.status in ('submitted', 'under_review')
+            and p_kind = 'anonymised_manuscript'))) is not true
   then perform app.deny(); end if;
-  insert into public.files (id, submission_id, kind, storage_path)
-    values (new_id, s.id, p_kind, s.id::text || '/' || new_id::text);
+  delete from public.files where submission_id = s.id and kind = p_kind;
+  insert into public.files (id, submission_id, kind, storage_path, extension)
+    values (new_id, s.id, p_kind, s.id::text || '/' || new_id::text, p_extension);
+  insert into app.uploads (file_id, registered_by) values (new_id, auth.uid());
   perform app.log(s.journal_id, s.id, 'file added');
   return s.id::text || '/' || new_id::text;
 end $$;
 
+-- Called by the file store itself when contents arrive; app users cannot run it.
+create function app.record_upload(p_path text, p_bytes integer, p_sha256 text) returns void
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  update app.uploads u set bytes = p_bytes, sha256 = p_sha256, stored_at = clock_timestamp()
+    from public.files f
+    where f.id = u.file_id and f.storage_path = p_path and u.stored_at is null and p_bytes > 0;
+  if not found then perform app.deny(); end if;
+end $$;
+
 create function public.submit_submission(p_submission uuid) returns void
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
-declare s public.submissions := app.lock_submission(p_submission);
+declare
+  s public.submissions := app.lock_submission(p_submission);
+  needed text[] := case when app.review_model(p_submission) = 'double_anonymous'
+    then array['manuscript', 'anonymised_manuscript'] else array['manuscript'] end;
 begin
-  if app.is_author(s.id) is not true or s.status <> 'draft' then perform app.deny(); end if;
-  if not exists (select 1 from public.files f where f.submission_id = s.id and f.kind = 'manuscript')
-  then raise exception 'a manuscript file is required'; end if;
-  if app.review_model(s.id) = 'double_anonymous' and not exists
-    (select 1 from public.files f where f.submission_id = s.id and f.kind = 'anonymised_manuscript')
-  then raise exception 'an anonymised manuscript file is required'; end if;
+  if (app.is_author(s.id) and s.status = 'draft' and app.verified(auth.uid())) is not true
+  then perform app.deny(); end if;
+  if exists (
+      select 1 from unnest(needed) k where not exists (
+        select 1 from public.files f join app.uploads u on u.file_id = f.id
+        where f.submission_id = s.id and f.kind = k and u.stored_at is not null))
+  then
+    raise exception 'upload the manuscript%', case when cardinality(needed) > 1
+      then ' and the copy with names removed' else '' end;
+  end if;
+  if (select count(*) <> count(distinct u.sha256) from public.files f
+      join app.uploads u on u.file_id = f.id where f.submission_id = s.id)
+  then
+    raise exception 'the two files are identical; the second must have all names removed';
+  end if;
   update public.submissions set status = 'submitted', version = version + 1 where id = s.id;
   perform app.log(s.journal_id, s.id, 'submitted');
 end $$;
@@ -84,7 +137,10 @@ create function public.update_submission(
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare s public.submissions := app.lock_submission(p_submission);
 begin
-  if ((app.is_author(s.id) and s.status = 'draft') or app.can_edit(s.id)) is not true
+  -- Text is frozen once decided, so what is published is what was accepted
+  if (app.verified(auth.uid())
+      and ((app.is_author(s.id) and s.status = 'draft')
+        or (app.can_edit(s.id) and s.status in ('submitted', 'under_review')))) is not true
   then perform app.deny(); end if;
   if s.version is distinct from p_expected_version then
     raise exception 'changed by someone else; reload first' using errcode = '40001';
@@ -102,6 +158,7 @@ language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
   s public.submissions := app.lock_submission(p_submission);
   new_id uuid;
+  earlier public.review_assignments;
 begin
   if app.can_edit(s.id) is not true or s.status not in ('submitted', 'under_review')
   then perform app.deny(); end if;
@@ -120,15 +177,43 @@ begin
   if app.verified(p_reviewer) is not true then
     raise exception 'the reviewer needs a confirmed e-mail address';
   end if;
+  if not exists (select 1 from public.reviewer_pool p
+                 where p.journal_id = s.journal_id and p.user_id = p_reviewer)
+  then raise exception 'this person is not on the journal''s reviewer list'; end if;
   if p_reviewer = auth.uid() or (app.review_model(s.id) = 'double_anonymous' and exists (
       select 1 from public.journal_roles r
       where r.journal_id = s.journal_id and r.user_id = p_reviewer))
   then raise exception 'journal staff cannot review this paper'; end if;
-  insert into public.review_assignments (submission_id, reviewer_id, due_date)
-    values (s.id, p_reviewer, p_due) returning id into new_id;
+  select * into earlier from public.review_assignments
+    where submission_id = s.id and reviewer_id = p_reviewer;
+  if earlier.status in ('invited', 'accepted', 'submitted') then
+    raise exception 'this person has already been invited';
+  elsif earlier.id is not null then
+    -- Someone who declined, was cancelled or ran out of time can be asked again
+    update public.review_assignments set status = 'invited', due_date = p_due
+      where id = earlier.id returning id into new_id;
+  else
+    insert into public.review_assignments (submission_id, reviewer_id, due_date)
+      values (s.id, p_reviewer, p_due) returning id into new_id;
+  end if;
   update public.submissions set status = 'under_review' where id = s.id;
   perform app.log(s.journal_id, s.id, 'reviewer invited');
   return new_id;
+end $$;
+
+create function public.change_due_date(p_assignment uuid, p_due date) returns void
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  s public.submissions := app.lock_submission(app.submission_of(p_assignment));
+begin
+  if app.can_edit(s.id) is not true then perform app.deny(); end if;
+  if p_due is null or p_due < current_date then
+    raise exception 'the due date must be today or later';
+  end if;
+  update public.review_assignments set due_date = p_due
+    where id = p_assignment and status in ('invited', 'accepted');
+  if not found then raise exception 'only an open request has a date to change'; end if;
+  perform app.log(s.journal_id, s.id, 'due date changed');
 end $$;
 
 create function public.respond_to_invitation(p_assignment uuid, p_accept boolean) returns void
@@ -140,7 +225,8 @@ begin
   update public.review_assignments
     set status = case when p_accept then 'accepted' else 'declined' end
     where id = p_assignment and reviewer_id = auth.uid() and status = 'invited'
-      and s.status = 'under_review' and not app.is_conflicted(s.id);
+      and s.status = 'under_review' and not app.is_conflicted(s.id)
+      and app.verified(auth.uid());
   if not found then perform app.deny(); end if;
   perform app.log(s.journal_id, s.id, 'invitation answered');
 end $$;
@@ -153,7 +239,8 @@ declare
 begin
   update public.review_assignments set status = 'submitted'
     where id = p_assignment and reviewer_id = auth.uid() and status = 'accepted'
-      and s.status = 'under_review' and not app.is_conflicted(s.id);
+      and s.status = 'under_review' and not app.is_conflicted(s.id)
+      and app.verified(auth.uid());
   if not found then perform app.deny(); end if;
   insert into public.reviews (assignment_id, comments_to_author, comments_to_editor, recommendation)
     values (p_assignment, p_to_author, coalesce(p_to_editor, ''), p_recommendation);
@@ -180,7 +267,9 @@ create function public.record_decision(
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare s public.submissions := app.lock_submission(p_submission);
 begin
-  if app.can_edit(s.id) is not true or s.status not in ('submitted', 'under_review')
+  -- A paper waiting for revisions can still be closed
+  if app.can_edit(s.id) is not true or (s.status not in ('submitted', 'under_review')
+      and not (s.status = 'revisions_requested' and p_decision is not distinct from 'reject'))
   then perform app.deny(); end if;
   if s.version is distinct from p_expected_version then
     raise exception 'changed by someone else; reload first' using errcode = '40001';
@@ -202,7 +291,32 @@ begin
                                  else 'revisions_requested' end,
         version = version + 1
     where id = s.id;
+  update public.review_assignments set status = 'closed'
+    where submission_id = s.id and status in ('invited', 'accepted');
   perform app.log(s.journal_id, s.id, 'decision recorded');
+end $$;
+
+-- Takes back a decision on anything not yet published. The old letter is kept.
+create function public.reopen_decision(p_submission uuid, p_expected_version integer) returns void
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare s public.submissions := app.lock_submission(p_submission);
+begin
+  if app.can_edit(s.id) is not true
+     or s.status not in ('accepted', 'rejected', 'revisions_requested')
+     or exists (select 1 from public.articles x where x.submission_id = s.id)
+  then perform app.deny(); end if;
+  if s.version is distinct from p_expected_version then
+    raise exception 'changed by someone else; reload first' using errcode = '40001';
+  end if;
+  update public.decisions set withdrawn_at = clock_timestamp()
+    where submission_id = s.id and withdrawn_at is null;
+  update public.submissions
+    set status = case when exists (select 1 from public.review_assignments r
+                                   where r.submission_id = s.id)
+                      then 'under_review' else 'submitted' end,
+        version = version + 1
+    where id = s.id;
+  perform app.log(s.journal_id, s.id, 'decision taken back');
 end $$;
 
 -- What an author may see: the decision letter and the comments meant for them,
@@ -215,7 +329,8 @@ declare d public.decisions;
 begin
   if app.is_author(p_submission) is not true then perform app.deny(); end if;
   select * into d from public.decisions x
-    where x.submission_id = p_submission order by x.decided_at desc limit 1;
+    where x.submission_id = p_submission and x.withdrawn_at is null
+    order by x.decided_at desc limit 1;
   if not found then return; end if;
   return query select 'Decision: ' || d.decision, d.letter_to_author;
   return query
@@ -223,6 +338,9 @@ begin
     from public.reviews r
     join public.review_assignments a on a.id = r.assignment_id
     where a.submission_id = p_submission and r.submitted_at <= d.decided_at
+      -- A review by someone who then declared a conflict is not passed on
+      and not exists (select 1 from public.conflicts c
+                      where c.submission_id = p_submission and c.user_id = a.reviewer_id)
     order by a.id;
 end $$;
 
@@ -244,22 +362,27 @@ language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare s public.submissions := app.lock_submission(p_submission);
 begin
   if (app.can_edit(s.id)
-      or app.is_reviewer(s.id, array['invited', 'accepted', 'submitted'])) is not true
+      or app.is_reviewer(s.id, array['invited', 'accepted', 'submitted', 'closed'])) is not true
   then perform app.deny(); end if;
   perform app.log(s.journal_id, s.id, 'conflict declared');
   insert into public.conflicts (submission_id, user_id, reason)
     values (s.id, auth.uid(), 'declared');
+  update public.review_assignments set status = 'recused'
+    where submission_id = s.id and reviewer_id = auth.uid() and status in ('invited', 'accepted');
 end $$;
 
 -- A manager with an unfinished paper of their own (or one they are conflicted on)
 -- could otherwise steer it by choosing who may edit.
 create function app.blocks_role_changes(p_journal uuid) returns boolean
-language sql stable security definer set search_path = pg_catalog, pg_temp as $$
-  select exists (
+language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+begin
+  -- Drafts are ignored (nobody edits them); accepted papers count until published
+  return exists (
     select 1 from public.submissions s
-    where s.journal_id = p_journal and s.status not in ('accepted', 'rejected')
-      and (app.is_author(s.id) or (s.status <> 'draft' and app.is_conflicted(s.id))))
-$$;
+    where s.journal_id = p_journal and s.status not in ('draft', 'rejected')
+      and not exists (select 1 from public.articles x where x.submission_id = s.id)
+      and app.is_conflicted(s.id));
+end $$;
 
 -- Updating the journal row makes concurrent role changes take turns, and fail
 -- rather than act on an old view under stricter isolation levels.
@@ -283,8 +406,8 @@ begin
   if app.verified(p_user) is not true then
     raise exception 'the person needs a confirmed e-mail address';
   end if;
-  insert into public.journal_roles (journal_id, user_id, role)
-    values (p_journal, p_user, p_role) on conflict do nothing;
+  insert into public.journal_roles (journal_id, user_id, role, granted_by)
+    values (p_journal, p_user, p_role, auth.uid()) on conflict do nothing;
   if found then
     perform app.log(p_journal, null, 'role granted: ' || p_role || ' to ' || p_user);
   end if;
@@ -321,7 +444,8 @@ begin
     cross join (select distinct r.user_id from public.journal_roles r
                 where r.journal_id = p_journal) staff
     left join public.conflicts c on c.submission_id = s.id and c.user_id = staff.user_id
-    where s.journal_id = p_journal and s.status not in ('draft', 'accepted', 'rejected')
+    where s.journal_id = p_journal and s.status not in ('draft', 'rejected')
+      and not exists (select 1 from public.articles x where x.submission_id = s.id)
     group by s.id
     having count(*) filter (where c.user_id is not null) > 0;
 end $$;
@@ -335,13 +459,16 @@ grant execute on function
   app.email(), app.is_author(uuid), app.is_conflicted(uuid), app.has_role(uuid, text[]),
   app.can_edit(uuid), app.is_reviewer(uuid, text[]), app.review_model(uuid),
   app.verified(uuid),
-  app.submission_of(uuid), app.owns_assignment(uuid)
+  app.submission_of(uuid), app.owns_assignment(uuid), app.may_upload(text)
 to authenticated;
 
 grant execute on function
-  public.create_submission(uuid, text, text, text),
+  public.create_submission(uuid, text, text, text, jsonb),
   public.add_coauthor(uuid, text, text),
-  public.add_file(uuid, text),
+  public.remove_coauthor(uuid, text),
+  public.add_file(uuid, text, text),
+  public.change_due_date(uuid, date),
+  public.reopen_decision(uuid, integer),
   public.submit_submission(uuid),
   public.update_submission(uuid, integer, text, text),
   public.invite_reviewer(uuid, uuid, date),

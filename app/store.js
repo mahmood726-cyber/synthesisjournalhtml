@@ -54,13 +54,18 @@ export async function openStore({PGlite, loadText, dataDir}) {
 			return TABLE_FUNCTIONS.has(fn) ? rows : rows[0]?.[fn];
 		};
 		const upload = async (path, bytes) => {
+			if (!bytes.length) throw new Error('the file is empty');
 			if (bytes.length > MAX_FILE_BYTES) throw new Error('the file is larger than 5 MB');
-			const [may] = await asUser(userId,
-				`select app.is_author(submission_id) or app.can_edit(submission_id) as ok
-				 from public.files where storage_path = $1`, [path]);
+			const [may] = await asUser(userId, 'select app.may_upload($1) as ok', [path]);
 			if (!may?.ok) throw new Error('not allowed');
-			// No "on conflict": a stored file can never be overwritten
-			await db.query('insert into demo.files (path, content) values ($1, $2)', [path, bytes]);
+			// What a hosted file store does: keep the contents, then record their arrival
+			await db.transaction(async (tx) => {
+				// No "on conflict": a stored file can never be overwritten
+				await tx.query('insert into demo.files (path, content) values ($1, $2)', [path, bytes]);
+				await tx.query(
+					`select app.record_upload(path, octet_length(content), encode(sha256(content), 'hex'))
+					 from demo.files where path = $1`, [path]);
+			});
 		};
 		const download = async (path) => {
 			const visible = await asUser(userId,

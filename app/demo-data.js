@@ -44,13 +44,12 @@ export async function seed({db, session}) {
 		const author = session(who[authorKey]);
 		const person = PEOPLE.find((p) => p.id === who[authorKey]);
 		const submission = await author.rpc('create_submission', {
-			p_journal: JOURNAL, p_title: title, p_abstract: abstract, p_author_name: person.name});
-		for (const [name, email] of coauthors) {
-			await author.rpc('add_coauthor', {p_submission: submission, p_name: name, p_email: email});
-		}
+			p_journal: JOURNAL, p_title: title, p_abstract: abstract, p_author_name: person.name,
+			p_coauthors: JSON.stringify(coauthors.map(([name, email]) => ({name, email})))});
 		if (!submit) return submission;
 		for (const [kind, label] of [['manuscript', 'with names'], ['anonymised_manuscript', 'names removed']]) {
-			const path = await author.rpc('add_file', {p_submission: submission, p_kind: kind});
+			const path = await author.rpc('add_file',
+				{p_submission: submission, p_kind: kind, p_extension: 'txt'});
 			await author.upload(path, text(`${title}\n(${label}; invented demonstration text)\n\n${abstract}\n`));
 		}
 		await author.rpc('submit_submission', {p_submission: submission});

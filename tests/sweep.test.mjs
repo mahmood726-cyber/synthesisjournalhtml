@@ -62,12 +62,14 @@ test('signed-in users can run exactly the listed functions', async () => {
 		order by 1`)).map((r) => r.name);
 	assert.deepEqual(names, [
 		'app.can_edit', 'app.email', 'app.has_role', 'app.is_author', 'app.is_conflicted',
-		'app.is_reviewer', 'app.owns_assignment', 'app.review_model', 'app.submission_of',
+		'app.is_reviewer', 'app.may_upload', 'app.owns_assignment', 'app.review_model', 'app.submission_of',
 		'app.verified',
 		'public.add_coauthor', 'public.add_file', 'public.author_feedback', 'public.author_names',
-		'public.cancel_assignment', 'public.create_submission', 'public.declare_conflict',
+		'public.cancel_assignment', 'public.change_due_date', 'public.create_submission',
+		'public.declare_conflict',
 		'public.grant_role', 'public.invite_reviewer', 'public.publish', 'public.record_decision',
-		'public.respond_to_invitation', 'public.reviewer_choices', 'public.revoke_role',
+		'public.remove_coauthor', 'public.reopen_decision', 'public.respond_to_invitation',
+		'public.reviewer_choices', 'public.revoke_role',
 		'public.submit_review',
 		'public.submit_submission', 'public.update_submission', 'public.withheld_submissions',
 	]);

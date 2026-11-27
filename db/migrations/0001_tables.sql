@@ -15,6 +15,8 @@ create table public.journal_roles (
   journal_id uuid not null references public.journals (id),
   user_id uuid not null references auth.users (id),
   role text not null check (role in ('manager', 'editor')),
+  -- Empty only for roles created when the journal is set up
+  granted_by uuid references auth.users (id),
   primary key (journal_id, user_id, role)
 );
 
@@ -22,8 +24,10 @@ create table public.journal_roles (
 create table public.submissions (
   id uuid primary key default gen_random_uuid(),
   journal_id uuid not null references public.journals (id),
-  title text not null check (length(trim(title)) between 1 and 500),
-  abstract text not null default '',
+  title text not null check (length(title) <= 500
+    and title ~ '[^[:space:]\u200B-\u200F\u2060\uFEFF]'
+    and title !~ '[\u202A-\u202E\u2066-\u2069]'),
+  abstract text not null default '' check (length(abstract) <= 10000),
   status text not null default 'draft' check (status in
     ('draft', 'submitted', 'under_review', 'revisions_requested', 'accepted', 'rejected')),
   version integer not null default 1,
@@ -34,7 +38,9 @@ create table public.submission_authors (
   submission_id uuid not null references public.submissions (id),
   position integer not null check (position > 0),
   user_id uuid references auth.users (id),
-  full_name text not null check (length(trim(full_name)) between 1 and 200),
+  full_name text not null check (length(full_name) <= 200
+    and full_name ~ '[^[:space:]\u200B-\u200F\u2060\uFEFF]'
+    and full_name !~ '[\u202A-\u202E\u2066-\u2069]'),
   -- Printable ASCII only: a tab or an invisible character must not make two
   -- spellings of one address look different to the conflict check.
   email text not null check (email = lower(email) and email ~ '^[!-~]+@[!-~]+$'),
@@ -57,15 +63,17 @@ create table public.review_assignments (
   submission_id uuid not null references public.submissions (id),
   reviewer_id uuid not null references auth.users (id),
   status text not null default 'invited'
-    check (status in ('invited', 'accepted', 'declined', 'submitted', 'cancelled')),
+    -- recused: declared a conflict; closed: the editor decided first
+    check (status in ('invited', 'accepted', 'declined', 'submitted', 'cancelled', 'recused', 'closed')),
   due_date date not null,
   unique (submission_id, reviewer_id)
 );
 
 create table public.reviews (
   assignment_id uuid primary key references public.review_assignments (id),
-  comments_to_author text not null check (length(trim(comments_to_author)) > 0),
-  comments_to_editor text not null default '',
+  comments_to_author text not null check (length(comments_to_author) <= 50000
+    and comments_to_author ~ '[^[:space:]]'),
+  comments_to_editor text not null default '' check (length(comments_to_editor) <= 50000),
   recommendation text not null
     check (recommendation in ('accept', 'minor_revisions', 'major_revisions', 'reject')),
   submitted_at timestamptz not null default clock_timestamp()
@@ -76,8 +84,10 @@ create table public.decisions (
   submission_id uuid not null references public.submissions (id),
   decided_by uuid not null references auth.users (id),
   decision text not null check (decision in ('accept', 'revisions', 'reject')),
-  letter_to_author text not null check (length(trim(letter_to_author)) > 0),
-  decided_at timestamptz not null default clock_timestamp()
+  letter_to_author text not null check (length(letter_to_author) <= 50000
+    and letter_to_author ~ '[^[:space:]]'),
+  decided_at timestamptz not null default clock_timestamp(),
+  withdrawn_at timestamptz
 );
 
 -- No uploader and no original file name: both can identify an author.
@@ -86,7 +96,19 @@ create table public.files (
   submission_id uuid not null references public.submissions (id),
   kind text not null check (kind in ('manuscript', 'anonymised_manuscript')),
   storage_path text not null unique,
+  -- The type only. The person's own file name could identify them.
+  extension text not null check (extension in ('pdf', 'docx', 'odt', 'rtf', 'txt')),
+  unique (submission_id, kind),
   check (storage_path = submission_id::text || '/' || id::text)
+);
+
+-- Who may fill each file, and what actually arrived. Not readable by app users.
+create table app.uploads (
+  file_id uuid primary key references public.files (id) on delete cascade,
+  registered_by uuid not null references auth.users (id),
+  bytes integer,
+  sha256 text,
+  stored_at timestamptz
 );
 
 create table public.audit_log (

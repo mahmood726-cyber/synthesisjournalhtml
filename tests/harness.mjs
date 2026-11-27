@@ -52,6 +52,10 @@ export async function freshSite({model = 'double_anonymous'} = {}) {
 			people.emailEditor, people.otherEditor],
 	);
 
+	await db.query(
+		`insert into public.reviewer_pool (journal_id, user_id, full_name)
+		 select $1, id, email from auth.users`, [JOURNAL]);
+
 	/** Runs one statement exactly as the API would for this person (null = visitor) */
 	const run = (who, sql, params = []) =>
 		db.transaction(async (tx) => {
@@ -69,7 +73,18 @@ export async function freshSite({model = 'double_anonymous'} = {}) {
 	};
 	const count = async (who, table, where = 'true', params = []) =>
 		(await run(who, `select count(*)::int as n from public.${table} where ${where}`, params))[0].n;
-	return {db, run, call, count, email, close: () => db.close()};
+	/** What the file store does: ask permission as the person, then record arrival */
+	const upload = async (who, path, contents = path) => {
+		const [{ok}] = await run(who, 'select app.may_upload($1) as ok', [path]);
+		if (!ok) throw new Error('not allowed');
+		await db.query('select app.record_upload($1, $2, md5($3))', [path, contents.length, contents]);
+	};
+	const addFile = async (who, paper, kind, contents) => {
+		const path = await call(who, 'add_file', paper, kind, 'pdf');
+		await upload(who, path, contents ?? `${kind} of ${paper}`);
+		return path;
+	};
+	return {db, run, call, count, email, upload, addFile, close: () => db.close()};
 }
 
 export const tomorrow = () => new Date(Date.now() + 86400000).toISOString().slice(0, 10);
@@ -85,8 +100,8 @@ export async function submitted(site) {
 		'update public.submission_authors set user_id = $1 where submission_id = $2 and email = $3',
 		[people.editorAuthor, paper, site.email('editorAuthor')],
 	);
-	await call('author', 'add_file', paper, 'manuscript');
-	await call('author', 'add_file', paper, 'anonymised_manuscript');
+	await site.addFile('author', paper, 'manuscript');
+	await site.addFile('author', paper, 'anonymised_manuscript');
 	await call('author', 'submit_submission', paper);
 	return paper;
 }

@@ -106,7 +106,7 @@ describe('authors', () => {
 		const paper = await submitted(site);
 		await denied(site.call('author', 'update_submission', paper, 2, 'Changed', ''));
 		await denied(site.call('author', 'add_coauthor', paper, 'Late', 'late@example.org'));
-		await denied(site.call('author', 'add_file', paper, 'manuscript'));
+		await denied(site.call('author', 'add_file', paper, 'manuscript', 'pdf'));
 	}));
 
 	test('cannot decide on or assign reviewers to their own paper', withSite(async (site) => {
@@ -124,8 +124,8 @@ describe('authors', () => {
 
 	test('a double-anonymous submission needs an anonymised file', withSite(async (site) => {
 		const paper = await site.call('author', 'create_submission', JOURNAL, 'T', '', 'Ada');
-		await site.call('author', 'add_file', paper, 'manuscript');
-		await assert.rejects(site.call('author', 'submit_submission', paper), /anonymised/);
+		await site.addFile('author', paper, 'manuscript');
+		await assert.rejects(site.call('author', 'submit_submission', paper), /names removed/);
 	}));
 });
 
@@ -339,8 +339,8 @@ describe('found by independent review', () => {
 		await site.db.query('update auth.users set email = $1 where id = $2',
 			['later@example.org', people.stranger]);
 		await setEmail(site, 'stranger', 'other@example.org');
-		await site.call('author', 'add_file', paper, 'manuscript');
-		await site.call('author', 'add_file', paper, 'anonymised_manuscript');
+		await site.addFile('author', paper, 'manuscript');
+		await site.addFile('author', paper, 'anonymised_manuscript');
 		await site.call('author', 'submit_submission', paper);
 		await assert.rejects(site.call('editor', 'invite_reviewer', paper, people.stranger, tomorrow()),
 			/conflict of interest/);
@@ -448,8 +448,12 @@ describe('found by independent review', () => {
 });
 
 describe('publication and the reviewer list', () => {
-	const pool = (site, ...names) => Promise.all(names.map((who) => site.db.query(
-		'insert into public.reviewer_pool values ($1, $2, $3)', [JOURNAL, people[who], who])));
+	const pool = async (site, ...names) => {
+		await site.db.query('delete from public.reviewer_pool');
+		for (const who of names) {
+			await site.db.query('insert into public.reviewer_pool values ($1, $2, $3)', [JOURNAL, people[who], who]);
+		}
+	};
 	const publish = async (site, who, paper) =>
 		site.call(who, 'publish', paper, await versionOf(site, paper));
 
@@ -488,5 +492,184 @@ describe('publication and the reviewer list', () => {
 			await denied(site.run(who, 'select * from public.reviewer_choices($1)', [paper]));
 		}
 		await denied(site.count('manager', 'reviewer_pool'));
+	}));
+});
+
+describe('found by the second review round', () => {
+	const draft = (site, ...coauthors) => site.call('author', 'create_submission', JOURNAL, 'T', '', 'Ada',
+		JSON.stringify(coauthors.map(([name, email]) => ({name, email}))));
+
+	test('one refused co-author saves nothing at all', withSite(async (site) => {
+		await assert.rejects(draft(site, ['Me again', site.email('author')], ['Ed', site.email('editor')]),
+			/unique/);
+		assert.equal(await site.count('author', 'submissions'), 0);
+		const paper = await draft(site, ['Ed', site.email('editor')]);
+		assert.equal(await site.count('author', 'submission_authors', 'submission_id = $1', [paper]), 2);
+	}));
+
+	test('a mistaken co-author can be removed from a draft, with the conflict', withSite(async (site) => {
+		const paper = await draft(site, ['Wrong person', site.email('editor')]);
+		await denied(site.call('stranger', 'remove_coauthor', paper, site.email('editor')));
+		await assert.rejects(site.call('author', 'remove_coauthor', paper, site.email('author')), /cannot be removed/);
+		await site.call('author', 'remove_coauthor', paper, site.email('editor'));
+		await site.addFile('author', paper, 'manuscript');
+		await site.addFile('author', paper, 'anonymised_manuscript');
+		await site.call('author', 'submit_submission', paper);
+		assert.equal(await site.count('editor', 'submissions'), 1);
+		await denied(site.call('author', 'remove_coauthor', paper, site.email('editor')));
+	}));
+
+	test('files cannot be supplied or swapped after submission', withSite(async (site) => {
+		const paper = await draft(site);
+		const empty = await site.call('author', 'add_file', paper, 'manuscript', 'pdf');
+		await site.call('author', 'add_file', paper, 'anonymised_manuscript', 'pdf');
+		await assert.rejects(site.call('author', 'submit_submission', paper), /upload/);
+		await assert.rejects(site.upload('author', empty, ''));
+		await denied(site.upload('stranger', empty, 'x'));
+		await site.upload('author', empty, 'first');
+		await denied(site.upload('author', empty, 'second'));
+		const late = await site.addFile('author', paper, 'anonymised_manuscript', 'blind');
+		await site.call('author', 'submit_submission', paper);
+		await denied(site.call('author', 'add_file', paper, 'manuscript', 'pdf'));
+		await denied(site.upload('author', late, 'swap'));
+		const cleaned = await site.call('editor', 'add_file', paper, 'anonymised_manuscript', 'pdf');
+		await denied(site.upload('author', cleaned, 'posing as the editor'));
+		await site.upload('editor', cleaned, 'cleaned');
+		await denied(site.run('author', `select app.record_upload('${empty}', 1, 'x')`));
+		await denied(site.run('author', 'select * from app.uploads'));
+	}));
+
+	test('identical files and unknown file types are refused', withSite(async (site) => {
+		const paper = await draft(site);
+		await site.addFile('author', paper, 'manuscript', 'same');
+		await site.addFile('author', paper, 'anonymised_manuscript', 'same');
+		await assert.rejects(site.call('author', 'submit_submission', paper), /identical/);
+		await assert.rejects(site.call('author', 'add_file', paper, 'manuscript', 'exe'), /check constraint/);
+	}));
+
+	test('invisible or reordering names and titles are refused', withSite(async (site) => {
+		for (const bad of ['\u200b\u200b', 'abc\u202e', '   ']) {
+			await assert.rejects(site.call('author', 'create_submission', JOURNAL, bad, '', 'Ada'), /check/);
+			await assert.rejects(site.call('author', 'create_submission', JOURNAL, 'T', '', bad), /check/);
+		}
+		// Joiners are part of ordinary writing in several scripts
+		await site.call('author', 'create_submission', JOURNAL, 'می\u200cشود', '', 'علی');
+	}));
+
+	test('someone who declined or was cancelled can be asked again', withSite(async (site) => {
+		const paper = await submitted(site);
+		const invite = () => site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		const mine = await invite();
+		await assert.rejects(invite(), /already been invited/);
+		await site.call('reviewer1', 'respond_to_invitation', mine, false);
+		assert.equal(await invite(), mine);
+		await site.call('editor', 'cancel_assignment', mine);
+		await invite();
+		await site.call('reviewer1', 'respond_to_invitation', mine, true);
+	}));
+
+	test('only the paper\u2019s editor can move a due date', withSite(async (site) => {
+		const paper = await submitted(site);
+		const mine = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		for (const who of ['reviewer1', 'author', 'otherEditor', 'emailEditor']) {
+			await denied(site.call(who, 'change_due_date', mine, tomorrow()));
+		}
+		await site.call('editor', 'change_due_date', mine, '2099-01-01');
+		await assert.rejects(site.call('editor', 'change_due_date', mine, '2000-01-01'), /today or later/);
+	}));
+
+	test('only invited people from the reviewer list can be asked', withSite(async (site) => {
+		const paper = await submitted(site);
+		await site.db.query('delete from public.reviewer_pool where user_id = $1', [people.otherEditor]);
+		await assert.rejects(site.call('editor', 'invite_reviewer', paper, people.otherEditor, tomorrow()),
+			/reviewer list/);
+	}));
+
+	test('a decision closes open requests and the reviewer keeps only the title', withSite(async (site) => {
+		const paper = await submitted(site);
+		const mine = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', mine, true);
+		await decide(site, 'editor', paper, 'reject', 'No.');
+		assert.deepEqual(await site.run('reviewer1', 'select status from public.review_assignments'),
+			[{status: 'closed'}]);
+		assert.equal(await site.count('reviewer1', 'submissions'), 1);
+		assert.equal(await site.count('reviewer1', 'files'), 0);
+	}));
+
+	test('a declared conflict ends the request and withholds the review', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		const pending = await site.call('editor', 'invite_reviewer', paper, people.stranger, tomorrow());
+		await site.call('stranger', 'declare_conflict', paper);
+		await site.call('reviewer1', 'declare_conflict', paper);
+		const rows = await site.run('editor', 'select status from public.review_assignments where id = $1', [pending]);
+		assert.equal(rows[0].status, 'recused');
+		await decide(site, 'editor', paper, 'revisions', 'Revise.');
+		const feedback = await site.run('author', 'select * from public.author_feedback($1)', [paper]);
+		assert.deepEqual(feedback.map((f) => f.body), ['Revise.', 'To authors from B']);
+	}));
+
+	test('a decision can be taken back until publication', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		await decide(site, 'editor', paper, 'reject', 'Wrong paper.');
+		for (const who of ['author', 'reviewer1', 'otherEditor', 'emailEditor']) {
+			await denied(site.call(who, 'reopen_decision', paper, await versionOf(site, paper)));
+		}
+		await assert.rejects(site.call('editor', 'reopen_decision', paper, 1), /reload/);
+		await site.call('editor', 'reopen_decision', paper, await versionOf(site, paper));
+		assert.deepEqual(await site.run('author', 'select * from public.author_feedback($1)', [paper]), []);
+		await decide(site, 'editor', paper, 'accept', 'Right paper.');
+		await site.call('editor', 'publish', paper, await versionOf(site, paper));
+		await denied(site.call('editor', 'reopen_decision', paper, await versionOf(site, paper)));
+	}));
+
+	test('a paper awaiting revisions can be closed, but not accepted', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		await decide(site, 'editor', paper, 'revisions', 'Revise.');
+		await denied(decide(site, 'editor', paper, 'accept', 'Yes'));
+		await decide(site, 'editor', paper, 'reject', 'Closed: no reply.');
+	}));
+
+	test('accepted text is frozen', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		await decide(site, 'editor', paper, 'accept', 'Yes');
+		await denied(site.call('editor', 'update_submission', paper, await versionOf(site, paper), 'New', ''));
+		await denied(site.call('editor', 'add_file', paper, 'anonymised_manuscript', 'pdf'));
+	}));
+
+	test('a conflicted manager stays blocked until publication', withSite(async (site) => {
+		const paper = await submitted(site);
+		await decide(site, 'editor', paper, 'accept', 'Yes');
+		await site.db.query(`insert into public.conflicts values ($1, $2, 'declared')`, [paper, people.manager]);
+		await assert.rejects(site.call('manager', 'grant_role', JOURNAL, people.stranger, 'editor'), /another manager/);
+		const rows = await site.run('manager', 'select * from public.withheld_submissions($1)', [JOURNAL]);
+		assert.equal(rows.length, 1);
+	}));
+
+	test('a role given by a conflicted manager never opens that paper', withSite(async (site) => {
+		// Appointed before the paper existed
+		await site.call('manager', 'grant_role', JOURNAL, people.stranger, 'editor');
+		const paper = await submitted(site);
+		await site.db.query(`insert into public.conflicts values ($1, $2, 'declared')`, [paper, people.manager]);
+		assert.equal(await site.count('stranger', 'submissions'), 0);
+		await denied(decide(site, 'stranger', paper, 'accept', 'Yes'));
+		assert.equal(await site.count('editor', 'submissions'), 1);
+		await decide(site, 'editor', paper, 'reject', 'No');
+		assert.equal(await site.count('stranger', 'decisions'), 0);
+	}));
+
+	test('a manager\u2019s abandoned draft does not freeze the journal', withSite(async (site) => {
+		await site.call('manager', 'create_submission', JOURNAL, 'Idea', '', 'Boss');
+		await site.call('manager', 'grant_role', JOURNAL, people.stranger, 'editor');
+	}));
+
+	test('an unconfirmed address cannot act on an existing request or draft', withSite(async (site) => {
+		const paper = await submitted(site);
+		const mine = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		const other = await draft(site);
+		await site.db.query('update auth.users set email_confirmed_at = null');
+		await denied(site.call('reviewer1', 'respond_to_invitation', mine, true));
+		await denied(site.call('author', 'add_file', other, 'manuscript', 'pdf'));
+		await denied(site.call('author', 'add_coauthor', other, 'X', 'x@example.org'));
+		await denied(site.call('author', 'submit_submission', other));
 	}));
 });

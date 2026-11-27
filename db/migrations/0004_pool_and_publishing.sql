@@ -3,7 +3,9 @@
 create table public.reviewer_pool (
   journal_id uuid not null references public.journals (id),
   user_id uuid not null references auth.users (id),
-  full_name text not null check (length(trim(full_name)) between 1 and 200),
+  full_name text not null check (length(full_name) <= 200
+    and full_name ~ '[^[:space:]\u200B-\u200F\u2060\uFEFF]'
+    and full_name !~ '[\u202A-\u202E\u2066-\u2069]'),
   primary key (journal_id, user_id)
 );
 
@@ -32,12 +34,13 @@ begin
   return query
     select p.user_id, p.full_name,
       case
-        when exists (select 1 from public.review_assignments a
-                     where a.submission_id = s.id and a.reviewer_id = p.user_id)
-          then 'already invited'
         when exists (select 1 from public.conflicts c
                      where c.submission_id = s.id and c.user_id = p.user_id)
           then 'conflict of interest'
+        when exists (select 1 from public.review_assignments a
+                     where a.submission_id = s.id and a.reviewer_id = p.user_id
+                       and a.status in ('invited', 'accepted', 'submitted'))
+          then 'already invited'
         when app.verified(p.user_id) is not true then 'e-mail not confirmed'
         when p.user_id = auth.uid() or (j.review_model = 'double_anonymous' and exists (
                select 1 from public.journal_roles r

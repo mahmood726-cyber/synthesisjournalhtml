@@ -77,8 +77,12 @@ create function app.can_edit(p_submission uuid) returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   select exists (
     select 1 from public.submissions s
+    join public.journal_roles r on r.journal_id = s.journal_id and r.user_id = auth.uid()
     where s.id = p_submission and s.status <> 'draft'
-      and app.has_role(s.journal_id, array['manager', 'editor']))
+      -- A role given by someone conflicted on this paper does not open it
+      and not exists (select 1 from public.conflicts c
+                      where c.submission_id = s.id and c.user_id = r.granted_by))
+  and app.verified(auth.uid())
   and not app.is_conflicted(p_submission)
   and not exists (
     select 1 from public.review_assignments r
@@ -118,6 +122,21 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
       and app.verified(auth.uid()))
 $$;
 
+-- For the file store's upload policy: only the person who registered a file may
+-- fill it, once, while they are still allowed to change the paper.
+create function app.may_upload(p_path text) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select exists (
+    select 1 from public.files f
+    join app.uploads u on u.file_id = f.id
+    join public.submissions s on s.id = f.submission_id
+    where f.storage_path = p_path and u.registered_by = auth.uid() and u.stored_at is null
+      and ((app.is_author(s.id) and s.status = 'draft')
+        or (app.can_edit(s.id) and s.status in ('submitted', 'under_review')
+            and f.kind = 'anonymised_manuscript')))
+  and app.verified(auth.uid())
+$$;
+
 alter table public.journals enable row level security;
 alter table public.journal_roles enable row level security;
 alter table public.submissions enable row level security;
@@ -144,7 +163,7 @@ create policy read_roles on public.journal_roles for select to authenticated
 
 create policy read_submissions on public.submissions for select to authenticated
   using (app.is_author(id) or app.can_edit(id)
-         or app.is_reviewer(id, array['invited', 'accepted', 'submitted']));
+         or app.is_reviewer(id, array['invited', 'accepted', 'submitted', 'closed']));
 
 -- Reviewers never read this table; see public.author_names() for open models.
 create policy read_authors on public.submission_authors for select to authenticated

@@ -30,6 +30,14 @@ const mutations = {
 		using (app.has_role(journal_id, array['manager','editor']))`,
 	'anyone manages roles': `create or replace function app.has_role(p_journal uuid, p_roles text[]) returns boolean
 		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select auth.uid() is not null'`,
+	'anyone can upload': `create or replace function app.may_upload(p_path text) returns boolean
+		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select true'`,
+	'tainted roles honoured': `create or replace function app.can_edit(p_submission uuid)
+		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp as
+		'select exists (select 1 from public.submissions s where s.id = p_submission and s.status <> ''draft''
+		 and app.has_role(s.journal_id, array[''manager'', ''editor''])) and not app.is_conflicted(p_submission)
+		 and not exists (select 1 from public.review_assignments r where r.submission_id = p_submission
+		 and r.reviewer_id = auth.uid() and r.status not in (''declined'', ''cancelled''))'`,
 	'reviewer list readable': 'grant select on public.reviewer_pool to authenticated',
 	'authors can publish': `create or replace function app.can_edit(p_submission uuid) returns boolean
 		language sql stable security definer set search_path = pg_catalog, pg_temp
