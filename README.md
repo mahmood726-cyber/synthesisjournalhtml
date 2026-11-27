@@ -5,10 +5,14 @@ Early work on a journal system: plain HTML in front of a secure hosted store.
 **What exists:** the access rules for submission, peer review, revision and
 publication; screens for authors, reviewers, editors, managers and the public;
 import of published articles from OJS; an export of the public journal as plain
-web pages, with files for DOAJ and Crossref; and a demo that runs the rules
-inside your browser. See `docs/benchmark.md` for what OJS and Janeway do that this
-does not. Nothing is deployed and it has not been run on a
-hosted service. **Do not put real manuscripts in it.**
+web pages, with files for DOAJ and Crossref; a connection to Supabase (sign-in by
+e-mail, data, file upload and a site build); and a demo that runs the rules inside
+your browser. See `docs/benchmark.md` for what OJS and Janeway do that this does
+not. The connection is tested against a Supabase service started on a build
+server. **Nothing is deployed, no real hosted project has been used, and the new
+code has had no independent review. Do not put real manuscripts in it.**
+
+To put a journal online, see `docs/hosting.md`.
 
 ## Try the demo
 
@@ -26,11 +30,13 @@ everything, including the other people's records, is inside your own browser.
 ## Tests
 
 ```
-npm test             # access rules, in-memory Postgres (about two minutes)
+npm test             # rules and adapters, in-memory Postgres (about two minutes)
+npm run test:hosted  # needs a local Supabase service; runs on GitHub (needs Docker)
 npm run test:ui      # one manuscript's journey in Edge (set BROWSER_CHANNEL=chrome for Chrome)
 npm run test:teeth   # weakens rules in turn; some test must fail for each
 ```
 
 `db/migrations/` holds the rules. `db/local/hosted-shim.sql` imitates a Supabase
-style service for tests and the demo. `app/store.js` is the only part of the
-screens that knows where data lives. See `docs/spec.md` for scope and limits.
+style service for tests and the demo. Only `app/store.js` (demo) and
+`app/hosted-store.js` (hosted) know where data lives. See `docs/spec.md` for scope
+and limits.

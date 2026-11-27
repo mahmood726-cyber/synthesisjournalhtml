@@ -87,16 +87,14 @@ export function createHandler({url, secretKey, fetch = globalThis.fetch, log = c
 			}
 			throw new Error(`storing: ${stored.status} ${detail}`);
 		}
-		let recorded;
-		try {
-			recorded = await rpc('store_record_upload',
-				{p_path: path, p_bytes: bytes.length, p_sha256: sha256}, service);
-		} finally {
-			// Contents without a record are of no use to anyone
-			if (!recorded?.ok) await remove([path]);
-		}
+		// If no clear answer comes back, the record may exist, so the contents stay:
+		// a file without a record is harmless, a record without its file is not
+		const recorded = await rpc('store_record_upload',
+			{p_path: path, p_bytes: bytes.length, p_sha256: sha256}, service);
 		if (!recorded.ok) {
 			const detail = await recorded.text();
+			// Refused outright: contents without a record are of no use to anyone
+			if (recorded.status >= 400 && recorded.status < 500) await remove([path]);
 			if (/not allowed/.test(detail)) return refuse(403, 'not allowed');
 			throw new Error(`recording: ${recorded.status} ${detail}`);
 		}

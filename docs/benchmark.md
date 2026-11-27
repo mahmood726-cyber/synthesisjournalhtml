@@ -2,22 +2,23 @@
 
 **What this is.** A feature comparison. OJS 3.5.0-6 and Janeway 1.8.4 were judged
 from their release source and official documentation; neither was installed or
-run for this. plainjournal was built and tested locally and has **never run on a
-hosted service**, so no row here shows it can yet run a real journal. No tasks
-were timed and no users took part, so nothing here shows it is faster or easier.
+run for this. plainjournal was built and tested locally and on a Supabase service
+started on a build server; it has **never run on a real hosted project**, so no row
+here shows it can yet run a real journal. No tasks were timed and no users took
+part, so nothing here shows it is faster or easier.
 
-"Yes / Partly / No" for plainjournal means: built and covered by local tests.
+"Yes / Partly / No" for plainjournal means: built and covered by tests.
 
 ## Feature by feature
 
 | Need | OJS | Janeway | plainjournal | Note on plainjournal |
 |---|---|---|---|---|
-| Install | PHP, database, web server | Python/Django, database, web server | **Not yet possible** | Aim: hosted store plus static pages. No setup guide or hosted adapter |
-| Sign-in | Yes | Yes | **No** | Needs the hosted service |
+| Install | PHP, database, web server | Python/Django, database, web server | Partly | Supabase plus static pages. Command-line steps; guide not yet tried on a real project |
+| Sign-in | Yes | Yes | Partly | E-mailed link or code; no second factor. Needs an e-mail service |
 | Submission with metadata | Yes | Yes | Yes | Fixed fields; no custom metadata |
 | Revision rounds | Yes | Yes | Yes | |
 | Anonymity models | Three | Four | Partly | Three kinds, fixed when the journal is set up; no screen changes it |
-| Reviewer joins by one-click link | Yes (optional) | Yes (default) | **No** | Needs the hosted service |
+| Reviewer joins by one-click link | Yes (optional) | Yes (default) | **No** | Not built. Reviewers sign in once, then an editor lists them |
 | Automatic e-mail and reminders | Yes | Yes | **No** | Messages are prepared; an editor sends them |
 | Custom review forms | Yes | Yes | No | Not added: two boxes and a recommendation cover the basic need |
 | Conflicts of interest | Partly (statements) | Partly (statements) | Yes | Statements, plus enforced recusal of editors and reviewers. Editor recusal handling was not found in the other two |
@@ -68,8 +69,8 @@ article pages, corrections and retractions, Scholar tags and static site, journa
 statements, affiliations, ORCID, competing interests, funding, reviewer and staff
 management, handling editor, prepared messages.
 
-Still needed before real use, in order: hosted service with sign-in and file
-storage; automatic e-mail; translation. Left out on purpose: payments, plugins, production stages, in-system
+Still needed before real use, in order: a trial on a real hosted project and an
+independent review of the new code; automatic e-mail; translation. Left out on purpose: payments, plugins, production stages, in-system
 discussions, custom review forms.
 
 ## Sources

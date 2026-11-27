@@ -414,16 +414,23 @@ describe('the upload function', () => {
 		assert.equal(looksLike(pdf, 'constructor'), false);
 	});
 
-	test('never overwrites, and removes contents it could not record', async () => {
+	test('never overwrites, and removes contents the database refuses', async () => {
 		assert.equal((await call([json('pdf'), json({error: 'Duplicate'}, 400)])).status, 409);
 		const refused = await call([json('pdf'), json({}), json({message: 'not allowed'}, 403), json({})]);
 		assert.equal(refused.status, 403);
 		assert.equal(refused.asked[3].method, 'DELETE');
-		const broken = await call([json('pdf'), json({}), () => {
+	});
+
+	test('keeps the contents when it cannot tell whether they were recorded', async () => {
+		const dropped = () => {
 			throw new TypeError('fetch failed');
-		}, json({})]);
-		assert.equal(broken.status, 502);
-		assert.equal(broken.asked[3].method, 'DELETE');
+		};
+		// Each list ends at the record request: any delete would be unexpected
+		for (const answer of [dropped, json({message: 'gateway timeout'}, 504)]) {
+			const done = await call([json('pdf'), json({}), answer]);
+			assert.equal(done.status, 502);
+			assert.equal(done.asked.length, 3);
+		}
 	});
 
 	test('a failed tidy-up does not fail the upload', async () => {

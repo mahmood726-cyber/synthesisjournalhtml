@@ -1,7 +1,8 @@
 # plainjournal: specification (working name)
 
-Dated 2026-11-27. Status: step 1 done, and step 2 screens built, both on a local imitation. Nothing
-is deployed; the hosted service part of step 2 is not started.
+Dated 2026-11-27. Status: step 1 done; step 2 screens and Supabase connection
+built and tested against a Supabase service on a build server. Nothing is deployed
+and no real hosted project has been used.
 
 ## Aim
 
@@ -19,7 +20,11 @@ patch. "Better" is claimed only where a measurement or test below shows it.
 | Small functions | Reminders, OAI-PMH, deposits; hold the secrets |
 
 The store enforces every rule. Pages are assumed to be alterable by their user.
-Supabase is the intended first host; it has not been set up or tested.
+Supabase is the first host. Sign-in is by e-mailed link (PKCE) or code. Browsers
+read tables and call functions directly; they can only download from the file
+store. One function (`supabase/functions/upload`) writes to it, after asking the
+database as the person, checking the file and taking its fingerprint. Setup:
+`docs/hosting.md`.
 
 ## Rules the store enforces
 
@@ -56,12 +61,12 @@ Supabase is the intended first host; it has not been set up or tested.
 
 ## Not covered
 
-- Hosted service behaviour: sign-in, two-step verification, file storage
-  policies, the API layer, backups. A hosted file store must enforce
-  `app.may_upload`, call `app.record_upload`, serve private files only to those
-  who can read them and published article files to everyone, check file contents,
-  and clean up replaced files.
-- Sending e-mail (messages are prepared only), account sign-up, invitations.
+- A real hosted project: not yet tried. Two-step verification and backups: not
+  built. The service's own settings (above all "Confirm e-mail" on) are set by
+  hand and nothing checks them.
+- File checks go no further than size and opening bytes; no virus scan. Replaced
+  files are deleted at the next successful upload.
+- Sending e-mail other than sign-in (messages are prepared only); invitations.
 - Hidden author names inside uploaded files, titles, abstracts or replies.
 - Linking a co-author's account to a paper (needs a verified e-mail).
 - Sending files to Crossref or DOAJ (they are built for upload by hand),
@@ -105,8 +110,8 @@ independently reviewed, and no person has reviewed the rules.
 
 | Target | Measure | Status |
 |---|---|---|
-| Rules hold | `npm test`, `npm run test:teeth`, independent review | local: 120 tests and 18 browser tests pass; hosted: not run |
-| Setup under 30 minutes | A non-technical person follows the guide, timed | not started |
+| Rules hold | `npm test`, `npm run test:teeth`, `npm run test:hosted`, independent review | local: 155 tests and 18 browser tests pass; Supabase on a build server: sign-in, one manuscript, import and the built site; not the whole local suite; no real hosted project |
+| Setup under 30 minutes | A non-technical person follows the guide, timed | guide written; nobody has followed it |
 | Submission under 5 minutes | Timed with new users, same task in OJS | not started |
 | Reviewer accepts in 2 actions, phone friendly | Browser test and user trial | not started |
 | Accessibility WCAG 2.2 AA | Automated checks and keyboard review | not started |
@@ -177,7 +182,7 @@ Net-new: all of step 1. No OJS, Janeway or other system's code is copied.
 |---|---|
 | Review models, statuses, roles, recommendations | Fixed in the schema |
 | People, journals, papers in tests | Made up, created per test run |
-| Hosted-service grants and `auth.uid()` | Imitated by `tests/hosted-shim.sql` |
+| Hosted-service grants, `auth.uid()` and file store | Imitated by `db/local/hosted-shim.sql`; real in the build-server test |
 | Comparison table | Fixed text from research on the date above |
 
 A comparison with OJS and Janeway is in `docs/benchmark.md`.
