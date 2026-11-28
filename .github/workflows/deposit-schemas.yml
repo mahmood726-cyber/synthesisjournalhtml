@@ -99,7 +99,10 @@ jobs:
           test -n "$xsl"
           failed=0
           for f in ../xml/jats-*.xml; do
-            xsltproc --nonet --novalid --stringparam style article -o out.xml "$xsl" "$f"
+            # Beside the DTD it names, so that cross-references can be followed
+            dtd="$RUNNER_TEMP/jats/JATS-Publishing-1-3-MathML2-DTD"
+            cp "$f" "$dtd/under-check.xml"
+            xsltproc --nonet --stringparam style article -o out.xml "$xsl" "$dtd/under-check.xml"
             errors=$(xmllint --xpath 'count(//error)' out.xml)
             echo "== $(basename "$f"): $errors errors, $(xmllint --xpath 'count(//warning)' out.xml) warnings"
             xmllint --xpath '//error|//warning' out.xml 2>/dev/null || true

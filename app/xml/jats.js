@@ -193,15 +193,17 @@ function fullTextXml(fullText, {base, graphics, say}) {
 		}
 		let out = escape(item.text);
 		if (!out) return '';
+		const sound = item.link === undefined || LINK.test(item.link);
+		if (!sound) say('A link that is not a web or e-mail address was left as plain words.');
+		// An e-mail address has an element of its own, holding words only; PMC's
+		// checker refuses it as an external link
+		const mail = sound && /^mailto:/i.test(item.link ?? '');
+		if (mail) out = element('email', out, {'xlink:href': item.link});
 		for (const [mark, name] of [['sub', 'sub'], ['sup', 'sup'], ['italic', 'italic'], ['bold', 'bold']]) {
 			if (item[mark]) out = element(name, out);
 		}
-		if (item.link !== undefined) {
-			if (!LINK.test(item.link)) say('A link that is not a web or e-mail address was left as plain words.');
-			else {
-				out = element('ext-link', out, {'ext-link-type': /^mailto:/i.test(item.link) ? 'email' : 'uri',
-					'xlink:href': item.link});
-			}
+		if (item.link !== undefined && sound && !mail) {
+			out = element('ext-link', out, {'ext-link-type': 'uri', 'xlink:href': item.link});
 		}
 		return out;
 	}).join('');
