@@ -47,10 +47,11 @@ export async function openStore({PGlite, loadText, dataDir}) {
 		};
 		const download = async (path) => {
 			// A published article's file is public; anything else needs sight of its record
-			const published = await asUser(userId,
-				'select 1 from public.articles where file_path = $1', [path]);
+			const published = await asUser(userId, `select 1 from public.articles where file_path = $1
+				or $1 in (select p.value from jsonb_each_text(figure_places) p)`, [path]);
 			const visible = published.length ? published : await asUser(userId,
-				'select 1 from public.files where storage_path = $1', [path]);
+				`select 1 from public.files where storage_path = $1
+				 union all select 1 from public.full_text_figures where storage_path = $1`, [path]);
 			if (!visible.length) throw new Error('not allowed');
 			const {rows} = await db.query('select content from demo.files where path = $1', [path]);
 			if (!rows.length) throw new Error('the file is missing');

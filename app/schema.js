@@ -9,6 +9,8 @@ export const TABLES = {
 	conflicts: ['submission_id', 'user_id'],
 	decisions: ['id'],
 	files: ['id'],
+	full_text_figures: ['submission_id', 'name'],
+	full_texts: ['submission_id'],
 	handling: ['submission_id'],
 	issues: ['journal_id', 'volume', 'number'],
 	journal_roles: ['journal_id', 'user_id', 'role'],
@@ -29,12 +31,13 @@ export const TABLES = {
 /** Columns holding a date or a time; the screens expect Date values */
 export const DATE_COLUMNS = new Set([
 	'accepted_at', 'accepted_on', 'at', 'created_at', 'decided_at', 'due_date', 'invited_at',
-	'mail_since', 'published_at', 'received_on', 'recorded_at', 'send_after', 'sent_at', 'submitted_at',
+	'mail_since', 'published_at', 'received_on', 'recorded_at', 'saved_at', 'send_after', 'sent_at', 'submitted_at',
 	'tried_at', 'withdrawn_at',
 ]);
 
 /** Function arguments the database takes as JSON */
-export const JSON_ARGUMENTS = new Set(['p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_details']);
+export const JSON_ARGUMENTS = new Set(['p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_details',
+	'p_full_text']);
 
 /** Functions that return rows; every other function returns one value */
 export const TABLE_FUNCTIONS = new Set([
