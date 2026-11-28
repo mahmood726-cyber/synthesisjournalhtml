@@ -1,5 +1,11 @@
-// Fills in the statements on a submission screen the shortest way.
+// Fills in the names and statements on a submission screen the shortest way.
 export async function fillStatements(page) {
+	// Names in parts, wherever nothing is written yet
+	for (const [end, value] of [['Given', 'Made'], ['Family', 'Up']]) {
+		for (const box of await page.locator(`input[name$="${end}"]:visible`).all()) {
+			if (!await box.inputValue()) await box.fill(value);
+		}
+	}
 	for (const box of await page.getByRole('group', {name: /^What .* did/}).all()) {
 		await box.getByLabel('Writing – original draft').check();
 	}

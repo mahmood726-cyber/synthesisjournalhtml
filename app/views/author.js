@@ -41,13 +41,34 @@ const BLIND_HINT = 'Reviewers see only this copy. Remove names from the text, th
 
 const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
-const PARTS_HINT = 'Indexes such as PubMed ask for a name in two parts. A person with only one name puts it as the family name.';
+const PARTS_HINT = 'Indexes such as PubMed ask for a name in two parts, and we never guess them. Tick the box for a person who has only one name.';
 /** The boxes for a name in parts; `whose` names the person where several are listed */
-const nameBoxes = (prefix, whose = '', values = {}) => [
-	field(`Given names${whose} (optional)`, h('input', {name: `${prefix}Given`, maxlength: 200, dir: 'auto',
-		value: values.given_names ?? ''})),
-	field(`Family name${whose} (optional)`, h('input', {name: `${prefix}Family`, maxlength: 200, dir: 'auto',
-		value: values.family_name ?? ''}))];
+function nameBoxes(prefix, whose = '', values = {}) {
+	const given = h('input', {name: `${prefix}Given`, maxlength: 200, dir: 'auto', value: values.given_names ?? ''});
+	const family = h('input', {name: `${prefix}Family`, maxlength: 200, dir: 'auto', value: values.family_name ?? ''});
+	const whole = String(values.full_name ?? '').trim();
+	const only = h('input', {type: 'checkbox', name: `${prefix}Single`, checked: Boolean(whole)
+		&& [values.family_name, values.given_names].includes(whole) && !(values.family_name && values.given_names)});
+	const parts = [field(`Given names${whose}`, given), field(`Family name${whose}`, family)];
+	// Kept on the box so that text put back by the browser can show the same
+	only.update = () => {
+		for (const [i, control] of [given, family].entries()) {
+			parts[i].hidden = only.checked;
+			control.required = !only.checked;
+		}
+	};
+	only.addEventListener('change', only.update);
+	only.update();
+	return [parts, h('label', {class: 'check'}, only, `Only one name${whose}`)];
+}
+const refreshNames = (form) => form.querySelectorAll('input[name$="Single"]').forEach((box) => box.update());
+
+/** The parts as the boxes of one person hold them; a single name is kept whole */
+function partsOf(box, fullName) {
+	const get = (end) => box.querySelector(`input[name$="${end}"]`);
+	return get('Single').checked ? {given_names: '', family_name: fullName.trim()}
+		: {given_names: get('Given').value, family_name: get('Family').value};
+}
 
 const part = (title, ...fields) => h('div', {class: 'group'}, h('h2', {}, title), fields);
 
@@ -109,9 +130,11 @@ export async function newPaper(ctx) {
 			if (same(full.bytes, blind.bytes)) {
 				throw new Error('the two files are identical; the second must have all names removed');
 			}
-			const people = [me, ...rows.children].map((box, i) => ({
+			const boxes = [me, ...rows.children];
+			const people = boxes.map((box, i) => ({
 				email: i ? coauthors[i - 1].email : ctx.person.email,
 				name: i ? coauthors[i - 1].name : myName, ...readAuthor(box)}));
+			const names = boxes.map((box, i) => partsOf(box, people[i].name));
 			requireRoles(people);
 			const statements = JSON.stringify({...stated.read(form), ...authorsPart(people),
 				checklist: checklist.read(form)});
@@ -127,11 +150,9 @@ export async function newPaper(ctx) {
 					await ctx.store.rpc('describe_submission', {p_submission: id,
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
 						p_authors: JSON.stringify([{email: ctx.person.email,
-							affiliation: data.get('myAffiliation'), orcid: data.get('myOrcid'),
-							given_names: data.get('myGiven'), family_name: data.get('myFamily')},
-						...coauthors.map((c, i) => ({email: c.email,
-							affiliation: data.getAll('coAffiliation')[i], orcid: data.getAll('coOrcid')[i],
-							given_names: data.getAll('coGiven')[i], family_name: data.getAll('coFamily')[i]}))])});
+							affiliation: data.get('myAffiliation'), orcid: data.get('myOrcid'), ...names[0]},
+						...coauthors.map((c, i) => ({email: c.email, affiliation: data.getAll('coAffiliation')[i],
+							orcid: data.getAll('coOrcid')[i], ...names[i + 1]}))])});
 					await ctx.store.rpc('declare_statements', {p_submission: id, p_statements: statements});
 				} catch (error) {
 					error.lead = 'Saved as a draft but not sent.';
@@ -176,6 +197,7 @@ export async function newPaper(ctx) {
 	for (let i = 0; i < earlier; i++) addRow();
 	draft = ctx.keepDraft(form, 'new-submission');
 	stated.refresh();
+	refreshNames(form);
 	return [h('h1', {}, 'New submission'), form];
 }
 
@@ -207,16 +229,19 @@ function detailFields(ctx, authors, statement, current, key) {
 	const people = () => authors.map((a, i) => ({email: a.email, name: a.full_name, ...readAuthor(boxes[i])}));
 	return {
 		view: [h('p', {class: 'muted'}, PARTS_HINT), boxes, stated.view],
-		refresh: stated.refresh,
+		refresh: (form) => {
+			stated.refresh();
+			refreshNames(form);
+		},
+		/** The authors' names, affiliations and ORCIDs, as the database takes them */
+		details: (data) => JSON.stringify(authors.map((a, i) => ({email: a.email,
+			affiliation: data.getAll('affiliation')[i], orcid: data.getAll('orcid')[i],
+			...partsOf(boxes[i], a.full_name)}))),
 		people,
 		/** The statements as the boxes now hold them */
 		statements: (form, more = {}) => JSON.stringify({...stated.read(form), ...authorsPart(people()), ...more}),
 	};
 }
-
-const detailsOf = (data, authors) => JSON.stringify(authors.map((a, i) => ({email: a.email,
-	affiliation: data.getAll('affiliation')[i], orcid: data.getAll('orcid')[i],
-	given_names: data.getAll('authorGiven')[i], family_name: data.getAll('authorFamily')[i]})));
 
 /** Keeps typed details through redraws; a change of authors starts them afresh */
 const detailsKey = (form, paper, authors) => `${form}.${paper.id}.${authors.map((a) => a.email).join(',')}`;
@@ -229,7 +254,7 @@ function detailsForm(ctx, paper, authors, statement, current) {
 	const save = async () => {
 		const data = new FormData(form);
 		await ctx.store.rpc('describe_submission', {p_submission: paper.id,
-			p_authors: detailsOf(data, authors), p_competing: data.get('competing'),
+			p_authors: details.details(data), p_competing: data.get('competing'),
 			p_funding: data.get('funding')});
 		await ctx.store.rpc('declare_statements', {p_submission: paper.id,
 			p_statements: details.statements(form, {checklist: checklist.read(form)})});
@@ -243,7 +268,7 @@ function detailsForm(ctx, paper, authors, statement, current) {
 		// Saved as far as it is filled in; sending asks for the rest
 		h('button', {type: 'submit', class: 'quiet', formnovalidate: true}, 'Save author details and statements'));
 	draft = ctx.keepDraft(form, key);
-	details.refresh();
+	details.refresh(form);
 	return {form, save, draft: () => draft, view: [h('h2', {}, 'Author details and statements'), form]};
 }
 
@@ -325,6 +350,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current) {
 			}
 			requireRoles(details.people());
 			const statements = details.statements(form);
+			const listed = details.details(data);
 			ctx.confirm(`Send the revised version of \u201c${data.get('title')}\u201d with ${files[0].name} and ${files[1].name}? You cannot change it after sending.`,
 				'Send revised version',
 				() => ctx.attempt(async () => {
@@ -334,7 +360,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current) {
 					await ctx.store.rpc('submit_revision', {p_submission: id, p_title: data.get('title'),
 						p_abstract: data.get('abstract'), p_response: data.get('response'),
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
-						p_authors: detailsOf(data, authors), ...chosen});
+						p_authors: listed, ...chosen});
 				}, {done: 'Revised version sent.', draft}));
 		}, {stay: true});
 	}},
@@ -348,7 +374,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current) {
 		field('Revised manuscript with names removed', fileInput('anonymised'), BLIND_HINT),
 		h('button', {type: 'submit'}, 'Check and send revision'));
 	draft = ctx.keepDraft(form, key);
-	details.refresh();
+	details.refresh(form);
 	return [h('h2', {}, 'Send your revised version'), form];
 }
 

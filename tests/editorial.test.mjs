@@ -27,12 +27,17 @@ const save = async (name, xml) => {
 	await writeFile(`${process.env.XML_OUT}/${name}.xml`, xml);
 };
 
-/** A draft by "author" with both files and nothing stated yet */
-async function draft(site, {coauthor = true} = {}) {
+const names = (site, paper, list) => site.call('author', 'describe_submission', paper, JSON.stringify(list), '', '');
+/** A draft by "author" with both files, names in parts and nothing stated yet */
+async function draft(site, {parts = true} = {}) {
 	const paper = await site.call('author', 'create_submission', JOURNAL, 'A made-up trial', 'Abstract', 'Ada Author',
-		JSON.stringify(coauthor ? [{name: 'Sam Second', email: 'sam@example.org'}] : []));
+		JSON.stringify([{name: 'Sam Second', email: 'sam@example.org'}]));
 	await site.addFile('author', paper, 'manuscript');
 	await site.addFile('author', paper, 'anonymised_manuscript');
+	if (parts) {
+		await names(site, paper, [{email: site.email('author'), given_names: 'Ada', family_name: 'Author'},
+			{email: 'sam@example.org', given_names: 'Sam', family_name: 'Second'}]);
+	}
 	return paper;
 }
 const emails = (site) => [site.email('author'), 'sam@example.org'];
@@ -50,6 +55,41 @@ const telling = (site) => statements(emails(site), {
 	publish_email: true,
 	contributions: {[site.email('author')]: ['writing-original-draft', 'conceptualization'],
 		'sam@example.org': ['supervision']},
+});
+
+describe('names in parts', () => {
+	test('each author has a family name, or is said to have only one name', withSite(async (site) => {
+		const paper = await draft(site, {parts: false});
+		await declare(site, 'author', paper);
+		const send = () => site.call('author', 'submit_submission', paper);
+		const first = site.email('author');
+		const said = (email, parts) => names(site, paper, [{email, ...parts}]);
+		await assert.rejects(send(), /family name of Ada Author, or say/);
+		await said(first, {given_names: 'Ada', family_name: ''});
+		await assert.rejects(send(), /Ada Author/);
+		await said(first, {given_names: '', family_name: 'Author'});
+		await assert.rejects(send(), /Ada Author/);
+		await said(first, {given_names: 'Ada', family_name: 'Author'});
+		await assert.rejects(send(), /Sam Second/);
+		// A single name is recorded whole, and nothing is split
+		await said('sam@example.org', {given_names: '', family_name: 'Sam  Second'});
+		await send();
+		const row = await one(site, 'select given_names, family_name from public.submission_authors where email = $1',
+			['sam@example.org']);
+		assert.deepEqual([row.given_names, row.family_name], [null, 'Sam  Second']);
+	}));
+
+	test('a revision asks for them where an older manuscript lacks them', withSite(async (site) => {
+		const paper = await submitted(site);
+		await decide(site, 'editor', paper, 'revisions', 'Again.');
+		await site.db.query('update public.submission_authors set family_name = null, given_names = null');
+		await site.addFile('author', paper, 'manuscript', 'v2');
+		await site.addFile('author', paper, 'anonymised_manuscript', 'v2 blind');
+		await assert.rejects(site.call('author', 'submit_revision', paper, 'T', 'A', 'Done'), /family name/);
+		await site.call('author', 'submit_revision', paper, 'T', 'A', 'Done', '', '', JSON.stringify(
+			[site.email('author'), site.email('editorAuthor'), site.email('emailEditor')]
+				.map((email) => ({email, given_names: 'Made', family_name: 'Up'}))));
+	}));
 });
 
 describe('statements asked at submission', () => {
@@ -91,6 +131,7 @@ describe('statements asked at submission', () => {
 	test('the anonymised-copy item is asked only where reviewers must not know', withSite(async (site) => {
 		const paper = await site.call('author', 'create_submission', JOURNAL, 'Open', 'A', 'Ada Author');
 		await site.addFile('author', paper, 'manuscript');
+		await names(site, paper, [{email: site.email('author'), given_names: 'Ada', family_name: 'Author'}]);
 		await declare(site, 'author', paper, {checklist: ['original', 'approved']});
 		await site.call('author', 'submit_submission', paper);
 	}, {model: 'open'}));
@@ -419,14 +460,13 @@ describe('updating a journal that is in use', () => {
 			assert.deepEqual([old.ethics_statement, old.funders, old.corresponding], [null, [], null]);
 			// Accepted before the update: published without statements
 			await publishPaper(site, 'editor', accepted);
-			// A draft states them before it goes
-			await assert.rejects(site.call('author', 'submit_submission', waiting), /statements|family name/);
+			// A draft states them, and names in parts, before it goes
+			await assert.rejects(site.call('author', 'submit_submission', waiting), /statements/);
 			await site.send('author', waiting);
 			// So does a revision, once
 			await site.addFile('author', revising, 'manuscript', 'second');
 			await site.addFile('author', revising, 'anonymised_manuscript', 'second blind');
-			await assert.rejects(site.call('author', 'submit_revision', revising, 'T', 'A', 'Done'),
-				/statements|family name/);
+			await assert.rejects(site.call('author', 'submit_revision', revising, 'T', 'A', 'Done'), /statements/);
 			await site.ready('author', revising);
 			await site.call('author', 'submit_revision', revising, 'T', 'A', 'Done');
 			await decide(site, 'editor', revising, 'accept', 'Yes.');

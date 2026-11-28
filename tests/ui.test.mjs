@@ -449,7 +449,8 @@ test('a manager downloads the files indexes take, and sees what is missing', asy
 	assert.equal(pubmed.name, 'pubmed.xml');
 	assert.match(pubmed.bytes.toString(), /<LastName>Example<\/LastName>/);
 	await page.getByText('in the PubMed file.').waitFor();
-	await page.getByText('Left out:').waitFor();
+	// An article reviewed here has its authors' names in parts, so it goes too
+	assert.match(pubmed.bytes.toString(), /<FirstName>Mina<\/FirstName><LastName>Teacher<\/LastName>/);
 });
 
 test('an author sends a revision and the reviewer sees the new version', async () => {

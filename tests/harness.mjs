@@ -116,7 +116,12 @@ async function peopled(db, model) {
 	};
 	const site = {db, run, call, count, email, upload, addFile, close: () => db.close()};
 	/** Fills in what an author must before a version can be sent */
-	site.ready = (who, paper) => declare(site, who, paper);
+	site.ready = async (who, paper) => {
+		// Anyone not yet named in parts is recorded as having only one name
+		await db.query(`update public.submission_authors set family_name = full_name
+			where submission_id = $1 and given_names is null and family_name is null`, [paper]);
+		await declare(site, who, paper);
+	};
 	/** States what an author must, then sends the manuscript */
 	site.send = async (who, paper) => {
 		await site.ready(who, paper);
@@ -145,6 +150,13 @@ export async function declare(site, who, paper, changes) {
 /** The same through a store, as the screens do it */
 export async function statementsVia(store, paper, changes) {
 	const authors = await store.select('submission_authors', {submission_id: paper});
+	if (authors.some((a) => !a.given_names && !a.family_name)) {
+		const [kept] = await store.select('statements', {submission_id: paper});
+		await store.rpc('describe_submission', {p_submission: paper,
+			p_competing: kept?.competing_interests ?? '', p_funding: kept?.funding ?? '',
+			p_authors: JSON.stringify(authors.map((a) => ({email: a.email, affiliation: a.affiliation, orcid: a.orcid,
+				...(a.given_names || a.family_name ? {} : {family_name: a.full_name})})))});
+	}
 	await store.rpc('declare_statements', {p_submission: paper, p_statements: JSON.stringify(
 		statements(authors.sort((a, b) => a.position - b.position).map((a) => a.email), changes))});
 }

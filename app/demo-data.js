@@ -61,6 +61,13 @@ export async function seed({db, session}) {
 				{p_submission: submission, p_kind: kind, p_extension: 'txt'});
 			await author.upload(path, text(`${title}\n(${label}; invented demonstration text)\n\n${abstract}\n`));
 		}
+		// The first word as the given name suits these invented names only
+		const everyone = [[person.name, person.email], ...coauthors];
+		await author.rpc('describe_submission', {p_submission: submission, p_competing: 'None.', p_funding: '',
+			p_authors: JSON.stringify(everyone.map(([name, email]) => {
+				const [given, ...rest] = name.split(' ');
+				return {email, given_names: given, family_name: rest.join(' ')};
+			}))});
 		await author.rpc('declare_statements', {p_submission: submission,
 			p_statements: statements([person.email, ...coauthors.map(([, email]) => email)], stated)});
 		await author.rpc('submit_submission', {p_submission: submission});

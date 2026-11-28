@@ -1018,6 +1018,8 @@ describe('using up what the server has', () => {
 			assert.equal(await on.put(where, pdf(kind), writer), 200);
 		}
 		const [me] = (await on.send('select', {table: 'submission_authors', where: {submission_id: paper}}, writer)).rows;
+		await rpc(writer, 'describe_submission', {p_submission: paper, p_competing: 'None', p_funding: '',
+			p_authors: JSON.stringify([{email: me.email, family_name: 'Ada'}])});
 		await rpc(writer, 'declare_statements',
 			{p_submission: paper, p_statements: JSON.stringify(statements([me.email]))});
 		await rpc(writer, 'submit_submission', {p_submission: paper});
