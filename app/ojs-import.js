@@ -33,8 +33,9 @@ function orcid(value) {
 }
 
 function author(node, locale, DOMParser) {
-	const name = [localised(node, 'givenname', locale), localised(node, 'familyname', locale)]
-		.filter(Boolean).join(' ');
+	// The export holds the two parts of a name apart, so both are kept
+	const [given, family] = ['givenname', 'familyname'].map((part) => localised(node, part, locale));
+	const name = [given, family].filter(Boolean).join(' ');
 	// 3.5 writes <affiliation><name/></affiliation> or <rorAffiliation>; older
 	// releases write the text straight into <affiliation>
 	const affiliations = [...children(node, 'affiliation'), ...children(node, 'rorAffiliation')]
@@ -43,6 +44,8 @@ function author(node, locale, DOMParser) {
 	const email = text(child(node, 'email')).toLowerCase();
 	return {
 		name: plain(name, DOMParser),
+		givenNames: plain(given, DOMParser),
+		familyName: plain(family, DOMParser),
 		email: /^[!-~]+@[!-~]+$/.test(email) ? email : '',
 		affiliation: [...new Set(affiliations)].join('; ').slice(0, 300),
 		orcid: orcid(text(child(node, 'orcid'))),

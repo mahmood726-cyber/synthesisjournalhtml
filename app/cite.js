@@ -1,14 +1,21 @@
 // A citation file (RIS) that reference managers such as Zotero and EndNote read.
-// Names are given as the journal holds them: which part is the family name is not
-// guessed.
+// A name is written "family, given" only where both are recorded; otherwise as
+// the journal holds it: which part is the family name is not guessed.
+import {authorsOf, nameParts} from './xml/common.js';
 const line = (value) => String(value ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim();
+
+const author = (record) => {
+	const {kind, family, given} = nameParts(record);
+	if (kind === 'both') return `${family}, ${given}`;
+	return kind === 'single' ? family : record.name;
+};
 
 export function ris(journal, article, address) {
 	const date = article.published_at ? new Date(article.published_at).toISOString().slice(0, 10) : '';
 	const rows = [
 		['TY', 'JOUR'],
 		['TI', article.title],
-		...article.authors.map((name) => ['AU', name]),
+		...authorsOf(article).map((record) => ['AU', author(record)]),
 		['JO', journal.name],
 		['VL', article.volume],
 		['IS', article.issue],
