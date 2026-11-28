@@ -26,6 +26,7 @@ export const TABLES = {
 	reviews: ['assignment_id'],
 	revisions: ['submission_id', 'round'],
 	rounds: ['submission_id', 'round'],
+	screenings: ['id'],
 	sections: ['id'],
 	statements: ['submission_id'],
 	submission_authors: ['submission_id', 'position'],

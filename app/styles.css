@@ -258,7 +258,7 @@ legend { font-weight: 650; padding-inline: 0.35rem; }
 .check { display: flex; align-items: center; gap: 0.45rem; min-height: 2.75rem; }
 .check input { flex: none; }
 /* The fourteen contribution roles, in as many columns as fit */
-fieldset.roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0 1rem; width: 100%; }
+fieldset.roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: 0 1rem; width: 100%; }
 .me, .funders, .checklist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; justify-items: start; width: 100%; }
 .checklist { gap: 0; }
 .for-editor { width: 100%; }

@@ -110,6 +110,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.publish',
 		'public.queue_reminders',
 		'public.record_decision',
+		'public.record_screening',
 		'public.remove_coauthor',
 		'public.remove_reviewer',
 		'public.reopen_decision',

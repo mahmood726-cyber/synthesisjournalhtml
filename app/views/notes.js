@@ -47,16 +47,19 @@ export function noteFields(lists, letter = '', draft = {}) {
 	const cover = h('textarea', {name: 'coverLetter', rows: 6, maxlength: 20000, dir: 'auto', value: letter});
 	const suggested = people('suggested', 'Suggested', true, lists?.suggested, draft.suggestedName?.length);
 	const opposed = people('opposed', 'Opposed', false, lists?.opposed, draft.opposedName?.length);
-	const filled = Boolean(letter) || suggested.count() + opposed.count() > 0;
+	const filled = Boolean(letter || draft.coverLetter?.[0]) || suggested.count() + opposed.count() > 0;
+	const view = h('details', {class: 'for-editor', open: filled},
+		h('summary', {}, 'Cover letter, and reviewers to suggest or oppose'),
+		h('p', {class: 'muted'}, 'Only the editors read these. Reviewers never see them, and they are not published.'),
+		field('Cover letter to the editor (optional)', cover),
+		h('p', {}, 'Suggest people able to judge the work who have no close tie to you.'),
+		suggested.view,
+		h('p', {}, 'Name anyone who should not review it, and say why. The editor decides.'),
+		opposed.view);
+	// A box at fault inside a closed part could not be pointed at, so it opens
+	view.addEventListener('invalid', () => { view.open = true; }, true);
 	return {
-		view: h('details', {class: 'for-editor', open: filled},
-			h('summary', {}, 'Cover letter, and reviewers to suggest or oppose'),
-			h('p', {class: 'muted'}, 'Only the editors read these. Reviewers never see them, and they are not published.'),
-			field('Cover letter to the editor (optional)', cover),
-			h('p', {}, 'Suggest people able to judge the work who have no close tie to you.'),
-			suggested.view,
-			h('p', {}, 'Name anyone who should not review it, and say why. The editor decides.'),
-			opposed.view),
+		view,
 		/** As the arguments the database takes */
 		read: () => ({p_cover_letter: cover.value.trim(), p_suggested: JSON.stringify(suggested.read()),
 			p_opposed: JSON.stringify(opposed.read())}),

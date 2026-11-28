@@ -87,7 +87,7 @@ export async function wordingPage(ctx) {
 		questions.map((q) => questionForm(ctx, q, questions.length)),
 		questionForm(ctx, null, questions.length),
 		h('h2', {}, 'Decision letters'),
-		h('p', {class: 'muted'}, 'Offered to the editor when a decision is chosen, to change before sending. Write {title}, {number} or {journal} for the manuscript’s title and number or the journal’s name. The editor is asked to replace [Editor’s points] and [Main reasons].'),
+		h('p', {class: 'muted'}, 'Offered to the editor when a decision is chosen, to change before sending. Write {number} or {journal} for the manuscript’s number or the journal’s name. The title is not filled in, because the letter goes to every address the submitter listed. The editor is asked to replace [Editor’s points] and [Main reasons].'),
 		Object.keys(STANDARD_LETTERS).map((decision) => letterForm(ctx, decision,
 			letters.find((t) => t.decision === decision))),
 		h('h2', {}, 'Wording of e-mails'),

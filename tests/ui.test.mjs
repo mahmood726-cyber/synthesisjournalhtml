@@ -96,6 +96,15 @@ test('an editor invites a reviewer from the desk', async () => {
 	await page.getByRole('link', {name: 'Show open manuscripts'}).click();
 	await page.getByRole('link', {name: TITLE}).click();
 	const reviewer = page.getByLabel('Reviewer', {exact: true});
+	// The desk check, with what the authors stated beside it
+	await page.getByText('The authors state: Not applicable', {exact: false}).first().waitFor();
+	await page.getByLabel('Is it within the journal’s scope?').selectOption('yes');
+	await page.getByLabel('Is a fitting ethics statement present?').selectOption('yes');
+	await page.getByLabel('Is the copy for reviewers free of names?').selectOption('yes');
+	await page.getByLabel('If it is a trial, is it registered?').selectOption('not_applicable');
+	await page.getByRole('button', {name: 'Record desk check'}).click();
+	await message('Desk check recorded.');
+	await page.getByText(/^Desk check, recorded/).waitFor();
 	// The editor reads the cover letter and is told whom the authors oppose
 	await page.getByText('COVER-LETTER for the editor only.').waitFor();
 	await reviewer.selectOption({label: 'Li Reviewer (the authors ask that they do not review)'});
@@ -150,7 +159,9 @@ test('the editor accepts and publishes', async () => {
 	await page.getByText(/^Manuscript DEMO-\d{4}-\d{4}$/).waitFor();
 	// The journal's letter is offered, filled in, and gaps must be closed
 	await page.getByLabel('Decision', {exact: true}).selectOption('reject');
-	assert.match(await page.getByLabel('Letter to the authors').inputValue(), new RegExp(`“${TITLE}” \\(manuscript DEMO-`));
+	const offered = await page.getByLabel('Letter to the authors').inputValue();
+	assert.match(offered, /your manuscript DEMO-\d{4}-\d{4} to Journal of Imagined Medicine/);
+	assert.ok(!offered.includes(TITLE));
 	await page.getByRole('button', {name: 'Record decision'}).click();
 	await message('still says [Main reasons]');
 	await page.getByLabel('Decision', {exact: true}).selectOption('accept');

@@ -491,20 +491,73 @@ describe('decision letters', () => {
 		await assert.rejects(keep(site, 'manager', 'accept', 'x'), /another manager/);
 	}));
 
-	test('are filled in with the manuscript’s own details', () => {
-		const details = {title: 'A {journal} trial', number: 'J-2026-0001', journal: 'J'};
-		assert.equal(fillLetter('{number}: {title} in {journal}. {other}', details),
-			'J-2026-0001: A {journal} trial in J. {other}');
-		assert.equal(fillLetter('{number}', {title: 'T', journal: 'J'}), 'not numbered');
+	test('are filled in with the number and the journal, never the submitter’s words', () => {
+		const details = {title: 'CHEAP PILLS', number: 'J-2026-0001', journal: 'J'};
+		assert.equal(fillLetter('{number} in {journal}. {title} {other}', details),
+			'J-2026-0001 in J. {title} {other}');
+		assert.equal(fillLetter('{number}', {journal: 'J'}), '(not numbered)');
 		assert.equal(wordingFor([], 'accept'), STANDARD_LETTERS.accept);
 		assert.equal(wordingFor([{decision: 'accept', body: 'Own'}], 'accept'), 'Own');
 		for (const decision of ['accept', 'revisions', 'reject']) {
-			assert.doesNotMatch(fillLetter(STANDARD_LETTERS[decision], details), /\{(title|number)\}/);
+			assert.doesNotMatch(fillLetter(STANDARD_LETTERS[decision], details), /\{|PILLS/);
 		}
 		assert.equal(unfinished(STANDARD_LETTERS.reject), '[Main reasons]');
 		assert.equal(unfinished(STANDARD_LETTERS.revisions), '[Editor’s points]');
 		assert.equal(unfinished(STANDARD_LETTERS.accept), null);
 	});
+});
+
+describe('the desk check', () => {
+	const check = (site, who, paper, scope = 'yes', ethics = 'yes', anonymised = 'yes', registration = 'not_applicable',
+		note_ = '') => site.call(who, 'record_screening', paper, scope, ethics, anonymised, registration, note_);
+
+	test('is recorded by the paper’s editors and goes into the decision record', withSite(async (site) => {
+		const paper = await submitted(site);
+		await check(site, 'editor', paper, 'yes', 'no', 'yes', 'not_applicable', ' SECRET-DESK note ');
+		await check(site, 'manager', paper);
+		const rows = await site.run('editor', 'select * from public.screenings order by recorded_at');
+		assert.deepEqual(rows.map((r) => [r.round, r.ethics, r.note, r.recorded_by]),
+			[[1, 'no', 'SECRET-DESK note', people.editor], [1, 'yes', '', people.manager]]);
+		const [entry] = await site.run('manager', `select action, actor from public.audit_log
+			where action like 'desk check%' order by at limit 1`);
+		assert.equal(entry.action, 'desk check of version 1: in scope yes, ethics statement no, anonymised copy yes, '
+			+ 'trial registration not applicable');
+		assert.equal(entry.actor, people.editor);
+	}));
+
+	test('authors, reviewers and conflicted editors neither make nor read it', withSite(async (site) => {
+		const paper = await submitted(site);
+		const assignment = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', assignment, true);
+		await check(site, 'editor', paper, 'yes', 'yes', 'yes', 'yes', 'SECRET-DESK');
+		for (const who of ['author', 'editorAuthor', 'emailEditor', 'reviewer1', 'stranger', 'otherEditor']) {
+			await denied(check(site, who, paper));
+			assert.equal(await site.count(who, 'screenings'), 0, who);
+		}
+		await denied(check(site, null, paper));
+		await denied(site.count(null, 'screenings'));
+		assert.doesNotMatch(await everythingSeen(site, 'author', paper), /SECRET-DESK|desk check/);
+		assert.doesNotMatch(await everythingSeen(site, 'reviewer1', paper), /SECRET-DESK|desk check/);
+		await denied(site.run('editor', 'delete from public.screenings'));
+	}));
+
+	test('asks every question, and only while the paper is being considered', withSite(async (site) => {
+		const unsent = await draft(site);
+		await denied(check(site, 'editor', unsent));
+		const paper = await submitted(site);
+		for (const bad of [['maybe'], [null], ['yes', ''], ['not_applicable'], ['yes', 'yes', 'yes', null]]) {
+			await assert.rejects(check(site, 'editor', paper, ...bad), /each question/, JSON.stringify(bad));
+		}
+		await assert.rejects(check(site, 'editor', paper, 'yes', 'yes', 'not_applicable'), /free of names/);
+		await assert.rejects(check(site, 'editor', paper, 'yes', 'yes', 'yes', 'yes', 'x'.repeat(5001)), /5,000/);
+		await decide(site, 'editor', paper, 'reject', 'No.');
+		await denied(check(site, 'editor', paper));
+	}));
+
+	test('an open journal has no anonymised copy to check', withSite(async (site) => {
+		const paper = await submitted(site);
+		await check(site, 'editor', paper, 'yes', 'not_applicable', 'not_applicable', 'no');
+	}, {model: 'open'}));
 });
 
 /** Every row and answer a person can get from the journal, as one text */

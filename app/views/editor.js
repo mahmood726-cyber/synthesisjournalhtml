@@ -8,6 +8,7 @@ import {notesView, latestNotes} from './notes.js';
 import {namedIn, suggestReviewers} from '../reviewer-finding.js';
 import {suggestionList} from './finding.js';
 import {fillLetter, wordingFor, unfinished} from '../letters.js';
+import {screeningSection, screeningFor} from './screening.js';
 import {tabs} from './manage.js';
 
 const PAGE = 50;
@@ -145,7 +146,7 @@ function whose(paper) {
 }
 
 /** What the editor can do next on one manuscript */
-function nextStep(paper) {
+function nextStep(paper, unchecked) {
 	const jump = (id, label) => h('button', {type: 'button', onclick: () => goTo(id)}, label);
 	const need = paper.need;
 	if (need?.late) {
@@ -156,7 +157,10 @@ function nextStep(paper) {
 		return step('Accepted. Upload the final file, then publish.', {action: jump('publish', 'Go to publishing')});
 	}
 	if (need?.rank === 2) return step('The reviews are in.', {action: jump('decide', 'Write the decision')});
-	if (need) return step(`${need.text}.`, {action: jump('invite', 'Choose a reviewer')});
+	if (need) {
+		return step(unchecked ? `${need.text}. Check it at the desk first.` : `${need.text}.`,
+			{action: [unchecked && jump('screen', 'Go to the desk check'), jump('invite', 'Choose a reviewer')]});
+	}
 	if (paper.shown === 'revisions_requested') {
 		return step('Waiting for the authors’ revised version.', {waiting: true});
 	}
@@ -203,7 +207,7 @@ function decisionForm(ctx, paper, received, templates) {
 	const now = new Set(paper.reviews.filter((a) => a.round === paper.round).map((a) => a.id));
 	const choices = paper.status === 'revisions_requested' ? ['reject'] : Object.keys(OUTCOME);
 	const prepared = (choice) => fillLetter(wordingFor(templates, choice),
-		{title: paper.title, number: paper.manuscript_number, journal: ctx.journal.name});
+		{number: paper.manuscript_number, journal: ctx.journal.name});
 	let draft;
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
@@ -358,6 +362,7 @@ export async function editorPaper(ctx, id) {
 	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 	const talk = await discussion(ctx, id, 'editors');
 	const templates = await ctx.store.select('decision_templates', {journal_id: ctx.journal.id});
+	const screenings = await ctx.store.select('screenings', {submission_id: id});
 	const stated = statementsFor(await ctx.store.select('declarations', {submission_id: id}), paper.round);
 	const kept = await ctx.store.select('editor_notes', {submission_id: id});
 	const [fullText] = await ctx.store.select('full_texts', {submission_id: id});
@@ -438,6 +443,7 @@ export async function editorPaper(ctx, id) {
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			heading(`The authors\u2019 reply with version ${r.round}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
+		screeningSection(ctx, paper, authors, stated, screenings),
 		heading(paper.round > 1 ? `Reviewers of version ${paper.round}` : 'Reviewers', 'reviewers'),
 		thisRound.length === 0 && empty('No reviewer has been invited for this version yet.'),
 		rows(thisRound),
@@ -507,7 +513,8 @@ export async function editorPaper(ctx, id) {
 		statusMark(paper.shown),
 		paper.manuscript_number && h('p', {class: 'muted'}, `Manuscript ${paper.manuscript_number}`),
 		track(paper.shown),
-		nextStep(paper),
+		nextStep(paper, canInvite && !screeningFor(screenings, paper.round)
+			&& !paper.reviews.some((a) => a.round === paper.round)),
 		h('div', {class: 'layout'}, h('div', {}, work), h('aside', {class: 'side', 'aria-label': 'Files and details'}, particulars)),
 	];
 }

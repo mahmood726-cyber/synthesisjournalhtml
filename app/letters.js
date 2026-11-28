@@ -1,10 +1,14 @@
 // Decision letters: the standard wording, the journal's own, and filling in the
-// manuscript's details. No browser needed.
+// manuscript's number. No browser needed.
+//
+// A title is never filled in. The letter is e-mailed to every address the
+// submitter listed, and until an address is confirmed it must be sent nothing the
+// submitter wrote (see docs/security-review-2026-11-28.md).
 
 export const STANDARD_LETTERS = {
 	accept: `Dear authors,
 
-We are pleased to accept “{title}” (manuscript {number}) for publication in {journal}.
+We are pleased to accept your manuscript {number} for publication in {journal}.
 
 We will be in touch if anything is needed to prepare it. Please do not submit it elsewhere.
 
@@ -12,7 +16,7 @@ With thanks for choosing {journal},
 The editors`,
 	revisions: `Dear authors,
 
-Thank you for sending “{title}” (manuscript {number}) to {journal}. We would like to consider a revised version.
+Thank you for sending your manuscript {number} to {journal}. We would like to consider a revised version.
 
 Please answer each of the reviewers’ comments below, and the points that follow, in your reply: say what you changed, or why you did not.
 
@@ -23,7 +27,7 @@ A request for revisions is not a promise of acceptance.
 The editors`,
 	reject: `Dear authors,
 
-Thank you for sending “{title}” (manuscript {number}) to {journal}. We are sorry that we cannot publish it.
+Thank you for sending your manuscript {number} to {journal}. We are sorry that we cannot publish it.
 
 [Main reasons]
 
@@ -39,10 +43,10 @@ export const LETTER_NAMES = {accept: 'Letter accepting a manuscript', revisions:
 export const wordingFor = (templates, decision) =>
 	templates.find((t) => t.decision === decision)?.body ?? STANDARD_LETTERS[decision] ?? '';
 
-/** Fills in {title}, {number} and {journal}; anything else is left as written */
-export function fillLetter(template, {title, number, journal}) {
-	const known = {title, number: number ?? 'not numbered', journal};
-	return String(template ?? '').replace(/\{(title|number|journal)\}/g, (whole, key) => String(known[key] ?? ''));
+/** Fills in {number} and {journal}; anything else is left as written */
+export function fillLetter(template, {number, journal}) {
+	const known = {number: number ?? '(not numbered)', journal};
+	return String(template ?? '').replace(/\{(number|journal)\}/g, (whole, key) => String(known[key] ?? ''));
 }
 
 /** Words left in square brackets for the editor to replace */
