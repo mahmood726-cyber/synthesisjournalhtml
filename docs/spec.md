@@ -139,8 +139,9 @@ manager.
   when an editor decides or sends a message. Those messages carry the editor's
   text and the journal's address even where the co-author never agreed to be
   listed.
-- A manuscript that already listed more than 100 authors when the limit arrived
-  keeps them all, and messages prepared before then keep their wording.
+- A manuscript already sent in with more than 100 authors when the limit arrived
+  keeps them all (a draft must be shortened before it is sent), and messages
+  prepared before then keep their wording.
 - A message already taken for sending goes out even if its reader loses access in
   the moment before it leaves.
 - A manager who reviews a paper can still be told, by a refusal to remove a
@@ -148,8 +149,8 @@ manager.
 - A manager conflicted on an open paper can still switch automatic e-mail off or
   on, and any manager can rename a section after a paper in it was accepted.
 - With a single manager, a paper of their own stops them changing the journal's
-  name, contact address, e-mail wording and review questions until it is decided
-  against or published.
+  name, contact address, e-mail wording and review questions until it is
+  rejected, withdrawn or published.
 - The authors' screen does not yet offer section or keywords with a revision,
   though the rules accept them.
 - A conflict hidden behind a different e-mail address and not declared.
