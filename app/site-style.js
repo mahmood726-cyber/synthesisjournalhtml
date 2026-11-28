@@ -3,7 +3,7 @@
 // system's sans.
 export const STYLE = `:root{
   --paper:#fff;--ink:#17262e;--soft:#4e636d;--deep:#0b5963;--on-deep:#fff;--bright:#00879e;
-  --mist:#eef5f6;--rule:#cbdcdf;--warn:#a8322d;--warn-mist:#fbeceb;
+  --mist:#eef5f6;--band:#0b5963;--rule:#cbdcdf;--warn:#a8322d;--warn-mist:#fbeceb;
   --serif:Constantia,Charter,"Bitstream Charter","Source Serif 4","Source Serif Pro",Cambria,Georgia,serif;
   --sans:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
   color-scheme:light dark}
@@ -22,15 +22,16 @@ h1,h2,h3{line-height:1.22;text-wrap:balance;overflow-wrap:anywhere}
 .skip:focus{inset-inline-start:.75rem;inset-block-start:.75rem;background:var(--paper);padding:.5rem .9rem;z-index:2}
 
 .top,.foot,main{width:100%;max-width:74rem;margin-inline:auto;padding-inline:clamp(1.1rem,4vw,2.5rem)}
-.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:.5rem 2rem;padding-block-start:1.5rem}
-.top::after,.foot::before{content:"";flex-basis:100%;border-block-start:3px solid var(--deep);margin-block-start:.35rem}
-.name{font:700 1.75rem/1.15 var(--serif);color:var(--deep);margin:0;text-decoration:none}
-.top.front{padding-block-start:3rem}
-.top.front .name{font-size:clamp(2.1rem,4.6vw,3.2rem);letter-spacing:-.015em;color:var(--ink);max-width:24ch;text-wrap:pretty}
-.top nav{display:flex;flex-wrap:wrap;gap:.25rem 1.6rem;font:.95rem/1.5 var(--sans)}
-.top nav a{color:var(--ink);text-decoration:none;padding-block:.35rem}
-.top nav a:hover{color:var(--deep);text-decoration:underline}
-.top nav a[aria-current]{color:var(--deep);font-weight:650;box-shadow:inset 0 -3px var(--bright)}
+.band{background:var(--band);color:#fff}
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:.5rem 2rem;padding-block-start:1.25rem}
+.band a{color:#fff}.band :focus-visible{outline-color:#fff}
+.name{font:700 1.75rem/1.15 var(--serif);margin:0;text-decoration:none;padding-block-end:.6rem}
+.top.front{padding-block-start:3.5rem}
+.top.front .name{font-size:clamp(2.2rem,4.8vw,3.4rem);letter-spacing:-.015em;max-width:24ch;text-wrap:pretty;padding-block-end:.9rem}
+.top nav{display:flex;flex-wrap:wrap;gap:0 1.6rem;font:.95rem/1.5 var(--sans)}
+.top nav a{text-decoration:none;padding-block:.6rem .75rem}
+.top nav a:hover{text-decoration:underline}
+.top nav a[aria-current]{font-weight:650;box-shadow:inset 0 -4px #fff}
 
 main{padding-block:0 4rem;min-height:55vh}
 .narrow{max-width:44rem}
@@ -61,6 +62,42 @@ p{margin-block:0 1rem}
 .issues li{padding-block:1.1rem}
 .issues .meta{display:block}
 
+/* The current issue, covers and moving between issues */
+.cover{display:block;width:100%;height:auto;border-radius:.2rem;box-shadow:0 18px 40px -22px rgb(0 0 0 / .55),0 0 0 1px rgb(0 0 0 / .08);font-family:var(--serif)}
+.cover .ground{fill:var(--band)}.cover .rule{fill:#fff}.cover text{fill:#fff}.cover .title{font-weight:700}
+.cover .square{fill:#fff;stroke:#fff;stroke-width:2}.cover .s0{opacity:.85}.cover .s1{fill-opacity:0}.cover .s2{opacity:.4}.cover .figure{font-weight:700;opacity:.13}.cover .number{font-weight:700}.cover .month{font-family:var(--sans);opacity:.85}
+.current{display:grid;grid-template-columns:minmax(0,16rem) minmax(0,1fr);gap:1.5rem 3rem;align-items:center;background:var(--mist);margin-block-start:2.5rem;padding:clamp(1.25rem,3.5vw,2.5rem)}
+.current h2{margin:0 0 .25rem;font:600 1rem/1.5 var(--sans)}
+.issue-name{font:700 clamp(1.6rem,3.5vw,2.4rem)/1.2 var(--serif);margin:0 0 .25rem;text-wrap:balance}
+.in-issue ul{list-style:none;display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0 0;padding:0;font:.92rem/1.4 var(--sans)}
+.in-issue a{display:inline-flex;gap:.55rem;align-items:center;background:var(--paper);border:1px solid var(--rule);border-radius:2rem;padding:.4rem .5rem .4rem 1rem;text-decoration:none;color:var(--ink)}
+.in-issue a:hover{border-color:var(--deep);color:var(--deep)}
+.in-issue span{min-width:1.6rem;text-align:center;background:var(--mist);color:var(--deep);font-weight:700;border-radius:1rem;padding-inline:.35rem}
+.shelf{list-style:none;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(9.5rem,12rem);justify-content:start;gap:1.75rem;overflow-x:auto;scroll-snap-type:x proximity;margin:0;padding:.5rem .25rem 1.75rem}
+.shelf li{scroll-snap-align:start}
+.shelf a{display:block;text-decoration:none;color:var(--ink);font:.9rem/1.45 var(--sans)}
+.shelf .cover{margin-block-end:.8rem;transition:transform .18s}
+.shelf a:hover .cover{transform:translateY(-.4rem)}
+.shelf a:hover strong{text-decoration:underline}
+.shelf strong,.shelf span{display:block}.shelf span{color:var(--soft)}
+.issue-head{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:1.5rem 3rem;align-items:start;margin-block-start:1.75rem}
+.issue-head h1{margin:0 0 .5rem;font-size:clamp(1.9rem,4vw,2.7rem)}
+.issue-head h2{font:600 1rem/1.5 var(--sans);margin-block:1.5rem 0}
+.issue-body{max-width:48rem}
+.issue-body>h2{margin-block-start:3.25rem;padding-block-end:.5rem;border-block-end:3px solid var(--deep)}
+.trail{font:.9rem/1.5 var(--sans);margin-block:1.75rem 0}
+.trail span{color:var(--soft);margin-inline:.35rem}
+.pager{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;margin-block:1.5rem;font:.9rem/1.4 var(--sans)}
+.pager a{display:block;border:1px solid var(--rule);border-radius:.4rem;padding:.75rem 1rem;text-decoration:none;color:var(--ink)}
+.pager a:hover{border-color:var(--deep);background:var(--mist)}
+.pager span{display:block;color:var(--deep);font-weight:650}
+.pager strong{display:block;font-weight:400}
+.pager .next{text-align:end}
+.pager .prev span::before{content:"\\2190  "}.pager .next span::after{content:"  \\2192"}
+[dir=rtl] .pager .prev span::before{content:"\\2192  "}[dir=rtl] .pager .next span::after{content:"  \\2190"}
+@media (prefers-reduced-motion:reduce){.shelf .cover{transition:none}}
+@media (max-width:40rem){.current,.issue-head{grid-template-columns:minmax(0,1fr)}.current-cover,.issue-head>.cover{max-width:13rem}.pager{grid-template-columns:minmax(0,1fr)}.pager>span{display:none}}
+
 /* An article */
 .article{display:grid;grid-template-columns:minmax(0,44rem);justify-content:center;gap:0 4rem}
 @media (min-width:66rem){.article{grid-template-columns:13rem minmax(0,44rem);justify-content:start}}
@@ -70,6 +107,7 @@ p{margin-block:0 1rem}
 .contents a:hover{color:var(--deep);text-decoration:underline}
 @media (min-width:66rem){.contents ol{position:sticky;inset-block-start:0;display:block;padding-block:3rem 1rem}}
 .kind{margin-block:2.5rem .5rem;font:600 .95rem/1.5 var(--sans);color:var(--deep)}
+.article .trail{margin-block:2.25rem 0}.article .trail+.kind{margin-block-start:1rem}
 .article h1{text-wrap:pretty;margin:0 0 1.1rem;font-size:clamp(2rem,4.6vw,2.9rem);line-height:1.12;letter-spacing:-.015em}
 .authors,.affiliations{list-style:none;margin:0;padding:0;font-family:var(--sans)}
 .authors{display:flex;flex-wrap:wrap;gap:.25rem 1.5rem;font-size:1.02rem;font-weight:600}
@@ -107,12 +145,12 @@ p{margin-block:0 1rem}
 .cite{user-select:all;border-inline-start:4px solid var(--rule);padding-inline-start:1rem;font-size:1.02rem;overflow-wrap:anywhere}
 
 .foot{padding-block:0 2.5rem;font:.88rem/1.7 var(--sans);color:var(--soft);display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem 2rem}
-.foot::before{border-block-start-width:1px;border-color:var(--rule);margin-block:0 .75rem}
+.foot::before{content:"";flex-basis:100%;border-block-start:1px solid var(--rule);margin-block:0 .75rem}
 .foot p{margin:0}
 
 @media (max-width:40rem){body{font-size:1.06rem}.route{flex-direction:column;gap:.9rem}.route li{padding:0 0 0 1.6rem}.route li::before{inset:.9rem auto -1.1rem .4rem;width:2px;height:auto}.route li::after{inset-block-start:.15rem}}
 @media print{
   :root{--paper:#fff;--ink:#000;--soft:#333;--deep:#000;--mist:#fff;--rule:#999;--bright:#555}
-  body{font-size:10.5pt;line-height:1.4}.top nav,.contents,.actions,.skip,.foot nav{display:none}
+  body{font-size:10.5pt;line-height:1.4}.top nav,.contents,.actions,.skip,.foot nav,.pager,.shelf{display:none}.band{background:none;color:#000}.band a{color:#000}
   .article{display:block}.abstract{padding:0}a{color:inherit;text-decoration:none}h2{break-after:avoid;margin-block-start:14pt}
 }`;
