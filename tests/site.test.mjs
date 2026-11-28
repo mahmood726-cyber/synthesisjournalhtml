@@ -178,3 +178,8 @@ test('a licence gets a standard address only when its words name one', () => {
 	assert.equal(licenceAddress('Free to read'), '');
 	assert.equal(licenceAddress(null), '');
 });
+
+test('a notice with its own DOI shows it where the DOI leads', () => {
+	const files = build({notices: [{submission_id: 'abc', kind: 'correction', body: 'A name was misspelt.', doi: '10.5555/x.c1', published_at: new Date()}]});
+	assert.match(files.get('articles/abc/index.html'), /href="https:\/\/doi\.org\/10\.5555\/x\.c1"/);
+});

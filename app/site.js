@@ -164,7 +164,7 @@ function articlePage(journal, article, notices, base, links, place) {
 ${place.issue ? `<p class="trail"><a href="../../archive.html">Issues</a> <span aria-hidden="true">/</span> <a href="../../issues/${issueSlug(place.issue)}.html">${escape(issueName(place.issue))}</a></p>` : ''}
 <p class="kind">${article.section ? `${escape(article.section)}, open access` : 'Open access'}</p>
 <h1>${escape(title)}</h1>
-${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${n.kind === 'retraction' ? 'Retraction' : 'Correction'}, ${date(n.published_at)}</h2><p class="text" dir="auto">${escape(n.body)}</p></div>`).join('\n')}
+${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${n.kind === 'retraction' ? 'Retraction' : 'Correction'}, ${date(n.published_at)}</h2><p class="text" dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</div>`).join('\n')}
 ${byline(authors)}
 ${where || article.doi ? `<p class="meta where">${where ? `${escape(where)}. ` : ''}${article.doi ? `<a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}</p>` : ''}
 <p class="actions">${file ? `<a class="button" href="${file}">Download the article (${escape(article.file_extension.toUpperCase())})</a>` : ''}<a href="#cite">Cite this article</a><a href="citation.ris">Download the citation (RIS)</a><a href="citation.bib">BibTeX</a></p>
