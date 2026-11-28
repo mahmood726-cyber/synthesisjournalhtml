@@ -74,7 +74,9 @@ export async function articlePage(ctx, id) {
 		link.remove();
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	};
-	return [
+	const stops = [['Received', article.received_on], ['Accepted', article.accepted_on],
+		['Published', article.published_at]].filter(([, when]) => when);
+	return [h('article', {class: 'reading'},
 		h('p', {}, h('a', {href: '#/'}, ctx.journal.name)),
 		article.section && h('p', {class: 'muted', dir: 'auto'}, article.section),
 		h('h1', {class: 'title', dir: 'auto'}, retracted ? `Retracted: ${article.title}` : article.title),
@@ -83,15 +85,18 @@ export async function articlePage(ctx, id) {
 			h('p', {class: 'prose', dir: 'auto'}, n.body))),
 		h('ul', {class: 'authors'}, article.author_details.map((a) => h('li', {dir: 'auto'},
 			a.name, a.affiliation && `, ${a.affiliation}`, a.orcid && `, ORCID ${a.orcid}`))),
-		h('p', {class: 'muted'}, `${where ? `${where}. ` : ''}${article.accepted_on ? `Accepted ${day(article.accepted_on)}. ` : ''}Published ${day(article.published_at)}.`),
+		where && h('p', {class: 'muted'}, `${where}.`),
 		article.doi && h('p', {}, `https://doi.org/${article.doi}`),
 		article.file_path && h('p', {}, h('button', {type: 'button', onclick: download},
 			`Download article (${article.file_extension.toUpperCase()})`)),
+		h('ol', {class: 'route', 'aria-label': 'History of this article'},
+			stops.map(([label, when]) => h('li', {}, h('strong', {}, label), day(when)))),
 		article.imported && h('p', {class: 'muted'}, 'Imported from the journal’s earlier system.'),
-		[['Abstract', article.abstract], ['Keywords', (article.keywords ?? []).join(', ')],
+		article.abstract && h('section', {class: 'abstract'}, h('h2', {}, 'Abstract'),
+			h('p', {class: 'prose', dir: 'auto'}, article.abstract)),
+		[['Keywords', (article.keywords ?? []).join(', ')],
 			['Competing interests', article.competing_interests], ['Funding', article.funding]]
 			.filter(([, text]) => text).map(([title, text]) => [h('h2', {}, title), h('p', {class: 'prose', dir: 'auto'}, text)]),
 		h('p', {}, `Licence: ${article.licence ?? 'not stated'}`),
-		h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: cite}, 'Download citation (RIS)')),
-	];
+		h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: cite}, 'Download citation (RIS)')))];
 }

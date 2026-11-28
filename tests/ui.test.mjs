@@ -278,6 +278,7 @@ test('the desk finds a paper, and a declined reviewer can be asked again', async
 	await viewAs('Omar Editor');
 	await page.getByRole('link', {name: 'Notes towards a study of stair use'}).click();
 	await invite();
+	await page.locator('li', {hasText: 'Noor Reviewer'}).getByText('Change the date or cancel').click();
 	await page.getByLabel('New due date for Noor Reviewer').fill('2099-01-01');
 	await page.getByRole('button', {name: 'Change due date for Noor Reviewer'}).click();
 	await message('Due date changed.');

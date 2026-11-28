@@ -178,7 +178,9 @@ function reviewerRow(ctx, paper, a, review, name, declared) {
 		review && [h('p', {class: 'prose', dir: 'auto'}, review.comments_to_author),
 			answerList(review.answers),
 			review.comments_to_editor && h('p', {class: 'prose muted', dir: 'auto'}, `Private note: ${review.comments_to_editor}`)],
-		live && h('div', {class: 'controls'},
+		live && h('details', {class: 'change', open: daysLeft(a.due_date) < 0},
+			h('summary', {}, 'Change the date or cancel'),
+			h('div', {class: 'controls'},
 			field(`New due date for ${name}`, date),
 			h('button', {type: 'button', class: 'quiet', 'aria-label': `Change due date for ${name}`,
 				onclick: () => ctx.attempt(() => ctx.store.rpc('change_due_date',
@@ -186,7 +188,7 @@ function reviewerRow(ctx, paper, a, review, name, declared) {
 			h('button', {type: 'button', class: 'quiet', 'aria-label': `Cancel request to ${name}`, onclick: () => ctx.confirm(
 				`Cancel the request to ${name} for “${paper.title}”? They will lose access to it.`, 'Cancel request',
 				() => ctx.attempt(() => ctx.store.rpc('cancel_assignment', {p_assignment: a.id}),
-					{done: 'Request cancelled.'}))}, 'Cancel request')));
+					{done: 'Request cancelled.'}))}, 'Cancel request'))));
 }
 
 const OUTCOME = {accept: 'Accept', revisions: 'Ask for revisions', reject: 'Do not accept'};
