@@ -153,8 +153,6 @@ manager.
 - With a single manager, a paper of their own stops them changing the journal's
   name, contact address, e-mail wording and review questions until it is
   rejected, withdrawn or published.
-- The authors' screen does not yet offer section or keywords with a revision,
-  though the rules accept them.
 - A conflict hidden behind a different e-mail address and not declared.
 - If every manager is conflicted on an open paper, role changes need whoever runs
   the database.

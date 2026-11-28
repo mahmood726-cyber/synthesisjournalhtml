@@ -251,12 +251,14 @@ function draftEditor(ctx, paper, authors, files, statement, sections) {
 		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }
 
-function revisionForm(ctx, paper, authors, statement) {
+function revisionForm(ctx, paper, authors, statement, sections) {
 	const id = paper.id;
+	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
 	let draft;
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(form);
+		const chosen = kind.read(form);
 		ctx.attempt(async () => {
 			const files = [data.get('manuscript'), data.get('anonymised')];
 			const [full, blind] = await Promise.all(files.map(readFile));
@@ -271,7 +273,7 @@ function revisionForm(ctx, paper, authors, statement) {
 					await ctx.store.rpc('submit_revision', {p_submission: id, p_title: data.get('title'),
 						p_abstract: data.get('abstract'), p_response: data.get('response'),
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
-						p_authors: detailsOf(data, authors)});
+						p_authors: detailsOf(data, authors), ...chosen});
 				}, {done: 'Revised version sent.', draft}));
 		}, {stay: true});
 	}},
@@ -279,6 +281,7 @@ function revisionForm(ctx, paper, authors, statement) {
 		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto', value: paper.abstract})),
 		field('Your reply to the editor and reviewers', h('textarea', {name: 'response', rows: 8, required: true, maxlength: 50000, dir: 'auto'}),
 			'Reviewers read this too, so leave out your names. Say what you changed.'),
+		kind.view,
 		detailFields(authors, statement),
 		field('Revised manuscript', fileInput('manuscript'), FILE_HINT),
 		field('Revised manuscript with names removed', fileInput('anonymised'), BLIND_HINT),
@@ -334,7 +337,8 @@ export async function authorPaper(ctx, id) {
 					? `Decision: ${DECISION[f.source.slice(10)]}` : f.source),
 				h('p', {class: 'prose', dir: 'auto'}, f.body))),
 		// What to change comes first; the form to send it follows
-		revising && h('div', {id: 'revise'}, revisionForm(ctx, paper, authors, statement)),
+		revising && h('div', {id: 'revise'}, revisionForm(ctx, paper, authors, statement,
+			await ctx.store.select('sections', {journal_id: ctx.journal.id}))),
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),

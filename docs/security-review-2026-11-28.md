@@ -4,9 +4,39 @@ Three separate AI reviewers each took one part of the code: the web server, the
 database rules, and the browser code with the installer and hosted functions.
 **No person has reviewed it, and this does not replace an independent review by
 one.** Nothing was run on Linux, behind Caddy, on a hosted service, with a real
-mail account or with a real domain. Nothing is fixed yet.
+mail account or with a real domain.
 
 Before the review: `npm test` 217/217 and `npm run test:ui` 28/28.
+
+## Status after the fixes (same day)
+
+The tables below describe the code **as reviewed**. Changes were then made for
+every item listed. `npm test` 275/275, `npm run test:ui` 28/28 and
+`npm run test:package` 2/2 pass on the merged code, and a journal made with the
+reviewed version opened and worked after updating. The attack scripts that could
+be re-run against the merged code no longer succeeded: H1, H2, H3 (uploads,
+downloads, bad links), M1-M8 and the database items. M9, M10, M11 and the low
+browser and installer items rest on new tests; the Linux installer tests ran on
+GitHub.
+
+**The fixes have had no independent review**, by a person or otherwise.
+
+What is only partly solved:
+
+- H3: tested on Windows only, with no load test and not behind Caddy. Signed-in
+  users can still hold up to 48 MB of large requests, large query answers are
+  built in memory, and one determined sender could fill the 2,000-connection
+  limit.
+- H2: a request already past its sign-in check at the instant of a reset can
+  finish. Changing a password from the account page cancels no waiting links; a
+  reset by link cancels them all.
+- M5: guesses per account can now reach 300 in 15 minutes (was 60). Someone with
+  about 90 addresses can still lock the owner out on a new address; an e-mail
+  link or `reset-password` still works.
+- M6: two addresses can use up the hourly allowance of mail to unknown
+  addresses; many addresses knowing 20 or more accounts can use up the one for
+  resets.
+- Database limits left open are under "Not covered" in `docs/spec.md`.
 
 "Checked" says what was done after the reviewer reported:
 

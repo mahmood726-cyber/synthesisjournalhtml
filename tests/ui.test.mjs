@@ -398,6 +398,7 @@ test('an author sends a revision and the reviewer sees the new version', async (
 	await page.getByRole('link', {name: SALT}).click();
 	await page.getByLabel('Your reply to the editor and reviewers').fill('The main outcome now comes first.');
 	await page.getByLabel('Competing interests').fill('None declared in revision.');
+	await page.getByLabel('Keywords (optional)').fill('salt, villages');
 	await writeFile(path.join(work, 'v2-full.txt'), 'revised with names');
 	await writeFile(path.join(work, 'v2-blind.txt'), 'revised, names removed');
 	await page.locator('input[name="manuscript"]').setInputFiles(path.join(work, 'v2-full.txt'));
@@ -408,6 +409,7 @@ test('an author sends a revision and the reviewer sees the new version', async (
 	await viewAs('Omar Editor');
 	await page.getByRole('link', {name: SALT}).click();
 	await page.getByText('The main outcome now comes first.').waitFor();
+	assert.equal(await page.getByLabel('Keywords (optional)').inputValue(), 'salt, villages');
 	await page.getByText('Author details and statements').click();
 	await page.getByText('Competing interests: None declared in revision.').waitFor();
 	await page.getByLabel('Reviewer', {exact: true}).selectOption({label: 'Li Reviewer'});
