@@ -65,6 +65,12 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 		'Each article states them, or that there are none.');
 	share('Funding statement', 'must', (a) => Boolean(a.funding?.trim()),
 		'Each article names its funding, or says there was none.');
+	share('Ethics approval and consent statement', 'should', (a) => Boolean(a.ethics_statement?.trim()),
+		'Articles sent in before this was asked, and imported ones, lack it.');
+	share('Data availability statement', 'should', (a) => Boolean(a.data_availability?.trim()),
+		'Articles sent in before this was asked, and imported ones, lack it.');
+	share('A copyright holder', 'must', (a) => Boolean(a.copyright_holder?.trim() || about.copyright_holder?.trim()),
+		'Set the copyright holder under “Journal and website”.');
 	share('Received and accepted dates', 'should', (a) => Boolean(a.received_on && a.accepted_on),
 		'Imported articles may lack them.');
 	share('DOI', 'should', (a) => Boolean(a.doi), 'Register DOIs with Crossref and enter them.');
