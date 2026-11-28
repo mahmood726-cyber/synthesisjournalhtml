@@ -80,15 +80,16 @@ describe('sections and keywords', () => {
 		assert.deepEqual(article, {section: 'Research', keywords: ['trial']});
 	}));
 
-	test('staff describe issues; nobody else', withSite(async (site) => {
+	test('staff describe issues; nobody else writes them', withSite(async (site) => {
 		await site.call('editor', 'save_issue', JOURNAL, '2', '1', 'Spring', 'About spring.');
 		for (const who of ['author', 'otherEditor', null]) {
 			await denied(site.call(who, 'save_issue', JOURNAL, '2', '1', 'Theirs', ''));
 		}
 		await assert.rejects(site.call('editor', 'save_issue', JOURNAL, ' ', '', 'x', ''), /volume or the issue/);
-		assert.equal(await site.count(null, 'issues'), 1);
+		// Nothing is published in it yet, so only staff read it
+		assert.equal(await site.count('manager', 'issues'), 1);
 		await site.call('editor', 'save_issue', JOURNAL, '2', '1', '', '');
-		assert.equal(await site.count(null, 'issues'), 0);
+		assert.equal(await site.count('manager', 'issues'), 0);
 	}));
 });
 
@@ -515,5 +516,64 @@ describe('security review of 2026-11-28: section and keywords', () => {
 		await send(site, paper, {p_keywords: []});
 		const cleared = await kept(site, paper);
 		assert.deepEqual([cleared.section_id, cleared.keywords], [reports, []]);
+	}));
+
+	test('removing a section does not show that a draft uses it', withSite(async (site) => {
+		const research = await section(site, 'Research');
+		const cases = await section(site, 'Case reports');
+		const paper = await draft(site);
+		await classify(site, 'author', paper, cases, ['x']);
+		await site.call('manager', 'delete_section', cases);
+		const row = await kept(site, paper);
+		assert.deepEqual([row.section_id, row.keywords], [null, ['x']]);
+		await assert.rejects(site.call('author', 'submit_submission', paper), /choose a section/);
+		await classify(site, 'author', paper, research, ['x']);
+		await site.call('author', 'submit_submission', paper);
+		await assert.rejects(site.call('manager', 'delete_section', research), /close it instead/);
+	}));
+});
+
+describe('security review of 2026-11-28: who reads what', () => {
+	test('review questions are read by the journal’s staff and its reviewers at work', withSite(async (site) => {
+		const ask = (prompt, active) => site.call('manager', 'save_question', JOURNAL, null, prompt, 'text', 1,
+			true, active);
+		await ask('Current', true);
+		await ask('Retired', false);
+		const read = async (who) => (await site.run(who, 'select prompt from public.review_questions order by prompt'))
+			.map((r) => r.prompt);
+		for (const who of ['stranger', 'author', 'otherEditor', 'reviewer1']) assert.deepEqual(await read(who), [], who);
+		await denied(read(null));
+		for (const who of ['manager', 'editor']) assert.deepEqual(await read(who), ['Current', 'Retired'], who);
+		const paper = await submitted(site);
+		const asked = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		assert.deepEqual(await read('reviewer1'), ['Current']);
+		await site.call('reviewer1', 'respond_to_invitation', asked, true);
+		assert.deepEqual(await read('reviewer1'), ['Current']);
+		assert.deepEqual(await read('reviewer2'), []);
+		await site.db.query('update auth.users set email_confirmed_at = null where id = $1', [people.reviewer1]);
+		assert.deepEqual(await read('reviewer1'), []);
+		await site.db.query('update auth.users set email_confirmed_at = now() where id = $1', [people.reviewer1]);
+		await site.call('editor', 'cancel_assignment', asked);
+		assert.deepEqual(await read('reviewer1'), []);
+		// A request in one journal opens no other journal's questions
+		await site.db.query(`insert into public.review_questions (journal_id, prompt, kind)
+			values ($1, 'Theirs', 'text')`, [OTHER_JOURNAL]);
+		await site.call('editor', 'invite_reviewer', paper, people.reviewer2, tomorrow());
+		assert.deepEqual(await read('reviewer2'), ['Current']);
+	}));
+
+	test('visitors read about an issue only once something is published in it', withSite(async (site) => {
+		await site.call('editor', 'save_issue', JOURNAL, '9', '9', 'Unannounced', 'Embargoed');
+		await site.call('editor', 'save_issue', JOURNAL, '2', '', 'A volume', '');
+		const titles = async (who) => (await site.run(who, 'select title from public.issues order by title'))
+			.map((r) => r.title);
+		for (const who of [null, 'stranger', 'author', 'otherEditor']) assert.deepEqual(await titles(who), [], who);
+		for (const who of ['editor', 'manager']) {
+			assert.deepEqual(await titles(who), ['A volume', 'Unannounced'], who);
+		}
+		const paper = await submitted(site);
+		await decide(site, 'editor', paper, 'accept', 'Yes');
+		await publishPaper(site, 'editor', paper, {volume: '2'});
+		for (const who of [null, 'stranger']) assert.deepEqual(await titles(who), ['A volume'], who);
 	}));
 });
