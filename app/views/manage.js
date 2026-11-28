@@ -6,7 +6,7 @@ import {doajXml, crossrefXml} from '../deposit.js';
 
 const tabs = (current) => h('p', {class: 'tabs'},
 	[['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
-		['#/editor/policies', 'Policies'], ['#/editor/readiness', 'PMC readiness'], ['#/editor/trail', 'Decision record'],
+		['#/editor/policies', 'Policies'], ['#/editor/readiness', 'PMC readiness'], ['#/editor/trail', 'Decision record'], ['#/editor/statistics', 'Check statistics'],
 		['#/editor/contents', 'Sections and issues'], ['#/editor/wording', 'Review form and e-mails'],
 		['#/editor/reports', 'Reports'],
 		['#/editor/journal', 'Journal and website'], ['#/editor/import', 'Import']].map(([href, label]) =>

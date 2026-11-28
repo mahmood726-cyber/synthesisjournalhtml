@@ -475,6 +475,15 @@ test('a manager adopts the policies, sees what PubMed Central asks, and reads th
 	await page.getByLabel('Find in the record').fill('journal details');
 	assert.ok(await page.locator('tbody tr').count() >= 1);
 	await shot('16-record');
+	await page.getByRole('link', {name: 'Check statistics'}).click();
+	await heading('Check statistics').waitFor();
+	await page.getByLabel('Paste an abstract or results section').fill('Seen in 12/48 (35%) of people.');
+	await page.getByRole('button', {name: 'Check the figures'}).click();
+	await page.getByText('12 of 48 is 25.0%, not 35%.').waitFor();
+	await page.getByLabel('Studies, one on each line').fill('A; 20; 100; 40; 100\nB; 20; 100; 40; 100');
+	await page.getByRole('button', {name: 'Recalculate'}).click();
+	await page.getByText(/Recalculated from 2 studies: OR 0\.375/).waitFor();
+	await shot('17-statistics');
 });
 
 test('reset brings back the starting data', async () => {
