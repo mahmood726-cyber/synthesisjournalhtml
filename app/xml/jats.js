@@ -407,9 +407,11 @@ const NOTICES = {correction: ['Correction', 'corrected-article', 'Corrected arti
 
 /**
  * A correction or retraction as an article of its own, linked to the article it
- * is about. Its authors, DOI, volume and pages are not recorded by the system.
+ * is about. Its authors, DOI, volume, pages or article number and licence are
+ * the ones recorded on the notice; none is taken from the article.
  * @param {object} data
- * @param {string} [data.licence]  the licence the journal publishes notices under
+ * @param {string} [data.licence]  the licence the journal publishes notices under,
+ *   used for a notice that records none
  * @returns {{xml: string, problems: string[]}}
  */
 export function jatsNotice({journal, article, notice, licence = null}) {
@@ -418,7 +420,8 @@ export function jatsNotice({journal, article, notice, licence = null}) {
 	const [heading, relation, about] = NOTICES[notice.kind];
 	const problems = new Set();
 	const say = (message) => problems.add(message);
-	say(SAY.noNoticeAuthors);
+	const signers = (notice.author_details ?? []).filter((a) => tidy(a?.name));
+	if (!signers.length) say(SAY.noNoticeAuthors);
 	if (!doiOf(notice.doi)) say(SAY.noDoi);
 	const doi = doiOf(article.doi);
 	const first = tidy(article.first_page);
@@ -433,6 +436,7 @@ export function jatsNotice({journal, article, notice, licence = null}) {
 		block('article-categories', [
 			block('subj-group', [element('subject', heading)], {'subj-group-type': 'heading'})]),
 		block('title-group', [element('article-title', escape(title))]),
+		signers.length && contributors({author_details: signers}, say),
 		publicationDate(notice.published_at, say),
 		place(notice, say),
 		permissions({licence: notice.licence ?? licence, holder: journal.copyright_holder,

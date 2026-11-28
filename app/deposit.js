@@ -1,7 +1,7 @@
 // Files an editor uploads to DOAJ (article XML) and to Crossref (DOI deposit).
 // Both are built from the public record only. Missing facts are reported, never
 // filled in.
-import {nameParts} from './xml/common.js';
+import {nameParts, tidy, abstractParts, doiOf, orcidOf, licenceOf} from './xml/common.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all
@@ -73,60 +73,266 @@ ${element('fullTextUrl', `${base}articles/${a.submission_id}/`, ' format="html"'
 	return {xml: xml.replace(/\n{2,}/g, '\n'), count: records.length, left};
 }
 
+const SCHEMA = '5.5.0';
+const NOTICE = {correction: 'Correction', retraction: 'Retraction'};
+const ARTICLE_NUMBER = /^e\d{3,}$/i;
+
+/** An element around XML that is already safe; nothing when there is none */
+const around = (name, inner, attributes = '') => (inner ? `<${name}${attributes}>${inner}</${name}>` : '');
+
+/** A DOI as Crossref's schema takes it, or null */
+const depositDoi = (value) => {
+	const doi = doiOf(value);
+	return doi && /^10\.\d{4,9}\/.{1,200}$/.test(doi) ? doi : null;
+};
+
+const date = (name, value, attributes = ' media_type="online"') => {
+	const [year, month, day] = iso(value).split('-');
+	return `<${name}${attributes}><month>${month}</month><day>${day}</day><year>${year}</year></${name}>`;
+};
+
+/** Names in the order recorded; parts only where they are recorded */
+function contributors(authors, say) {
+	const people = authors.filter((x) => tidy(x.name));
+	const unsplit = [];
+	const list = people.map((x, i) => {
+		// Parts are used only when together they hold the name: a family name alone
+		// would lose the rest of it
+		const {kind, family, given, name} = nameParts(x);
+		const split = kind === 'both' || kind === 'single';
+		if (!split) unsplit.push(name);
+		const [last, first] = split ? [family, given] : [name, ''];
+		if (last.length > 200 || first.length > 200) say(`The name ${name} is cut to the 200 characters Crossref takes.`);
+		const orcid = orcidOf(x.orcid);
+		return `<person_name sequence="${i ? 'additional' : 'first'}" contributor_role="author">${
+			element('given_name', first.slice(0, 200))}${element('surname', last.slice(0, 200))}${
+			x.affiliation ? `<affiliations><institution>${element('institution_name', tidy(x.affiliation).slice(0, 1024))}</institution></affiliations>` : ''}${
+			orcid ? element('ORCID', `https://orcid.org/${orcid}`) : ''}</person_name>`;
+	});
+	if (unsplit.length) {
+		say(`Family and given names are not recorded for ${unsplit.join(', ')}, so the whole name is sent as the surname.`);
+	}
+	if (people.length && !people.some((x) => orcidOf(x.orcid))) say('No author has an ORCID.');
+	return around('contributors', list.join(''));
+}
+
+function abstract(text) {
+	return around('jats:abstract', abstractParts(text).map((p) => (p.label
+		? `<jats:sec>${element('jats:title', p.label)}${element('jats:p', p.text)}</jats:sec>`
+		: element('jats:p', p.text))).join(''));
+}
+
+/** Pages, or the article number (written e0123) */
+function place(record, say) {
+	const first = tidy(record.first_page);
+	const last = tidy(record.last_page);
+	const number = tidy(record.elocation_id) || (!last && ARTICLE_NUMBER.test(first) ? first : '');
+	if (number) return `<publisher_item>${element('item_number', number.slice(0, 32), ' item_number_type="article_number"')}</publisher_item>`;
+	if (first) return `<pages>${element('first_page', first.slice(0, 32))}${element('last_page', last.slice(0, 32))}</pages>`;
+	say('No page numbers or article number are recorded.');
+	return '';
+}
+
+const assertion = (name, content) => (content ? `<fr:assertion name="${name}">${content}</fr:assertion>` : '');
+
+/** Funders recorded for the deposit. A ROR address names a funder by itself. */
+function funding(funders) {
+	return around('fr:program', funders.map((f) => {
+		const id = String(f.id ?? '');
+		const who = /^https:\/\/ror\.org\//.test(id) ? assertion('ror', escape(id))
+			: assertion('funder_name', escape(tidy(f.name))
+				+ (/^https:\/\/doi\.org\/10\.13039\//.test(id) ? assertion('funder_identifier', escape(id)) : ''));
+		return assertion('fundgroup', who + (f.awards ?? []).map((a) => assertion('award_number', escape(tidy(a)))).join(''));
+	}).join(''), ' name="fundref"');
+}
+
+/** The licence of the version of record, only where its web address is certain */
+function licence(value, published, say) {
+	const found = licenceOf(value);
+	if (!found.text) say('No licence is recorded.');
+	else if (!found.url) say('The licence has no web address that can be told from what is recorded, so no licence is sent.');
+	return found.url ? `<ai:program name="AccessIndicators"><ai:license_ref applies_to="vor" start_date="${iso(published)}">${
+		escape(found.url)}</ai:license_ref></ai:program>` : '';
+}
+
+/** The published reference list, with the DOIs recorded in it or confirmed since */
+function citations(article, confirmed, say) {
+	const references = (article.full_text?.references ?? []).filter((r) => tidy(r?.text));
+	if (!references.length) {
+		say('No reference list is held for this article, so no references are sent.');
+		return '';
+	}
+	let without = 0;
+	const list = references.map((r, i) => {
+		const doi = depositDoi(r.doi) ?? depositDoi(confirmed.get(r.id));
+		if (!doi) without += 1;
+		return `<citation key="${escape(r.id || `ref${i + 1}`)}">${element('doi', doi)}${
+			element('unstructured_citation', tidy(r.text))}</citation>`;
+	});
+	if (without) say(`${without} of ${references.length} references have no DOI recorded.`);
+	return `<citation_list>${list.join('')}</citation_list>`;
+}
+
 /**
- * Crossref deposit XML, schema 5.3.1. Only articles that already have a DOI
- * assigned under the journal's own prefix are included.
- * A name is sent in parts only where they are recorded; otherwise the full name
- * is sent as the surname: the system does not guess which part is the family name.
+ * Crossref deposit XML, schema 5.5.0: journal articles, and corrections and
+ * retractions as records of their own. Only what has a DOI is included. A name
+ * is sent in parts only where they are recorded; otherwise the full name is sent
+ * as the surname: the system does not guess which part is the family name.
+ * Retracted articles stay in: their DOIs must lead somewhere, and the retraction
+ * notice points to them.
+ * @param {object} data
+ * @param {object} data.journal
+ * @param {object[]} data.articles  public records
+ * @param {object[]} [data.notices]  their corrections and retractions
+ * @param {object} [data.settings]  the journal's DOI settings: prefix, crossmark_policy
+ * @param {object[]} [data.funders]  [{submission_id, funders}]
+ * @param {object[]} [data.referenceDois]  confirmed: [{submission_id, reference_id, doi}]
+ * @returns {{xml: string, count: number, left: {title: string, reason: string}[],
+ *   notes: {title: string, messages: string[]}[],
+ *   items: {submission_id: string, notice_id: string|null, doi: string}[]}}
+ *   `left` is what was not included; `notes` what an included record lacks.
  */
-export function crossrefXml({journal, articles, notices = []}, base,
+export function crossrefXml({journal, articles, notices = [], settings = null, funders = [], referenceDois = []}, base,
 	{depositor, email, registrant, batch = `pj-${Date.now()}`, now = new Date()}) {
 	requireBase(base);
-	if (!depositor || !registrant || !/^[!-~]+@[!-~]+$/.test(email ?? '')) {
+	if (!depositor || !registrant || !/^[!-~]+@[!-~]+$/.test(email ?? '') || email.length < 6) {
 		throw new Error('give the depositor name, registrant and a contact e-mail');
+	}
+	if (depositor.length > 130 || registrant.length > 255 || email.length > 200) {
+		throw new Error('the depositor name, registrant or contact e-mail is too long');
 	}
 	if (!journal.issn) throw new Error('add the journal ISSN first');
 	if (batch.length < 4 || batch.length > 100) throw new Error('the batch name needs 4 to 100 characters');
-	const {ready, left} = sift(articles, notices, (a) => (a.doi ? null : 'no DOI has been entered'));
-	if (!ready.length) throw new Error('no article has a DOI to register');
-	// Parts are used only when together they hold the name: a family name alone
-	// would lose the rest of it
-	const name = (x) => {
-		const {kind, family, given} = nameParts(x);
-		return kind === 'both' || kind === 'single'
-			? element('given_name', given.slice(0, 60)) + element('surname', family.slice(0, 60))
-			: element('surname', x.name.slice(0, 60));
+	const policy = depositDoi(settings?.crossmark_policy);
+	const prefix = settings?.prefix;
+	const left = [];
+	const notes = [];
+	const items = [];
+	const records = [];
+	/** Remarks about one record, kept only if it has any */
+	const remarks = (title) => {
+		const messages = [];
+		return {
+			say: (message) => messages.includes(message) || messages.push(message),
+			keep: () => messages.length && notes.push({title, messages}),
+		};
 	};
-	const person = (x, i) => `<person_name sequence="${i ? 'additional' : 'first'}" contributor_role="author">${name(x)}${x.affiliation
-		? `<affiliations><institution>${element('institution_name', x.affiliation)}</institution></affiliations>` : ''}${x.orcid
-		? element('ORCID', `https://orcid.org/${x.orcid}`) : ''}</person_name>`;
-	const date = (value) => {
-		const [year, month, day] = iso(value).split('-');
-		return `<publication_date media_type="online"><month>${month}</month><day>${day}</day><year>${year}</year></publication_date>`;
+	/** Why a record cannot be registered, or its DOI */
+	const registrable = (record, title, say) => {
+		const doi = depositDoi(record.doi);
+		if (!record.doi) left.push({title, reason: 'no DOI has been entered'});
+		else if (!doi) left.push({title, reason: 'its DOI is not one Crossref can take'});
+		else if (prefix && !doi.startsWith(`${prefix}/`)) {
+			say(`Its DOI is not under the journal’s prefix ${prefix}; Crossref accepts only DOIs your account may register.`);
+		}
+		return doi;
 	};
-	const journals = ready.map((a) => `<journal>
+	const issue = (record, published) => (record.volume || record.issue
+		? `<journal_issue>${date('publication_date', published)}${record.volume
+			? `<journal_volume>${element('volume', record.volume)}</journal_volume>` : ''}${element('issue', record.issue)}</journal_issue>` : '');
+	const journalRecord = (record, published, parts) => `<journal>
 <journal_metadata>${element('full_title', journal.name)}${element('issn', journal.issn, ' media_type="electronic"')}</journal_metadata>
-${a.volume || a.issue ? `<journal_issue>${date(a.published_at)}${a.volume
-		? `<journal_volume>${element('volume', a.volume)}</journal_volume>` : ''}${element('issue', a.issue)}</journal_issue>` : ''}
+${issue(record, published)}
 <journal_article publication_type="full_text">
-<titles>${element('title', a.title)}</titles>
-<contributors>${authorsOf(a).map(person).join('')}</contributors>
-${a.abstract ? `<jats:abstract>${a.abstract.split(/\n{2,}/).map((p) => element('jats:p', p)).join('')}</jats:abstract>` : ''}
-${date(a.published_at)}
-${a.first_page ? `<pages>${element('first_page', a.first_page)}${element('last_page', a.last_page)}</pages>` : ''}
-<doi_data>${element('doi', a.doi)}${element('resource', `${base}articles/${a.submission_id}/`)}</doi_data>
+${parts.filter(Boolean).join('\n')}
 </journal_article>
-</journal>`);
+</journal>`;
+	/** Funding and licence sit inside Crossmark's part where there is one */
+	const crossmark = (updates, programs) => (policy
+		? `<crossmark><crossmark_policy>${escape(policy)}</crossmark_policy>${updates}${
+			around('custom_metadata', programs)}</crossmark>` : programs);
+
+	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
+	for (const a of articles) {
+		const {say, keep} = remarks(a.title);
+		const doi = registrable(a, a.title, say);
+		if (!doi) continue;
+		const page = `${base}articles/${a.submission_id}/`;
+		const file = /^[a-z0-9]{1,5}$/.test(a.file_extension ?? '') ? `${page}article.${a.file_extension}` : null;
+		const people = contributors(authorsOf(a), say);
+		if (!people) say('No author is recorded.');
+		const words = abstract(a.abstract);
+		if (!words) say('There is no abstract.');
+		if (!a.volume) say('No volume is recorded.');
+		const own = funders.find((f) => f.submission_id === a.submission_id)?.funders ?? [];
+		if (!own.length) {
+			say(tidy(a.funding)
+				? 'The funding statement is not sent: Crossref takes funders by name, and none are recorded for the deposit.'
+				: 'No funding is recorded.');
+		}
+		const rights = licence(a.licence, a.published_at, say);
+		if (!file) say('There is no file of the article, so no full-text or Similarity Check link is sent.');
+		// Text mining is offered only under a Creative Commons licence
+		const mining = file && a.file_extension === 'pdf' && licenceOf(a.licence).creative;
+		const full = file ? `<collection property="crawler-based"><item crawler="similarity-check">${
+			element('resource', file)}</item></collection>${mining ? `<collection property="text-mining"><item>${
+			element('resource', file, ' mime_type="application/pdf"')}</item></collection>` : ''}` : '';
+		const list = citations(a, new Map(referenceDois.filter((r) => r.submission_id === a.submission_id)
+			.map((r) => [r.reference_id, r.doi])), say);
+		if (retracted.has(a.submission_id)) {
+			say('This article has been retracted. Its own details are sent unchanged; the retraction notice is what tells Crossref.');
+		}
+		records.push(journalRecord(a, a.published_at, [
+			`<titles>${element('title', a.title)}</titles>`,
+			people,
+			words,
+			date('publication_date', a.published_at),
+			a.accepted_on ? date('acceptance_date', a.accepted_on) : '',
+			place(a, say),
+			crossmark('', funding(own) + rights),
+			`<doi_data>${element('doi', doi)}${element('resource', page)}${full}</doi_data>`,
+			list,
+		]));
+		items.push({submission_id: a.submission_id, notice_id: null, doi});
+		keep();
+	}
+
+	for (const notice of notices) {
+		const a = articles.find((x) => x.submission_id === notice.submission_id);
+		if (!a || !Object.hasOwn(NOTICE, notice.kind)) continue;
+		const title = `${NOTICE[notice.kind]}: ${a.title}`;
+		const {say, keep} = remarks(title);
+		const doi = registrable(notice, title, say);
+		if (!doi) continue;
+		const people = contributors(notice.author_details ?? [], say);
+		if (!people) say('No authors are recorded for this notice.');
+		const rights = licence(notice.licence, notice.published_at, say);
+		const about = depositDoi(a.doi);
+		let updates = '';
+		if (!about) {
+			say('The article it is about has no DOI, so Crossref is not told which article this notice changes.');
+		} else if (!policy) {
+			say('Crossref is not told which article this notice changes: that is done through Crossmark, which needs the DOI of your update policy.');
+		} else {
+			updates = `<updates><update type="${notice.kind}" date="${iso(notice.published_at)}">${escape(about)}</update></updates>`;
+		}
+		say('Its DOI leads to the article’s page, where the notice is shown; that page does not show the notice’s DOI.');
+		records.push(journalRecord(notice, notice.published_at, [
+			`<titles>${element('title', title)}</titles>`,
+			people,
+			date('publication_date', notice.published_at),
+			place(notice, say),
+			crossmark(updates, rights),
+			`<doi_data>${element('doi', doi)}${element('resource', `${base}articles/${a.submission_id}/`)}</doi_data>`,
+		]));
+		items.push({submission_id: a.submission_id, notice_id: notice.id, doi});
+		keep();
+	}
+	if (!records.length) throw new Error('no article has a DOI to register');
+	if (policy) {
+		notes.unshift({title: journal.name, messages: [
+			'Crossref asks journals that use Crossmark to show its button on every article page and PDF; these pages do not add it.']});
+	}
 	const stamp = now.toISOString().replace(/\D/g, '').slice(0, 14);
 	const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<doi_batch xmlns="http://www.crossref.org/schema/5.3.1" xmlns:jats="http://www.ncbi.nlm.nih.gov/JATS1" version="5.3.1">
+<doi_batch xmlns="http://www.crossref.org/schema/${SCHEMA}" xmlns:jats="http://www.ncbi.nlm.nih.gov/JATS1" xmlns:fr="http://www.crossref.org/fundref.xsd" xmlns:ai="http://www.crossref.org/AccessIndicators.xsd" version="${SCHEMA}">
 <head>${element('doi_batch_id', batch)}<timestamp>${stamp}</timestamp>
 <depositor>${element('depositor_name', depositor)}${element('email_address', email)}</depositor>
 ${element('registrant', registrant)}</head>
 <body>
-${journals.join('\n')}
+${records.join('\n')}
 </body>
 </doi_batch>
 `;
-	return {xml: xml.replace(/\n{2,}/g, '\n'), count: journals.length, left};
+	return {xml: xml.replace(/\n{2,}/g, '\n'), count: records.length, left, notes, items};
 }

@@ -46,7 +46,8 @@ sudo plainjournal setup-code
 - A backup is made daily; the newest 14 are kept **on the same disk**. Copy them
   elsewhere (for example with your provider's server backups, or `scp`).
 - For e-mail, edit `/var/lib/plainjournal/settings.json` (see `docs/install.txt`
-  for the form), then `sudo plainjournal restart`.
+  for the form), then `sudo plainjournal restart`. To send DOI deposits, add the
+  Crossref account to the same file (`docs/crossref.md`).
 
 ## Update
 

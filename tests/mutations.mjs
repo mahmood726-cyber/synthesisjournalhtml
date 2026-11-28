@@ -66,6 +66,15 @@ const mutations = {
 	'upload slot for anyone': `create or replace function public.upload_slot(p_path text) returns text
 		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select ''pdf''::text'`,
 	'anyone takes mail': 'grant execute on function public.store_claim_mail(integer) to authenticated',
+	'DOIs can be changed': without('app.article_doi()', `raise exception 'a DOI is never changed';`),
+	'stated notice details can be changed': without('public.complete_notice(uuid,uuid,jsonb)',
+		`raise exception 'what a published notice already states is not changed';`),
+	'anyone assigns DOIs': without('public.assign_doi(uuid,uuid)',
+		`if (app.has_role(s.journal_id, array['manager']) and app.can_edit(s.id)) is not true`, 'if false'),
+	'deposit records forged': `grant execute on function
+		app.deposit_started(uuid, uuid, text, text, jsonb, text) to authenticated`,
+	'reference DOIs saved while switched off': without('public.confirm_reference_doi(uuid,text,text)',
+		`raise exception 'looking up reference DOIs is switched off';`, 'null;'),
 	'anyone switches mail on': `create or replace function public.set_automatic_mail(p_journal uuid, p_on boolean)
 		returns void language sql security definer set search_path = pg_catalog, pg_temp
 		as 'update public.journals set mail_since = case when p_on then clock_timestamp() end where id = p_journal'`,
@@ -137,7 +146,7 @@ const mutations = {
 // Pass names as arguments to run only those
 const only = process.argv.slice(2);
 const FILES = ['tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs', 'tests/hosted.test.mjs',
-	'tests/mail.test.mjs', 'tests/features.test.mjs'];
+	'tests/mail.test.mjs', 'tests/features.test.mjs', 'tests/crossref.test.mjs'];
 
 /** Runs one test file and stops as soon as the answer is known */
 const run = (file, sql) => new Promise((resolve) => {

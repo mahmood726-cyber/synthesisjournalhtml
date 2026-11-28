@@ -31,10 +31,13 @@ test('DOAJ records are escaped, share affiliations and leave out retracted work'
 	}
 });
 
-test('Crossref gets only articles with a DOI, and no guessed given names', async () => {
+test('Crossref gets only what has a DOI, and no guessed given names', async () => {
 	const {xml, count, left} = crossrefXml(data, base, depositor);
-	assert.equal(count, 1);
-	assert.deepEqual(left.map((l) => l.reason).sort(), ['it has been retracted', 'no DOI has been entered']);
+	// The retracted article keeps its record; its notice has no DOI of its own yet
+	assert.equal(count, 2);
+	assert.deepEqual(left, [{title: article(2).title, reason: 'no DOI has been entered'},
+		{title: `Retraction: ${article(3).title}`, reason: 'no DOI has been entered'}]);
+	assert.match(xml, /<doi_batch xmlns="http:\/\/www\.crossref\.org\/schema\/5\.5\.0"[^>]* version="5\.5\.0">/);
 	assert.match(xml, /<surname>Ada One<\/surname>/);
 	assert.doesNotMatch(xml, /given_name/);
 	assert.match(xml, /<doi>10\.5555\/x\.1<\/doi><resource>https:\/\/j\.example\.org\/articles\/a1\/<\/resource>/);

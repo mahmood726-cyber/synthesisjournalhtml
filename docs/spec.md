@@ -124,7 +124,8 @@ manager.
   usage counts.
 - Hidden author names inside uploaded files, titles, abstracts or replies.
 - Linking a co-author's account to a paper (needs a verified e-mail).
-- Sending files to Crossref or DOAJ (they are built for upload by hand),
+- Sending to Crossref has only met stand-ins (`docs/crossref.md`). DOAJ files
+  are built for upload by hand.
   JATS, HTML full text, translations, copyediting stages.
 - Importing reviews, user accounts or unpublished submissions. Import was tried
   on small test journals made with OJS 3.3, 3.4 and 3.5, not on a large one. Old

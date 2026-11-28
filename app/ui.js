@@ -167,6 +167,13 @@ const MESSAGES = [
 	[/orcid_check/, 'An ORCID looks like 0000-0002-1825-0097.'],
 	[/issn_check/, 'An ISSN looks like 1234-5678.'],
 	[/doi_check/, 'A DOI starts with 10. and has no spaces.'],
+	[/doi_pattern_check/, 'The DOI pattern needs {id} or {page}, uses only small letters, figures and - . _ ; ( ) /, and does not end in punctuation.'],
+	[/doi_prefix_needed/, 'Give the DOI prefix before asking for DOIs at publication.'],
+	[/prefix_check/, 'A DOI prefix looks like 10.12345.'],
+	[/crossmark_policy_check/, 'The DOI of your update policy starts with 10. and has no spaces.'],
+	[/depositor_email_check/, 'Check the depositor’s e-mail address.'],
+	[/notice_authors_check/, 'Check each author of the notice: a name, and an ORCID like 0000-0002-1825-0097.'],
+	[/notice_place_check/, 'Give either page numbers (a first page before a last one) or an article number.'],
 	[/violates check constraint/, 'A box is empty or too long.'],
 ];
 // Which box a refusal is about, by the words of the refusal

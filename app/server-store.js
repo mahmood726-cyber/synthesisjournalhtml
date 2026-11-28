@@ -59,6 +59,13 @@ export function createServerSite({base = '', storage = browserStorage(), fetch =
 		emailLink: (email) => ask('email-link', {email}),
 		invite: (email, {role = 'author', name = ''} = {}) => ask('invite', {email, role, name}),
 		usage: async () => (await ask('usage')).rows,
+		// Only this server sends to Crossref; it holds the account, the screens never do
+		crossref: {
+			status: () => ask('crossref/status'),
+			send: (system, submission = null) => ask('crossref/send', {system, submission}),
+			check: (id) => ask('crossref/check', {id}),
+			lookup: (submission, from = 0) => ask('crossref/lookup', {submission, from}),
+		},
 	};
 
 	const store = {

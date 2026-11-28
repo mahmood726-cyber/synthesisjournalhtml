@@ -11,6 +11,7 @@ import {makeVerbs, name} from '../app/sql-verbs.js';
 import {MAX_STORED_BYTES} from '../app/filetype.js';
 import {accounts, address as checkAddress, checkPassword, hashPassword, limiter, place, Refused}
 	from './accounts.mjs';
+import {crossref} from './crossref.mjs';
 import {brief} from './database.mjs';
 import {files} from './files.mjs';
 import {publicSite} from './public-site.mjs';
@@ -124,8 +125,10 @@ function gate(each, all = Infinity) {
  * @param {string} [site.publicAddress]  the address people use, if not this computer's
  * @param {object} [site.post]  the mail sender, if e-mail is set up
  * @param {object} [site.patience]  other waiting times than the usual ones
+ * @param {object} [site.registry]  how Crossref is reached: its checked "settings",
+ *   and for tests another "fetch" and "wait"
  */
-export async function serve({data, port = 8321, publicAddress, post, log = console.error, patience}) {
+export async function serve({data, port = 8321, publicAddress, post, log = console.error, patience, registry}) {
 	const waits = {...PATIENCE, ...patience};
 	const people = accounts(data);
 	const store = files(data);
@@ -153,6 +156,9 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 	let home;
 	let pages;
 	let harvest;
+	// Deposits and reference searches, for people signed in
+	const doi = crossref({data, log, ...registry,
+		site: () => (publicAddress ? `${publicAddress}journal/` : null)});
 
 	/** Adds one to an article's views or downloads for today; no reader is recorded */
 	async function counted(request, {id, kind}) {
@@ -336,6 +342,11 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 				coalesce(sum(views) filter (where day > current_date - 30), 0)::int as recent
 				from local.usage group by submission_id`)};
 		},
+
+		'POST crossref/status': async ({request}) => doi.status(await signedIn(request)),
+		'POST crossref/send': async ({request, input}) => doi.send(await signedIn(request), input),
+		'POST crossref/check': async ({request, input}) => doi.check(await signedIn(request), input),
+		'POST crossref/lookup': async ({request, input}) => doi.lookup(await signedIn(request), input),
 
 		'POST select': async ({request, input}) => {
 			const user = await who(request);

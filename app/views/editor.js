@@ -253,7 +253,8 @@ function classification(ctx, paper, sections) {
 	return form;
 }
 
-function publishForm(ctx, paper, files, fullText) {
+function publishForm(ctx, paper, files, fullText, rules) {
+	const automatic = Boolean(rules?.on_publication);
 	// Only the full text made from the version being published goes out with it
 	const saved = fullText && fullText.round === paper.round;
 	let draft;
@@ -271,7 +272,7 @@ function publishForm(ctx, paper, files, fullText) {
 		const summary = [`Publish \u201c${paper.title}\u201d?`,
 			`File: the uploaded ${ready.extension.toUpperCase()}${ready.extension === 'pdf' ? '' : ' (Google Scholar reads PDF only)'}.`,
 			`Volume ${details.volume || 'none'}, issue ${details.issue || 'none'}, pages ${details.first_page || '?'} to ${details.last_page || '?'}.`,
-			`DOI: ${details.doi || 'none'}. Licence: ${details.licence}.`,
+			`DOI: ${details.doi || (automatic ? 'given by the journal’s pattern' : 'none')}. Licence: ${details.licence}.`,
 			saved ? 'The saved full text is published with it.' : 'No full text is saved.',
 			'These cannot be changed afterwards, except by a public correction.'].join(' ');
 		ctx.confirm(summary, 'Publish article', () => ctx.attempt(() => ctx.store.rpc('publish',
@@ -284,7 +285,8 @@ function publishForm(ctx, paper, files, fullText) {
 			field('First page (optional)', h('input', {name: 'first_page', maxlength: 20})),
 			field('Last page (optional)', h('input', {name: 'last_page', maxlength: 20}))),
 		field('DOI (optional)', h('input', {name: 'doi', placeholder: '10.1234/abcd'}),
-			'Register it with your DOI agency; this system does not.'),
+			automatic ? `Left empty, the journal gives one under ${rules.prefix}. A DOI is never changed.`
+				: 'A DOI is never changed. It is registered only when it is sent to Crossref.'),
 		field('Licence', h('input', {name: 'licence', required: true, value: 'CC BY 4.0', maxlength: 60})),
 		h('button', {type: 'submit', disabled: !ready}, 'Publish article'));
 	// Kept while a file is uploaded or the page is redrawn
@@ -303,24 +305,91 @@ function publishForm(ctx, paper, files, fullText) {
 		form);
 }
 
-function noticeForm(ctx, paper, notices) {
-	if (notices.some((n) => n.kind === 'retraction')) return h('p', {class: 'late'}, 'This article has been retracted.');
+/** The boxes for what a notice needs to be an article of its own */
+function noticeFields(article, rules) {
+	const text = (name, label, more = {}, hint = null) => field(label, h('input', {name, maxlength: 20, ...more}), hint);
+	return [
+		field('Who signs the notice', h('select', {name: 'signed'},
+			h('option', {value: ''}, 'Not recorded'), h('option', {value: 'article'}, 'The authors of the article'),
+			h('option', {value: 'listed'}, 'The people listed below'))),
+		field('People who sign it (if listed)', h('textarea', {name: 'people', rows: 2, maxlength: 20000, dir: 'auto'}),
+			'One a line: full name | family name | given names | affiliation | ORCID. Only the full name is needed; indexes ask for the family name.'),
+		h('div', {class: 'pair'}, text('volume', 'Volume of the notice'), text('issue', 'Issue of the notice'),
+			text('first_page', 'First page of the notice'), text('last_page', 'Last page of the notice'),
+			text('elocation_id', 'Article number of the notice', {}, 'Instead of pages, for example e0012.')),
+		text('doi', 'DOI of the notice', {maxlength: 300, placeholder: '10.1234/abcd'},
+			rules?.on_publication ? `Left empty, the journal gives one under ${rules.prefix}.`
+				: 'Its own DOI, not the article’s.'),
+		// Not filled in for the editor: what a notice states is permanent
+		text('licence', 'Licence of the notice', {maxlength: 200, placeholder: 'CC BY 4.0'},
+			article?.licence ? `The article’s own licence is ${article.licence}.` : null),
+	];
+}
+
+/** What those boxes hold, as the database takes it */
+function noticeDetails(data) {
+	const details = Object.fromEntries(['doi', 'volume', 'issue', 'first_page', 'last_page', 'elocation_id', 'licence']
+		.map((name) => [name, data.get(name).trim()]));
+	if (data.get('signed') === 'article') details.authors = 'article';
+	if (data.get('signed') === 'listed') {
+		details.authors = data.get('people').split('\n').map((line) => line.split('|').map((x) => x.trim()))
+			.filter(([name]) => name)
+			.map(([name, family = '', given = '', affiliation = '', orcid = '']) =>
+				({name, family_name: family, given_names: given, affiliation, orcid}));
+		if (!details.authors.length) throw new Error('list who signs the notice, or choose another answer');
+	}
+	return JSON.stringify(details);
+}
+
+/** One published notice, with the boxes for what it still lacks */
+function noticeView(ctx, paper, notice, article) {
+	const place = notice.elocation_id ? `article number ${notice.elocation_id}`
+		: notice.first_page && `page ${notice.first_page}${notice.last_page ? `–${notice.last_page}` : ''}`;
+	const stated = [notice.doi && `DOI ${notice.doi}`, notice.volume && `volume ${notice.volume}`,
+		notice.issue && `issue ${notice.issue}`, place, notice.licence && `licence ${notice.licence}`,
+		notice.author_details?.length && `signed by ${notice.author_details.map((a) => a.name).join(', ')}`].filter(Boolean);
+	const missing = !notice.doi || !notice.volume || !place || !notice.licence || !notice.author_details?.length;
+	const form = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		const data = new FormData(form);
+		ctx.confirm('Add these details to the published notice? What a notice states cannot be changed afterwards.',
+			'Add details', () => ctx.attempt(() => ctx.store.rpc('complete_notice',
+				{p_submission: paper.id, p_notice: notice.id, p_details: noticeDetails(data)}), {done: 'Details added.'}));
+	}},
+		// Adding details gives no DOI by itself, so no promise of one is shown
+		noticeFields(article, null),
+		h('button', {type: 'submit', class: 'quiet'}, 'Add these details'));
+	return [
+		h('p', {class: 'prose note', dir: 'auto'}, `${notice.kind}, ${day(notice.published_at)}: ${notice.body}`),
+		stated.length > 0 && h('p', {class: 'muted', dir: 'auto'}, `${stated.join('; ')}.`),
+		missing && h('details', {}, h('summary', {}, `Add missing details of this ${notice.kind}`), form),
+	];
+}
+
+function noticeForm(ctx, paper, notices, article, rules) {
+	const views = notices.map((n) => noticeView(ctx, paper, n, article));
+	if (notices.some((n) => n.kind === 'retraction')) {
+		return h('section', {}, h('p', {class: 'late'}, 'This article has been retracted.'), views);
+	}
+	let draft;
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(form);
 		const kind = data.get('kind');
-		ctx.confirm(`Publish this ${kind} for \u201c${paper.title}\u201d? It is public and cannot be removed.`,
+		ctx.confirm(`Publish this ${kind} for \u201c${paper.title}\u201d? It is public and cannot be removed, and its details cannot be changed.`,
 			`Publish ${kind}`, () => ctx.attempt(() => ctx.store.rpc('post_notice',
-				{p_submission: paper.id, p_kind: kind, p_body: data.get('body')}),
-			{done: 'Notice published. Download the website again and upload it to your host.'}));
+				{p_submission: paper.id, p_kind: kind, p_body: data.get('body'), p_details: noticeDetails(data)}),
+			{done: 'Notice published. Download the website again and upload it to your host.', draft}));
 	}},
 		field('Kind of notice', h('select', {name: 'kind'},
 			h('option', {value: 'correction'}, 'Correction'), h('option', {value: 'retraction'}, 'Retraction'))),
 		field('What readers should know', h('textarea', {name: 'body', rows: 4, required: true, maxlength: 5000, dir: 'auto'})),
+		h('details', {}, h('summary', {}, 'Details for indexes (DOI, pages, authors, licence)'),
+			h('p', {class: 'muted'}, 'Crossref and PubMed Central treat a notice as an article of its own. What you leave empty is reported as missing.'),
+			noticeFields(article, rules)),
 		h('button', {type: 'submit', class: 'quiet'}, 'Publish notice'));
-	return h('section', {}, h('h2', {}, 'Correct or retract'),
-		notices.map((n) => h('p', {class: 'prose note', dir: 'auto'}, `${n.kind}, ${day(n.published_at)}: ${n.body}`)),
-		form);
+	draft = ctx.keepDraft(form, `notice.${paper.id}`);
+	return h('section', {}, h('h2', {}, 'Correct or retract'), views, form);
 }
 
 export async function editorPaper(ctx, id) {
@@ -340,6 +409,8 @@ export async function editorPaper(ctx, id) {
 		ctx.store.select('handling', {submission_id: id}),
 		ctx.store.select('article_notices', {submission_id: id}),
 	]);
+	const [[article], [doiRules]] = await Promise.all([ctx.store.select('articles', {submission_id: id}),
+		ctx.store.select('doi_settings', {journal_id: ctx.journal.id})]);
 	const [authors, files, reviews, decisions, choices, conflicts, log, replies] = await Promise.all([
 		ctx.store.select('submission_authors', {submission_id: id}),
 		ctx.store.select('files', {submission_id: id}),
@@ -403,8 +474,8 @@ export async function editorPaper(ctx, id) {
 			h('p', {class: 'prose', dir: 'auto'}, current.letter_to_author)],
 		canInvite && h('section', {id: 'decide'}, heading('Decide'), decisionForm(ctx, paper, received)),
 		paper.status === 'revisions_requested' && [heading('Close this manuscript'), decisionForm(ctx, paper, received)],
-		paper.shown === 'accepted' && h('div', {id: 'publish'}, publishForm(ctx, paper, files, fullText)),
-		paper.shown === 'published' && noticeForm(ctx, paper, notices),
+		paper.shown === 'accepted' && h('div', {id: 'publish'}, publishForm(ctx, paper, files, fullText, doiRules)),
+		paper.shown === 'published' && noticeForm(ctx, paper, notices, article, doiRules),
 		paper.shown === 'published' && fullText
 			&& h('p', {}, h('a', {href: `#/editor/${id}/fulltext`}, 'See the full text and its PDF layout')),
 		revisable && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
