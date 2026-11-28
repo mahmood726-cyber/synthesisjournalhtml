@@ -115,6 +115,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.retry_message',
 		'public.reviewer_choices',
 		'public.revoke_role',
+		'public.save_full_text',
 		'public.save_issue',
 		'public.save_question',
 		'public.save_section',

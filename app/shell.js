@@ -7,6 +7,7 @@ import {messagesPage, peoplePage, journalPage} from './views/manage.js';
 import {authorHome, newPaper, authorPaper} from './views/author.js';
 import {reviewHome, reviewOne} from './views/reviewer.js';
 import {editorHome, editorPaper} from './views/editor.js';
+import {fullTextPage} from './views/fulltext.js';
 import {importPage} from './views/import.js';
 import {contentsPage} from './views/contents.js';
 import {reportsPage} from './views/reports.js';
@@ -115,7 +116,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 					policies: policiesPage, readiness: readinessPage, trail: trailPage,
 					statistics: statcheckPage};
 				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
-					: part ? editorPaper(ctx, part) : editorHome(ctx);
+					: !part ? editorHome(ctx) : extra === 'fulltext' ? fullTextPage(ctx, part) : editorPaper(ctx, part);
 			} else if (area === 'article' && part) {
 				view = articlePage(ctx, part);
 			} else if (area === 'about') {

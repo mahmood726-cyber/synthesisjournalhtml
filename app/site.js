@@ -6,6 +6,7 @@ import {ris} from './cite.js';
 import {STYLE} from './site-style.js';
 import {colourRules, cover} from './site-theme.js';
 import {POLICIES, policiesOf, adoptedOn, boardOf} from './policies.js';
+import {articleBody, contentsOf, ARTICLE_CSS} from './fulltext/html.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all; one of them would break the news feed
@@ -152,6 +153,7 @@ function articlePage(journal, article, notices, base, links, place) {
 		.filter(([, text]) => text);
 	const contents = [...(article.abstract ? [['abstract', 'Abstract']] : []),
 		...(article.keywords?.length ? [['keywords', 'Keywords']] : []),
+		...contentsOf(article.full_text),
 		['declarations', 'Declarations'], ['cite', 'How to cite']];
 	const body = `<main id="content" class="article">
 <nav class="contents" aria-label="In this article"><ol>${contents.map(([id, label]) => `<li><a href="#${id}">${label}</a></li>`).join('')}</ol></nav>
@@ -166,6 +168,8 @@ ${where || article.doi ? `<p class="meta where">${where ? `${escape(where)}. ` :
 ${route(article)}
 ${article.abstract ? `<section class="abstract"><h2 id="abstract">Abstract</h2>\n${paragraphs(article.abstract)}</section>` : ''}
 ${article.keywords?.length ? `<h2 id="keywords">Keywords</h2><ul class="keywords">${article.keywords.map((word) => `<li dir="auto">${escape(word)}</li>`).join('')}</ul>` : ''}
+${articleBody(article.full_text, {escape,
+	fileAddress: (name) => (article.figure_places?.[name] ? name : null)})}
 <h2 id="declarations">Declarations</h2>
 <dl class="declarations">${statements.map(([label, text]) => `<dt>${label}</dt><dd dir="auto">${escape(text)}</dd>`).join('')}</dl>
 <p>Licence: ${escape(article.licence ?? 'not stated')}</p>
@@ -225,15 +229,16 @@ ${a.authors.map((name) => `<author><name>${escape(name)}</name></author>`).join(
 
 /**
  * @param {object} data journal, articles, notices, issues (their descriptions),
- *   files: Map of article id to bytes
+ *   files: Map of article id to bytes; figures: Map of article id to a Map of
+ *   picture name to bytes
  * @param {string} base the address the site will live at, ending in "/"
  * @returns {Map<string, string|Uint8Array>} file name to contents
  */
-export function buildSite({journal, articles, notices, issues: notes = [], files}, base) {
+export function buildSite({journal, articles, notices, issues: notes = [], files, figures = new Map()}, base) {
 	if (!/^https?:\/\/[^\s"<>]+\/$/.test(base)) {
 		throw new Error('give the full web address of the site, ending in /');
 	}
-	const out = new Map([['style.css', STYLE + colourRules(journal)]]);
+	const out = new Map([['style.css', STYLE + ARTICLE_CSS + colourRules(journal)]]);
 	const ordered = [...articles].sort((a, b) => b.published_at - a.published_at);
 	const issues = issuesOf(ordered, notes);
 	const links = [['index.html', 'Articles'], ...(issues.length ? [['archive.html', 'Issues']] : []),
@@ -269,6 +274,11 @@ ${a.abstract ? `<p class="summary" dir="auto">${escape(summary(a.abstract))}</p>
 			const bytes = files.get(article.submission_id);
 			if (!bytes) throw new Error(`the file for "${article.title}" is missing`);
 			out.set(`${articlePath(article)}article.${article.file_extension}`, bytes);
+		}
+		for (const name of Object.keys(article.figure_places ?? {})) {
+			const picture = figures.get(article.submission_id)?.get(name);
+			if (!picture) throw new Error(`a picture for "${article.title}" is missing`);
+			out.set(`${articlePath(article)}${name}`, picture);
 		}
 		for (const old of article.old_addresses ?? []) {
 			// Never outside the old system's own folders, whatever the record says

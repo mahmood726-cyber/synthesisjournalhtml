@@ -121,3 +121,23 @@ test('the Linux package lets nobody but root change its files', async () => {
 		await rm(holder, {recursive: true, force: true});
 	}
 });
+
+test('full text appears on the article page, with its pictures beside it', () => {
+	const full = {version: 1, acknowledgements: 'Thanks <all>.', references: [{id: 'r1', text: 'A <ref>.', doi: null, pmid: null}],
+		sections: [{id: 's1', title: 'Methods <1>', level: 1, blocks: [
+			{type: 'paragraph', content: [{text: 'We counted '}, {cite: ['r1']}, {ref: 'g001'}]},
+			{type: 'figure', id: 'g001', label: 'Figure 1', caption: [{text: 'A curve'}], alt: 'A curve', file: 'g001.png', width: 10, height: 10}]}]};
+	const withText = {...article, full_text: full, figure_places: {'g001.png': 'abc/figure'}};
+	const files = build({articles: [withText], figures: new Map([['abc', new Map([['g001.png', new Uint8Array([1, 2, 3])]])]])});
+	const html = files.get('articles/abc/index.html');
+	assert.match(html, /Methods &lt;1&gt;/);
+	assert.match(html, /Thanks &lt;all&gt;/);
+	assert.match(html, /href="#ft-s1"/);
+	assert.match(html, /<img[^>]+src="g001\.png"/);
+	assert.doesNotMatch(html, /<script|<all>|<ref>/);
+	assert.ok(files.has('articles/abc/g001.png'));
+	assert.throws(() => build({articles: [withText]}), /picture/);
+	// A text that is not sound is left out rather than half shown
+	const broken = build({articles: [{...article, full_text: {version: 1, sections: 'x'}}]}).get('articles/abc/index.html');
+	assert.doesNotMatch(broken, /href="#ft-/);
+});

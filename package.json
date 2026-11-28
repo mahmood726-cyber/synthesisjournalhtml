@@ -11,9 +11,9 @@
     "package": "node scripts/package.mjs",
     "build": "node scripts/build-site.mjs",
     "hosted:prepare": "node scripts/hosted-prepare.mjs",
-    "test": "node --test tests/access.test.mjs tests/sweep.test.mjs tests/site.test.mjs tests/import.test.mjs tests/hosted.test.mjs tests/mail.test.mjs tests/server.test.mjs tests/features.test.mjs tests/policies.test.mjs tests/stats.test.mjs tests/xml.test.mjs",
+    "test": "node --test tests/access.test.mjs tests/sweep.test.mjs tests/site.test.mjs tests/import.test.mjs tests/hosted.test.mjs tests/mail.test.mjs tests/server.test.mjs tests/features.test.mjs tests/policies.test.mjs tests/stats.test.mjs tests/xml.test.mjs tests/fulltext.test.mjs",
     "test:hosted": "node --test tests/hosted-live.test.mjs",
-    "test:ui": "node --test tests/ui.test.mjs tests/local-ui.test.mjs",
+    "test:ui": "node --test tests/ui.test.mjs tests/local-ui.test.mjs tests/fulltext-ui.test.mjs",
     "test:teeth": "node tests/mutations.mjs",
     "test:package": "node --test tests/package.test.mjs",
     "test:server": "node --test tests/server-install.test.mjs"

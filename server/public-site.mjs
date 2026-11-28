@@ -2,8 +2,8 @@
 // /journal/, so that readers and search engines need no JavaScript. Built from
 // what a visitor may read, and rebuilt after changes.
 import path from 'node:path';
-import {buildSite} from '../app/site.js';
-import {TYPES as FILE_TYPES} from '../app/filetype.js';
+import {buildSite, articlePath} from '../app/site.js';
+import {TYPES as FILE_TYPES, IMAGE_TYPES} from '../app/filetype.js';
 import {makeVerbs} from '../app/sql-verbs.js';
 
 const PAGE_TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -25,7 +25,16 @@ export function publicSite({data, store, base}) {
 		// Files are fetched when asked for; here only their places
 		const files = new Map(articles.filter((a) => a.file_path)
 			.map((a) => [a.submission_id, {place: a.file_path}]));
-		const pages = buildSite({journal, articles, notices, issues, files}, base());
+		// The pictures of each article's figures, by the names its full text gives them
+		const figures = new Map(articles.map((a) => [a.submission_id,
+			new Map(Object.entries(a.figure_places ?? {}).map(([name, place]) => [name, {place}]))]));
+		const pages = buildSite({journal, articles, notices, issues, files, figures}, base());
+		// Each lies beside its article's page
+		for (const article of articles) {
+			for (const [name, content] of figures.get(article.submission_id)) {
+				pages.set(`${articlePath(article)}${name}`, content);
+			}
+		}
 		// Kept as bytes, so that slow readers share one copy
 		return new Map([...pages].map(([name, content]) =>
 			[name, typeof content === 'string' ? Buffer.from(content) : content]));
@@ -50,11 +59,12 @@ export function publicSite({data, store, base}) {
 			const article = /^articles\/([0-9a-f-]{36})\/(index\.html|article\.[a-z]+)$/.exec(name);
 			const count = article && {id: article[1], kind: article[2] === 'index.html' ? 'views' : 'downloads'};
 			if (content.place) {
+				const picture = IMAGE_TYPES[extension.slice(1)];
 				return {count, content: await store.download(null, content.place),
-					type: FILE_TYPES[extension.slice(1)],
+					type: picture ?? FILE_TYPES[extension.slice(1)],
 					headers: {'Content-Security-Policy': POLICY,
-						// A PDF opens in the browser; anything else is saved
-						'Content-Disposition': extension === '.pdf' ? 'inline' : 'attachment'}};
+						// A PDF or a picture opens in the browser; anything else is saved
+						'Content-Disposition': picture || extension === '.pdf' ? 'inline' : 'attachment'}};
 			}
 			return {count, content, type: PAGE_TYPES[extension] ?? 'application/x-research-info-systems',
 				headers: {'Content-Security-Policy': POLICY, 'Cross-Origin-Resource-Policy': 'cross-origin'}};

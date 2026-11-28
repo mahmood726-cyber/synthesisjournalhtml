@@ -257,7 +257,13 @@ export async function journalPage(ctx) {
 		for (const a of articles) {
 			if (a.file_path) files.set(a.submission_id, await ctx.store.download(a.file_path));
 		}
-		const archive = zip(buildSite({journal, articles, notices, issues, files}, address()));
+		const figures = new Map();
+		for (const a of articles) {
+			const own = new Map();
+			for (const [name, place] of Object.entries(a.figure_places ?? {})) own.set(name, await ctx.store.download(place));
+			figures.set(a.submission_id, own);
+		}
+		const archive = zip(buildSite({journal, articles, notices, issues, files, figures}, address()));
 		save(archive, 'application/zip', 'journal-website.zip');
 	}, {stay: true, done: 'Website file created.'});
 

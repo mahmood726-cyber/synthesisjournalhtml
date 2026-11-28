@@ -253,7 +253,9 @@ function classification(ctx, paper, sections) {
 	return form;
 }
 
-function publishForm(ctx, paper, files) {
+function publishForm(ctx, paper, files, fullText) {
+	// Only the full text made from the version being published goes out with it
+	const saved = fullText && fullText.round === paper.round;
 	let draft;
 	const ready = files.find((f) => f.kind === 'published');
 	const file = h('input', {type: 'file', accept: ACCEPT});
@@ -270,6 +272,7 @@ function publishForm(ctx, paper, files) {
 			`File: the uploaded ${ready.extension.toUpperCase()}${ready.extension === 'pdf' ? '' : ' (Google Scholar reads PDF only)'}.`,
 			`Volume ${details.volume || 'none'}, issue ${details.issue || 'none'}, pages ${details.first_page || '?'} to ${details.last_page || '?'}.`,
 			`DOI: ${details.doi || 'none'}. Licence: ${details.licence}.`,
+			saved ? 'The saved full text is published with it.' : 'No full text is saved.',
 			'These cannot be changed afterwards, except by a public correction.'].join(' ');
 		ctx.confirm(summary, 'Publish article', () => ctx.attempt(() => ctx.store.rpc('publish',
 			{p_submission: paper.id, p_expected_version: paper.version, p_details: JSON.stringify(details)}),
@@ -288,6 +291,10 @@ function publishForm(ctx, paper, files) {
 	draft = ctx.keepDraft(form, `publish.${paper.id}`);
 	return h('section', {},
 		h('h2', {}, 'Publish'),
+		h('p', {}, h('a', {href: `#/editor/${paper.id}/fulltext`}, 'Full text and PDF layout'), ' ',
+			h('span', {class: 'muted'}, saved ? 'Full text saved.'
+				: fullText ? 'The saved full text is for an earlier version.'
+					: 'Optional: make the web text and the PDF from the author’s Word file.')),
 		h('div', {class: 'upload'},
 			field(ready ? 'Replace the published file' : 'File readers will download', file,
 				ready ? `A ${ready.extension.toUpperCase()} file is ready.` : 'Upload the final version first. Google Scholar reads PDF.'),
@@ -327,6 +334,7 @@ export async function editorPaper(ctx, id) {
 	const [statement] = await ctx.store.select('statements', {submission_id: id});
 	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 	const talk = await discussion(ctx, id, 'editors');
+	const [fullText] = await ctx.store.select('full_texts', {submission_id: id});
 	const [people, [handling], notices] = await Promise.all([
 		ctx.store.rpc('journal_people', {p_journal: ctx.journal.id}),
 		ctx.store.select('handling', {submission_id: id}),
@@ -395,8 +403,10 @@ export async function editorPaper(ctx, id) {
 			h('p', {class: 'prose', dir: 'auto'}, current.letter_to_author)],
 		canInvite && h('section', {id: 'decide'}, heading('Decide'), decisionForm(ctx, paper, received)),
 		paper.status === 'revisions_requested' && [heading('Close this manuscript'), decisionForm(ctx, paper, received)],
-		paper.shown === 'accepted' && h('div', {id: 'publish'}, publishForm(ctx, paper, files)),
+		paper.shown === 'accepted' && h('div', {id: 'publish'}, publishForm(ctx, paper, files, fullText)),
 		paper.shown === 'published' && noticeForm(ctx, paper, notices),
+		paper.shown === 'published' && fullText
+			&& h('p', {}, h('a', {href: `#/editor/${id}/fulltext`}, 'See the full text and its PDF layout')),
 		revisable && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
 			`Take back the decision on “${paper.title}”? The authors will no longer see it. Reviewers who had not finished must be invited again.`,
 			'Take back decision',

@@ -1,7 +1,7 @@
 // The only way into the file store. It asks the database, with the person's own
 // sign-in, whether they may fill this place; checks what arrived; stores it; and
 // records its size and fingerprint. Plain JavaScript so the tests can run it.
-import {TYPES, MAX_STORED_BYTES, looksLike} from '../../../app/filetype.js';
+import {TYPES, IMAGE_TYPES, MAX_STORED_BYTES, looksLike} from '../../../app/filetype.js';
 
 const PATH = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const BUCKET = 'papers';
@@ -90,7 +90,8 @@ export function createHandler({url, secretKey, fetch = globalThis.fetch, log = c
 
 		// Never overwrites: a second arrival at the same place is refused
 		const stored = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, {method: 'POST',
-			headers: {...service, 'Content-Type': TYPES[extension], 'x-upsert': 'false'}, body: bytes});
+			headers: {...service, 'Content-Type': TYPES[extension] ?? IMAGE_TYPES[extension], 'x-upsert': 'false'},
+			body: bytes});
 		if (!stored.ok) {
 			const detail = await stored.text();
 			if (stored.status === 409 || /already exists|duplicate/i.test(detail)) {
