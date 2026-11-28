@@ -5,6 +5,7 @@ import {issuesOf, issueName, issueSlug} from './issues.js';
 import {ris} from './cite.js';
 import {STYLE} from './site-style.js';
 import {colourRules, cover} from './site-theme.js';
+import {POLICIES, policiesOf, adoptedOn, boardOf} from './policies.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all; one of them would break the news feed
@@ -26,6 +27,10 @@ const REQUIRED = [
 	['archiving', 'Long-term archiving'],
 ];
 export const ABOUT = [...REQUIRED,
+	['scope', 'Aims and scope'],
+	['address', 'Editorial office: full postal address'],
+	['frequency', 'Publication schedule (how often you publish)'],
+	['preservation', 'Preservation arrangements (the services you have joined)'],
 	['guidelines', 'Author guidelines'],
 	['news', 'Announcements'],
 ];
@@ -83,8 +88,8 @@ const names = (article) => (article.author_details?.length ? article.author_deta
 
 const LABEL = /^(Background|Context|Aims?|Objectives?|Purpose|Introduction|Design|Setting|Participants|Methods?|Results?|Findings|Discussion|Interpretation|Conclusions?)([.:])/;
 /** Paragraphs, with the label of a structured abstract set apart where there is one */
-const paragraphs = (text) => escape(text).split(/\n\s*\n/).filter((part) => part.trim())
-	.map((part) => `<p dir="auto">${part.trim().replace(LABEL, '<strong>$1$2</strong>')}</p>`).join('\n');
+const paragraphs = (text, labels = true) => escape(text).split(/\n\s*\n/).filter((part) => part.trim())
+	.map((part) => `<p dir="auto" class="text">${labels ? part.trim().replace(LABEL, '<strong>$1$2</strong>') : part.trim()}</p>`).join('\n');
 
 /** The authors, each place of work listed once and numbered */
 function byline(authors) {
@@ -233,6 +238,8 @@ export function buildSite({journal, articles, notices, issues: notes = [], files
 	const issues = issuesOf(ordered, notes);
 	const links = [['index.html', 'Articles'], ...(issues.length ? [['archive.html', 'Issues']] : []),
 		['about.html', 'About the journal'],
+		...(boardOf(journal).length ? [['editorial.html', 'Editorial board']] : []),
+		['policies.html', 'Policies'],
 		...(journal.about?.guidelines ? [['guidelines.html', 'For authors']] : []), ['feed.xml', 'Feed']];
 	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
 	/** The opening of an abstract, ending between words */
@@ -340,13 +347,32 @@ ${journal.issn ? `<p>ISSN ${escape(journal.issn)}</p>` : ''}
 ${statements(REQUIRED)}
 ${journal.contact_email ? `<h2>Contact</h2><p>${escape(journal.contact_email)}</p>` : ''}
 </main>`}));
+	const board = boardOf(journal);
+	if (board.length) {
+		out.set('editorial.html', page({title: `Editorial board | ${journal.name}`, journal, links, here: 'editorial.html',
+			body: `<main id="content" class="narrow"><h1>Editorial board</h1>
+<ul class="board">${board.map((m) => `<li><strong dir="auto">${escape(m.name)}</strong>${m.role ? `<span class="role" dir="auto">${escape(m.role)}</span>` : ''}${m.affiliation ? `<span dir="auto">${escape(m.affiliation)}</span>` : ''}${m.orcid ? `<a href="https://orcid.org/${escape(m.orcid)}">ORCID ${escape(m.orcid)}</a>` : ''}</li>`).join('\n')}</ul>
+</main>`}));
+	}
+	const policies = policiesOf(journal);
+	const adopted = adoptedOn(journal);
+	const groups = [...new Set(POLICIES.map((p) => p.group))];
+	out.set('policies.html', page({title: `Policies | ${journal.name}`, journal, links, here: 'policies.html',
+		body: `<main id="content" class="article">
+<nav class="contents" aria-label="Policies"><ol>${policies.map((p) => `<li><a href="#${p.id}">${escape(p.title)}</a></li>`).join('')}</ol></nav>
+<article><h1>Policies</h1>
+${adopted ? `<p class="meta">Adopted by the publisher on ${date(adopted)}.</p>`
+		: '<div class="notice"><p><strong>Draft policies.</strong> The publisher has not yet adopted them.</p></div>'}
+${groups.map((group) => `<h2>${escape(group)}</h2>\n${policies.filter((p) => p.group === group && p.text)
+		.map((p) => `<section class="policy" id="${p.id}"><h3>${escape(p.title)}</h3>\n${paragraphs(p.text, false)}</section>`).join('\n')}`).join('\n')}
+</article></main>`}));
 	if (journal.about?.guidelines) {
 		out.set('guidelines.html', page({title: `For authors | ${journal.name}`, journal, links, here: 'guidelines.html',
 			body: `<main id="content" class="narrow"><h1>For authors</h1>
 <p class="text" dir="auto">${escape(journal.about.guidelines)}</p></main>`}));
 	}
 	out.set('feed.xml', feed(journal, ordered, base));
-	const urls = ['', 'about.html', ...(journal.about?.guidelines ? ['guidelines.html'] : []),
+	const urls = ['', 'about.html', 'policies.html', ...(board.length ? ['editorial.html'] : []), ...(journal.about?.guidelines ? ['guidelines.html'] : []),
 		...(issues.length ? ['archive.html'] : []), ...addresses.map(([a]) => a), ...ordered.map(articlePath)];
 	out.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

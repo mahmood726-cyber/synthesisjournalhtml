@@ -6,6 +6,7 @@ import {doajXml, crossrefXml} from '../deposit.js';
 
 const tabs = (current) => h('p', {class: 'tabs'},
 	[['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
+		['#/editor/policies', 'Policies'], ['#/editor/readiness', 'PMC readiness'], ['#/editor/trail', 'Decision record'],
 		['#/editor/contents', 'Sections and issues'], ['#/editor/wording', 'Review form and e-mails'],
 		['#/editor/reports', 'Reports'],
 		['#/editor/journal', 'Journal and website'], ['#/editor/import', 'Import']].map(([href, label]) =>
@@ -208,7 +209,9 @@ export async function journalPage(ctx) {
 		ctx.attempt(() => ctx.store.rpc('update_journal', {
 			p_journal: journal.id, p_name: data.get('name'), p_issn: data.get('issn'),
 			p_contact: data.get('contact'),
-			p_about: JSON.stringify(Object.fromEntries([...ABOUT, ['colour'], ['cover']].map(([key]) => [key, data.get(key).trim()])
+			// What other screens keep here, such as adopted policies, stays
+			p_about: JSON.stringify(Object.fromEntries(Object.entries({...journal.about,
+				...Object.fromEntries([...ABOUT, ['colour'], ['cover']].map(([key]) => [key, data.get(key).trim()]))})
 				.filter(([, value]) => value)))}), {done: 'Journal details saved.', draft});
 	}},
 		field('Journal name', h('input', {name: 'name', required: true, maxlength: 200, value: journal.name})),
@@ -222,7 +225,8 @@ export async function journalPage(ctx) {
 			'Drawn automatically for each issue.'),
 		ABOUT.map(([key, label]) => field(label,
 			h('textarea', {name: key, rows: ['board', 'guidelines'].includes(key) ? 6 : 3,
-				maxlength: key === 'guidelines' ? 20000 : 5000, dir: 'auto', value: journal.about?.[key] ?? ''}))),
+				maxlength: key === 'guidelines' ? 20000 : 5000, dir: 'auto', value: journal.about?.[key] ?? ''}),
+			key === 'board' ? 'One person per line, for example: Name | Editor-in-chief | University, country | 0000-0002-1825-0097' : null)),
 		h('button', {type: 'submit'}, 'Save journal details'));
 	if (manager) draft = ctx.keepDraft(settings, 'journal');
 

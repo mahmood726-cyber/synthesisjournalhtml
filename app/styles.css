@@ -301,3 +301,5 @@ dialog::backdrop { background: rgb(10 15 30 / 0.55); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+.policy-entry { border-block-end: 1px solid var(--line); margin: 0; padding-block: 0.5rem; }
+.policy-entry summary .status { margin-inline-start: 0.6rem; }

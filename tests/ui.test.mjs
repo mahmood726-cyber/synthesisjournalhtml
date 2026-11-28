@@ -444,6 +444,39 @@ test('the skip link, page titles and narrow screens work', async () => {
 	await page.setViewportSize({width: 1280, height: 900});
 });
 
+test('a manager adopts the policies, sees what PubMed Central asks, and reads the record', async () => {
+	await viewAs('Maryam Manager');
+	await page.getByRole('link', {name: 'Editorial desk'}).click();
+	await page.getByRole('link', {name: 'Policies', exact: true}).click();
+	await heading('Policies').waitFor();
+	await page.getByRole('button', {name: 'Adopt the policies'}).click();
+	await confirmYes();
+	await message('Policies adopted.');
+	await page.getByText('Competing interests', {exact: true}).click();
+	await page.getByLabel('Wording: Competing interests').fill('Our own wording of this policy.');
+	await page.getByRole('button', {name: 'Save Competing interests'}).click();
+	await message('Policy saved.');
+	await shot('14-policies');
+	// Saving the journal's details keeps what was adopted and rewritten
+	await page.getByRole('link', {name: 'Journal and website'}).click();
+	await heading('Journal and website').waitFor();
+	await page.getByLabel('Aims and scope', {exact: true}).fill('Invented medicine.');
+	await page.getByRole('button', {name: 'Save journal details'}).click();
+	await message('Journal details saved.');
+	await page.getByRole('link', {name: 'Policies', exact: true}).click();
+	await page.getByText(/^Adopted on/).waitFor();
+	await page.getByText('Your wording').waitFor();
+	await page.getByRole('link', {name: 'PMC readiness'}).click();
+	await heading('PMC readiness').waitFor();
+	assert.match(await mainText(), /At least 25 peer-reviewed articles/);
+	await shot('15-readiness');
+	await page.getByRole('link', {name: 'Decision record'}).click();
+	await heading('Decision record').waitFor();
+	await page.getByLabel('Find in the record').fill('journal details');
+	assert.ok(await page.locator('tbody tr').count() >= 1);
+	await shot('16-record');
+});
+
 test('reset brings back the starting data', async () => {
 	await page.getByRole('button', {name: 'Reset demo'}).click();
 	await heading('Journal of Imagined Medicine').waitFor({timeout: 90000});

@@ -1,0 +1,85 @@
+// How far the journal is from what PubMed Central asks, worked out from its own
+// records (docs/pmc-requirements.md, read on 28 November 2026). It can say what
+// is missing. It cannot say that a journal will be accepted: reviewers judge
+// quality, and several requirements cannot be seen from here.
+import {policiesOf, adoptedOn, boardOf, NEEDED} from './policies.js';
+
+const YEAR = 365.25 * 86400000;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * @param {object} data journal, articles, notices
+ * @param {{address?: string, now?: Date}} facts  the public web address, if known
+ * @returns {{group: string, level: 'must'|'should'|'you', met: boolean|null,
+ *   title: string, detail: string}[]}  "you" marks what only a person can confirm
+ */
+export function readiness({journal, articles, notices = []}, {address = '', now = new Date()} = {}) {
+	const out = [];
+	const add = (group, level, met, title, detail) => out.push({group, level, met, title, detail});
+	const about = journal.about ?? {};
+	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
+	const published = articles.filter((a) => !retracted.has(a.submission_id));
+
+	const group1 = 'Before applying';
+	add(group1, 'must', Boolean(journal.issn), 'An ISSN', journal.issn
+		? `${journal.issn}. Check that it appears in the ISSN Register.` : 'Apply to your national ISSN centre, then enter it.');
+	add(group1, 'must', published.length >= 25, 'At least 25 peer-reviewed articles',
+		`${plural(published.length, 'article')} published. Only primary peer-reviewed articles count; check that these do.`);
+	const oldest = published.length ? Math.min(...published.map((a) => new Date(a.published_at).getTime())) : null;
+	const years = oldest === null ? 0 : (now.getTime() - oldest) / YEAR;
+	add(group1, 'should', years >= 2, 'About two years of publishing',
+		oldest === null ? 'Nothing published yet.' : `The first article is ${years.toFixed(1)} years old.`);
+	add(group1, 'must', null, 'Mostly in English (or Spanish)', 'Confirm this yourself.');
+	add(group1, 'must', /^https:\/\//.test(address), 'A public website over HTTPS',
+		address ? `Given as ${address}.` : 'Enter the web address under “Journal and website”.');
+
+	const group2 = 'What the website states';
+	const policies = policiesOf(journal);
+	const missing = [...new Set(policies.flatMap((p) => p.missing))];
+	add(group2, 'must', Boolean(adoptedOn(journal)), 'Policies adopted by the publisher',
+		adoptedOn(journal) ? `Adopted on ${adoptedOn(journal)}.` : 'Read and adopt them on the Policies page.');
+	add(group2, 'must', missing.length === 0, 'Every policy complete',
+		missing.length ? `Fill in: ${missing.map((key) => NEEDED[key]).join(', ')}.` : 'Nothing is missing.');
+	const board = boardOf(journal);
+	const placed = board.filter((m) => m.affiliation);
+	add(group2, 'must', board.length > 0 && placed.length === board.length, 'Editorial board with affiliations',
+		board.length ? `${plural(board.length, 'person').replace('persons', 'people')}; ${placed.length} with an affiliation.`
+			: 'List the board under “Journal and website”.');
+	add(group2, 'should', board.length > 0 && board.every((m) => m.orcid), 'ORCID for board members',
+		`${board.filter((m) => m.orcid).length} of ${board.length} have one.`);
+	add(group2, 'must', Boolean(journal.contact_email && about.address), 'Contact address, including a postal address',
+		'Both an e-mail address and the editorial office’s full address.');
+
+	const group3 = 'The articles';
+	const share = (title, level, test, advice) => {
+		const good = published.filter(test).length;
+		add(group3, level, published.length > 0 && good === published.length, title,
+			published.length ? `${good} of ${published.length}. ${good < published.length ? advice : ''}`.trim() : 'Nothing published yet.');
+	};
+	share('Full text held for XML', 'must', (a) => Boolean(a.full_text),
+		'PubMed Central needs each article’s full text; add it from the manuscript’s page.');
+	share('A PDF', 'should', (a) => a.file_extension === 'pdf', 'Publish a PDF with each article.');
+	share('Abstract', 'should', (a) => Boolean(a.abstract?.trim()), 'Add the missing abstracts.');
+	share('A licence', 'must', (a) => Boolean(a.licence), 'State the licence of every article.');
+	share('Competing interests statement', 'must', (a) => Boolean(a.competing_interests?.trim()),
+		'Each article states them, or that there are none.');
+	share('Funding statement', 'must', (a) => Boolean(a.funding?.trim()),
+		'Each article names its funding, or says there was none.');
+	share('Received and accepted dates', 'should', (a) => Boolean(a.received_on && a.accepted_on),
+		'Imported articles may lack them.');
+	share('DOI', 'should', (a) => Boolean(a.doi), 'Register DOIs with Crossref and enter them.');
+	share('Volume and pages or an article number', 'should', (a) => Boolean(a.volume || a.first_page), 'Add them where the journal uses them.');
+	share('Authors’ family names recorded', 'should',
+		(a) => (a.author_details?.length ? a.author_details : []).every((x) => x.family_name) && a.author_details?.length > 0,
+		'Needed for PubMed XML; the system does not guess which part of a name is which.');
+
+	const group4 = 'Only you can confirm';
+	for (const [title, detail] of [
+		['Peer review happens as described', 'Reviewers will compare your articles with your stated process.'],
+		['Scientific and editorial quality', 'Two reviewers read about two years of articles.'],
+		['Figures at print resolution', 'TIFF or EPS originals, not screen images.'],
+		['A kept schedule', 'Publish when you said you would.'],
+		['Technical sample', 'PubMed Central asks for about 25 recent articles as XML packages, and checks them.'],
+	]) add(group4, 'you', null, title, detail);
+	return out;
+}
