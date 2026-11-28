@@ -2,6 +2,8 @@
 // mail function against stand-in services. Nothing here sends real e-mail.
 import {test, describe} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile, readdir} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
 import {freshSite, submitted, reviewed, decide, versionOf, people, tomorrow, denied, JOURNAL} from './harness.mjs';
 import {createMailHandler, SERVICES} from '../supabase/functions/send-mail/handler.js';
 
@@ -264,6 +266,177 @@ describe('the mail function', () => {
 		for (const [status, code, outcome] of [[422, 406, 'failed'], [422, 300, 'failed'], [422, 412, 'wait'],
 			[401, 10, 'wait'], [429, undefined, 'wait'], [500, 101, 'retry'], [503, 100, 'retry'], [200, undefined, 'retry']]) {
 			assert.equal(postmark.judge(status, {ErrorCode: code}), outcome, `postmark ${status} ${code}`);
+		}
+	});
+});
+
+describe('security review of 2026-11-28: queued messages', () => {
+	const SECRET = 'I am Ada Author, of an invented university.';
+	/** A message from the authors waiting to go to the handling editor */
+	const waiting = async (site) => {
+		await switchOn(site);
+		const paper = await submitted(site);
+		await site.call('manager', 'assign_editor', paper, people.editor);
+		await site.call('author', 'post_message', paper, SECRET);
+		const {rows: [m]} = await site.db.query(
+			`select id, to_email from public.messages where kind = 'discussion'`);
+		assert.equal(m.to_email, site.email('editor'));
+		return {paper, id: m.id};
+	};
+	const listed = (site, who, id) => site.count(who, 'messages', 'id = $1', [id]);
+
+	const lost = {
+		'declares a conflict': (site, paper) => site.call('editor', 'declare_conflict', paper),
+		'loses the role': (site) => site.call('manager', 'revoke_role', JOURNAL, people.editor, 'editor'),
+		'becomes a reviewer': async (site, paper) => {
+			await site.call('manager', 'revoke_role', JOURNAL, people.editor, 'editor');
+			const asked = await site.call('manager', 'invite_reviewer', paper, people.editor, tomorrow());
+			await site.call('editor', 'respond_to_invitation', asked, true);
+		},
+		'is no longer the handling editor': (site, paper) =>
+			site.call('manager', 'assign_editor', paper, people.manager),
+		'has no confirmed address': (site) => site.db.query(
+			'update auth.users set email_confirmed_at = null where id = $1', [people.editor]),
+	};
+	for (const [what, change] of Object.entries(lost)) {
+		test(`is not sent to an editor who ${what}`, withSite(async (site) => {
+			const {paper, id} = await waiting(site);
+			assert.equal(await listed(site, 'manager', id), 1);
+			await change(site, paper);
+			// Nor offered to colleagues to send by hand
+			assert.equal(await listed(site, 'manager', id), 0);
+			assert.ok(!(await claim(site, 50)).some((m) => m.body.includes(SECRET)));
+			assert.equal((await row(site, id)).failed, true);
+			// Asking for another attempt changes nothing
+			await site.call('manager', 'retry_message', id);
+			assert.ok(!(await claim(site, 50)).some((m) => m.body.includes(SECRET)));
+		}));
+	}
+
+	test('still reaches the editor who handles the paper', withSite(async (site) => {
+		const {id} = await waiting(site);
+		assert.equal(await listed(site, 'manager', id), 1);
+		const out = await claim(site, 50);
+		assert.deepEqual(out.filter((m) => m.body.includes(SECRET)).map((m) => [m.id, m.to_email]),
+			[[id, site.email('editor')]]);
+		for (const who of ['author', 'reviewer1', 'otherEditor']) assert.equal(await listed(site, who, id), 0, who);
+		await result(site, id, 'sent');
+		// What was sent stays on record whatever happens later
+		await site.call('manager', 'revoke_role', JOURNAL, people.editor, 'editor');
+		assert.equal(await listed(site, 'manager', id), 1);
+	}));
+
+	test('whether a message may be seen answers only the paper’s editors', withSite(async (site) => {
+		const {paper} = await waiting(site);
+		const ask = async (who) => (await site.run(who, 'select app.sees_staff_mail($1, $2, $3) as seen',
+			[paper, people.editor, site.email('editor')]))[0].seen;
+		assert.equal(await ask('manager'), true);
+		for (const who of ['author', 'reviewer1', 'stranger']) assert.equal(await ask(who), false, who);
+		await denied(site.run('author', 'select app.staff_mail_ok($1, $2, $3)',
+			[paper, people.editor, site.email('editor')]));
+	}));
+
+	test('a cancelled request is not sent after the reviewer’s address changed', withSite(async (site) => {
+		await switchOn(site);
+		const paper = await submitted(site);
+		const first = await invite(site, paper);
+		const second = await invite(site, paper, 'reviewer2');
+		await site.db.query('update public.review_assignments set due_date = current_date - 2');
+		await site.call('editor', 'queue_reminders', JOURNAL);
+		await site.db.query(`update auth.users set email = 'moved-' || email where id in ($1, $2)`,
+			[people.reviewer1, people.reviewer2]);
+		await site.call('editor', 'cancel_assignment', first);
+		await site.call('reviewer2', 'respond_to_invitation', second, false);
+		assert.deepEqual(await claim(site, 50), []);
+	}));
+
+	test('keeps a submitter’s title out of mail to unconfirmed addresses', withSite(async (site) => {
+		const TITLE = 'CHEAP PILLS at http://evil.example/x';
+		await site.db.query(`insert into auth.users (id, email, email_confirmed_at)
+			values (gen_random_uuid(), 'pending@elsewhere.example', null)`);
+		await site.call('manager', 'save_template', JOURNAL, 'decision', '{title}: decision', 'About {title}.');
+		await site.call('manager', 'save_template', JOURNAL, 'discussion', 'On {title}', '');
+		const paper = await site.call('stranger', 'create_submission', JOURNAL, TITLE, 'a', 'S', JSON.stringify([
+			{name: 'V', email: 'victim@elsewhere.example'}, {name: 'P', email: 'pending@elsewhere.example'},
+			{name: 'R', email: site.email('reviewer2')}]));
+		await site.addFile('stranger', paper, 'manuscript');
+		await site.addFile('stranger', paper, 'anonymised_manuscript');
+		await site.call('stranger', 'submit_submission', paper);
+		const check = async () => {
+			const {rows} = await site.db.query('select to_email, subject, body from public.messages');
+			const text = (address) => rows.filter((m) => m.to_email === address)
+				.map((m) => `${m.subject}\n${m.body}`).join('\n');
+			for (const address of ['victim@elsewhere.example', 'pending@elsewhere.example']) {
+				assert.match(text(address), /a manuscript that lists you as an author/, address);
+				assert.doesNotMatch(text(address), /evil|PILLS/, address);
+			}
+			for (const who of ['stranger', 'reviewer2']) assert.match(text(site.email(who)), /PILLS/, who);
+			await site.db.query('delete from public.messages');
+		};
+		await decide(site, 'editor', paper, 'revisions', 'Please revise.');
+		await check();
+		await site.call('editor', 'post_message', paper, 'Are you there?');
+		await check();
+		// And with the standard wording
+		await site.call('manager', 'save_template', JOURNAL, 'decision', '', '');
+		await site.call('manager', 'save_template', JOURNAL, 'discussion', '', '');
+		await site.call('editor', 'post_message', paper, 'Hello again.');
+		await check();
+		await decide(site, 'editor', paper, 'reject', 'No.');
+		await check();
+	}));
+});
+
+describe('security review of 2026-11-28: updating a journal that has messages waiting', () => {
+	const folder = new URL('../db/migrations/', import.meta.url);
+	const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+	test('marks who each waiting message is for, and drops requests it cannot tie to one', async () => {
+		const names = (await readdir(folder)).filter((n) => n.endsWith('.sql')).sort();
+		const db = new PGlite();
+		try {
+			const apply = async (list) => {
+				for (const name of list) await db.exec(await readFile(new URL(name, folder), 'utf8'));
+			};
+			await db.exec(await readFile(new URL('../db/local/hosted-shim.sql', import.meta.url), 'utf8'));
+			await apply(names.filter((n) => n < '0013'));
+			const [journal, author, editor, former, reviewer, moved, paper] = [1, 2, 3, 4, 5, 6, 7].map(id);
+			for (const [user, address] of [[author, 'a@example.org'], [editor, 'e@example.org'],
+				[former, 'f@example.org'], [reviewer, 'r@example.org'], [moved, 'm@example.org']]) {
+				await db.query('insert into auth.users (id, email) values ($1, $2)', [user, address]);
+			}
+			await db.query(`insert into public.journals (id, slug, name, mail_since)
+				values ($1, 'old', 'Old', now() - interval '1 day')`, [journal]);
+			await db.query(`insert into public.journal_roles values ($1, $2, 'editor')`, [journal, editor]);
+			await db.query(`insert into public.submissions (id, journal_id, title, status)
+				values ($1, $2, 'T', 'submitted')`, [paper, journal]);
+			await db.query(`insert into public.submission_authors values ($1, 1, $2, 'A', 'a@example.org')`,
+				[paper, author]);
+			await db.query('insert into public.handling values ($1, $2)', [paper, editor]);
+			// Each queues its invitation by the old rules; one reviewer then moves
+			for (const who of [reviewer, moved]) {
+				await db.query(`insert into public.review_assignments (submission_id, reviewer_id, due_date)
+					values ($1, $2, current_date + 9)`, [paper, who]);
+			}
+			await db.query(`update auth.users set email = 'new@example.org' where id = $1`, [moved]);
+			for (const [kind, to] of [['discussion', 'a@example.org'], ['discussion', 'e@example.org'],
+				['discussion', 'f@example.org'], ['revision', 'f@example.org'], ['withdrawal', 'e@example.org']]) {
+				await db.query(`insert into public.messages (submission_id, to_email, kind, subject, body)
+					values ($1, $2, $3, 's', 'b')`, [paper, to, kind]);
+			}
+			await apply(names.filter((n) => n >= '0013'));
+			const {rows: claimed} = await db.query('select * from public.store_claim_mail(50)');
+			assert.deepEqual(claimed.map((m) => m.to_email).sort(),
+				['a@example.org', 'e@example.org', 'e@example.org', 'r@example.org']);
+			const {rows: kept} = await db.query(`select to_email, to_user, to_staff, failed
+				from public.messages order by to_email, kind`);
+			assert.deepEqual(kept.map((m) => [m.to_email, m.to_user, m.to_staff, m.failed]), [
+				['a@example.org', null, false, false],
+				['e@example.org', editor, true, false], ['e@example.org', editor, true, false],
+				['f@example.org', null, true, true], ['f@example.org', null, true, true],
+				['r@example.org', reviewer, false, false]]);
+		} finally {
+			await db.close();
 		}
 	});
 });

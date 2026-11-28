@@ -1078,3 +1078,186 @@ describe('found by the fourth review', () => {
 		await denied(site.db.query('select app.record_upload($1, 3, $2)', [path, 'x']));
 	}));
 });
+
+describe('security review of 2026-11-28: authors', () => {
+	const many = (n) => JSON.stringify(Array.from({length: n},
+		(_, i) => ({name: `Co ${i}`, email: `co${i}@example.net`})));
+	const create = (site, coauthors) => site.call('author', 'create_submission', JOURNAL, 'Big study', '', 'Ada',
+		many(coauthors));
+
+	test('a manuscript lists at most 100 authors', withSite(async (site) => {
+		await assert.rejects(create(site, 100), /at most 100 authors/);
+		assert.equal(await site.count('author', 'submissions'), 0);
+		const paper = await create(site, 99);
+		const add = () => site.call('author', 'add_coauthor', paper, 'One more', 'more@example.net');
+		await assert.rejects(add(), /at most 100 authors/);
+		// A place freed by removing someone can be used again
+		await site.call('author', 'remove_coauthor', paper, 'co0@example.net');
+		await add();
+		await site.addFile('author', paper, 'manuscript');
+		await site.addFile('author', paper, 'anonymised_manuscript');
+		await site.call('author', 'submit_submission', paper);
+		await site.call('author', 'withdraw_submission', paper);
+	}));
+
+	test('a longer list made before the limit cannot be sent in', withSite(async (site) => {
+		const paper = await create(site, 99);
+		await site.db.exec('alter table public.submission_authors disable trigger user');
+		await site.db.query(`insert into public.submission_authors (submission_id, position, full_name, email)
+			values ($1, 101, 'Old', 'old@example.net')`, [paper]);
+		await site.db.exec('alter table public.submission_authors enable trigger user');
+		await site.addFile('author', paper, 'manuscript');
+		await site.addFile('author', paper, 'anonymised_manuscript');
+		await assert.rejects(site.call('author', 'submit_submission', paper), /at most 100 authors/);
+		// Its authors can still bring it within the limit
+		await site.call('author', 'remove_coauthor', paper, 'old@example.net');
+		await site.call('author', 'submit_submission', paper);
+	}));
+
+	test('an imported article may have more', withSite(async (site) => {
+		await site.call('manager', 'import_prepare', JOURNAL, 'big', null);
+		const id = await site.call('manager', 'import_article', JOURNAL, 'big', JSON.stringify({
+			title: 'A consortium', published: '2020-01-02',
+			authors: Array.from({length: 150}, (_, i) => ({name: `A ${i}`}))}));
+		const [a] = await site.run(null, 'select authors from public.articles where submission_id = $1', [id]);
+		assert.equal(a.authors.length, 150);
+	}));
+});
+
+describe('security review of 2026-11-28: conflicts', () => {
+	const alsoManager = (site) => site.db.query(
+		`insert into public.journal_roles values ($1, $2, 'manager')`, [JOURNAL, people.editorAuthor]);
+	const details = (site, who, {name = 'Pilot Journal', issn = '', contact = '', about = {}} = {}) =>
+		site.call(who, 'update_journal', JOURNAL, name, issn, contact, JSON.stringify(about));
+
+	test('a conflicted manager cannot change what reaches the paper’s reviewers', withSite(async (site) => {
+		await alsoManager(site);
+		await details(site, 'manager', {contact: 'desk@example.org'});
+		const paper = await submitted(site);
+		const mine = {contact: 'desk@example.org'};
+		for (const change of [{contact: 'editorauthor@example.org'}, {contact: ''},
+			{...mine, name: 'Write to editorauthor'}]) {
+			await assert.rejects(details(site, 'editorAuthor', change), /another manager/, JSON.stringify(change));
+		}
+		await assert.rejects(site.call('editorAuthor', 'save_template', JOURNAL, 'invitation', '',
+			'Reply with your name.'), /another manager/);
+		await assert.rejects(site.call('editorAuthor', 'save_template', JOURNAL, 'invitation', '', ''),
+			/another manager/);
+		await assert.rejects(site.call('editorAuthor', 'save_question', JOURNAL, null, 'Who are you?', 'text', 1,
+			true, true), /another manager/);
+		// What reviewers are never sent can still be changed
+		await details(site, 'editorAuthor', {contact: ' Desk@Example.org ', issn: '1234-5678',
+			about: {publisher: 'P'}});
+		const question = await site.call('manager', 'save_question', JOURNAL, null, 'Sound?', 'yesno', 1, true, true);
+		await assert.rejects(site.call('editorAuthor', 'save_question', JOURNAL, question, 'Sound?', 'yesno', 1,
+			true, false), /another manager/);
+		await site.call('manager', 'save_template', JOURNAL, 'invitation', '', 'Please help.');
+		await details(site, 'manager', {contact: 'new@example.org', name: 'Renamed'});
+		await decide(site, 'editor', paper, 'reject', 'No.');
+		await site.call('editorAuthor', 'save_template', JOURNAL, 'invitation', '', 'Welcome.');
+		await site.call('editorAuthor', 'save_question', JOURNAL, question, 'Sound?', 'yesno', 1, true, false);
+		await details(site, 'editorAuthor', {contact: 'x@example.org'});
+	}));
+
+	test('a manager role traced to an author does not lift a conflict', withSite(async (site) => {
+		await alsoManager(site);
+		await site.call('editorAuthor', 'grant_role', JOURNAL, people.editor, 'manager');
+		const paper = await site.call('author', 'create_submission', JOURNAL, 'T', '', 'Ada',
+			JSON.stringify([{name: 'Eli', email: site.email('editorAuthor')}]));
+		await site.addFile('author', paper, 'manuscript');
+		await site.addFile('author', paper, 'anonymised_manuscript');
+		await site.call('author', 'submit_submission', paper);
+		await site.call('emailEditor', 'declare_conflict', paper);
+		// Still an editor of the paper by the older appointment
+		assert.equal(await site.count('editor', 'submissions'), 1);
+		await denied(site.call('editor', 'lift_conflict', paper, people.emailEditor));
+		await site.call('manager', 'lift_conflict', paper, people.emailEditor);
+	}));
+
+	test('a reviewer made manager learns nothing about who is conflicted', withSite(async (site) => {
+		const reviewing = await submitted(site);
+		const asked = await site.call('editor', 'invite_reviewer', reviewing, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', asked, true);
+		const other = await submitted(site);
+		await site.call('manager', 'grant_role', JOURNAL, people.reviewer1, 'manager');
+		const report = async (who) => (await site.run(who,
+			'select submission_id from public.withheld_submissions($1)', [JOURNAL])).map((r) => r.submission_id).sort();
+		assert.deepEqual(await report('reviewer1'), [other]);
+		assert.deepEqual(await report('manager'), [reviewing, other].sort());
+		await site.call('reviewer1', 'declare_conflict', reviewing);
+		assert.deepEqual(await report('reviewer1'), [other]);
+		// Even when nobody at all can handle it: appointing people would show who may
+		await site.db.query('delete from public.journal_roles where user_id <> $1', [people.reviewer1]);
+		assert.deepEqual(await report('reviewer1'), []);
+	}));
+
+	test('only people allowed to add someone learn about accounts', withSite(async (site) => {
+		await site.db.query(`insert into auth.users (id, email)
+			values (gen_random_uuid(), 'reviewer1@example.org')`);
+		for (const who of ['stranger', 'author', 'otherEditor']) {
+			for (const address of [site.email('reviewer1'), site.email('reviewer2'), 'nobody@example.org']) {
+				await denied(site.call(who, 'appoint', JOURNAL, address, 'editor'));
+				await denied(site.call(who, 'add_reviewer', JOURNAL, address, 'x'));
+			}
+		}
+		await denied(site.call('editor', 'appoint', JOURNAL, site.email('reviewer1'), 'editor'));
+		for (const [fn, last] of [['appoint', 'editor'], ['add_reviewer', 'x']]) {
+			await assert.rejects(site.call('manager', fn, JOURNAL, site.email('reviewer1'), last), /more than one/);
+		}
+	}));
+});
+
+describe('security review of 2026-11-28: files arriving late', () => {
+	const asService = (site, path) => site.db.transaction(async (tx) => {
+		await tx.exec('set local role service_role');
+		await tx.query(`select public.store_record_upload($1, 5, repeat('a', 64))`, [path]);
+	});
+	const draft = (site) => site.call('author', 'create_submission', JOURNAL, 'T', '', 'Ada');
+
+	test('an editor’s file cannot land after a request for revisions', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		const path = await site.call('editor', 'add_file', paper, 'anonymised_manuscript', 'pdf');
+		await decide(site, 'manager', paper, 'revisions', 'Revise.');
+		await denied(asService(site, path));
+	}));
+
+	test('an author’s revision cannot land after the request for it was taken back', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		await decide(site, 'editor', paper, 'revisions', 'Revise.');
+		const path = await site.call('author', 'add_file', paper, 'manuscript', 'pdf');
+		await site.call('editor', 'reopen_decision', paper, await versionOf(site, paper));
+		await denied(asService(site, path));
+	}));
+
+	const gone = {
+		'lost the role': (site) => site.call('manager', 'revoke_role', JOURNAL, people.editor, 'editor'),
+		'declared a conflict': (site, paper) => site.call('editor', 'declare_conflict', paper),
+		'lost a confirmed address': (site) => site.db.query(
+			'update auth.users set email_confirmed_at = null where id = $1', [people.editor]),
+	};
+	for (const [what, change] of Object.entries(gone)) {
+		test(`nor from someone who has ${what} since asking for the place`, withSite(async (site) => {
+			const paper = await submitted(site);
+			const path = await site.call('editor', 'add_file', paper, 'anonymised_manuscript', 'pdf');
+			await change(site, paper);
+			await denied(asService(site, path));
+		}));
+	}
+
+	test('nor an imported file from someone no longer a manager', withSite(async (site) => {
+		await site.call('manager', 'grant_role', JOURNAL, people.stranger, 'manager');
+		const path = await site.call('stranger', 'import_prepare', JOURNAL, 'a1', 'pdf');
+		await site.call('manager', 'revoke_role', JOURNAL, people.stranger, 'manager');
+		await denied(asService(site, path));
+	}));
+
+	test('files that are still wanted arrive as before', withSite(async (site) => {
+		const paper = await submitted(site);
+		await asService(site, await site.call('editor', 'add_file', paper, 'anonymised_manuscript', 'pdf'));
+		await decide(site, 'editor', paper, 'accept', 'Yes');
+		await asService(site, await site.call('editor', 'add_file', paper, 'published', 'pdf'));
+		await asService(site, await site.call('manager', 'import_prepare', JOURNAL, 'a2', 'pdf'));
+		const other = await draft(site);
+		await asService(site, await site.call('author', 'add_file', other, 'manuscript', 'pdf'));
+	}));
+});

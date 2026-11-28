@@ -377,12 +377,16 @@ describe('the upload function', () => {
 	const key = (request) => request.headers.apikey;
 
 	test('asks as the person, stores as the service, records the fingerprint, tidies up', async () => {
-		const done = await call([json('pdf'), json({}), new Response(null, {status: 204}),
+		const done = await call([json('pdf'), json('pdf'), json({}), new Response(null, {status: 204}),
 			json(['old/path']), json({}), new Response(null, {status: 204})]);
 		assert.equal(done.status, 200);
-		const [slot, stored, record, , removed, forgot] = done.asked;
-		assert.equal(slot.headers.Authorization, 'Bearer user');
-		assert.equal(key(slot), 'public');
+		const [slot, again, stored, record, , removed, forgot] = done.asked;
+		// Asked before the file is read and again after it, each time as the person
+		for (const asked of [slot, again]) {
+			assert.equal(asked.url.pathname, '/rest/v1/rpc/upload_slot');
+			assert.equal(asked.headers.Authorization, 'Bearer user');
+			assert.equal(key(asked), 'public');
+		}
 		assert.equal(stored.headers['x-upsert'], 'false');
 		assert.equal(stored.headers['Content-Type'], 'application/pdf');
 		const sent = JSON.parse(record.body);
@@ -414,11 +418,22 @@ describe('the upload function', () => {
 		assert.equal(looksLike(pdf, 'constructor'), false);
 	});
 
+	test('stores nothing if permission ended while the file was arriving', async () => {
+		// Each list ends at the second question: storing anything would be unexpected
+		for (const [second, status] of [[json(null), 403], [json('docx'), 403],
+			[json({message: 'permission denied'}, 403), 403], [json({message: 'JWT expired'}, 401), 401],
+			[json({message: 'busy'}, 503), 502]]) {
+			const done = await call([json('pdf'), second]);
+			assert.deepEqual([done.status, done.asked.length], [status, 2]);
+		}
+	});
+
 	test('never overwrites, and removes contents the database refuses', async () => {
-		assert.equal((await call([json('pdf'), json({error: 'Duplicate'}, 400)])).status, 409);
-		const refused = await call([json('pdf'), json({}), json({message: 'not allowed'}, 403), json({})]);
+		assert.equal((await call([json('pdf'), json('pdf'), json({error: 'Duplicate'}, 400)])).status, 409);
+		const refused = await call([json('pdf'), json('pdf'), json({}), json({message: 'not allowed'}, 403),
+			json({})]);
 		assert.equal(refused.status, 403);
-		assert.equal(refused.asked[3].method, 'DELETE');
+		assert.equal(refused.asked[4].method, 'DELETE');
 	});
 
 	test('keeps the contents when it cannot tell whether they were recorded', async () => {
@@ -427,14 +442,15 @@ describe('the upload function', () => {
 		};
 		// Each list ends at the record request: any delete would be unexpected
 		for (const answer of [dropped, json({message: 'gateway timeout'}, 504)]) {
-			const done = await call([json('pdf'), json({}), answer]);
+			const done = await call([json('pdf'), json('pdf'), json({}), answer]);
 			assert.equal(done.status, 502);
-			assert.equal(done.asked.length, 3);
+			assert.equal(done.asked.length, 4);
 		}
 	});
 
 	test('a failed tidy-up does not fail the upload', async () => {
-		const done = await call([json('pdf'), json({}), new Response(null, {status: 204}), json({}, 500)]);
+		const done = await call([json('pdf'), json('pdf'), json({}), new Response(null, {status: 204}),
+			json({}, 500)]);
 		assert.equal(done.status, 200);
 		assert.equal(done.logged.length, 1);
 	});

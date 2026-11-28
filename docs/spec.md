@@ -63,12 +63,19 @@ manager.
   recommendation, and without reviews by anyone who then declared a conflict.
 - Reviewers read only assigned papers, with the title and abstract as sent in
   their own round; files only after accepting; under double-anonymous review only
-  the anonymised file and no author records.
-- Editors and managers read only their journal, never drafts.
+  the anonymised file and no author records. A journal's review questions are
+  read by its staff and by someone with an unfinished review request from it
+  (those in use only).
+- Editors and managers read only their journal, never drafts. Removing a section
+  that only drafts use takes it off those drafts, and does not say they exist.
+  Visitors read words about an issue only once something is published in it.
 - Conflict of interest (author by account or e-mail, or declared) removes all
   editorial and reviewing access. Removing a co-author from a draft lifts only the
   conflicts that came from that address. A manager can lift a declared conflict,
-  unless the person who declared it appointed them.
+  unless the person who declared it appointed them, or the lifting manager's own
+  manager role traces back to someone conflicted on that paper. The report of
+  papers that some staff may not handle leaves out any paper the reader was asked
+  to review and took on.
 - A role that traces back to an author of the paper never opens it. A role given
   after someone declared a conflict, tracing back to them, never opens it either.
 - Staff, reviewers and authors need a confirmed e-mail address.
@@ -78,20 +85,31 @@ manager.
 - Only a manager switches automatic e-mail on, and only later messages are sent.
   Decisions wait 15 minutes. The handling editor, while eligible, is told of a
   revised version or a withdrawal. Only the service can take messages to send.
+- Every waiting message to an editor is checked again when it is sent. Once its
+  reader no longer handles the paper (conflict, lost role, review request, new
+  handling editor, unconfirmed address) it is not sent, nor offered for sending
+  by hand. A review request that has ended is removed even if the reviewer's
+  address has changed.
+- A manuscript lists at most 100 authors; imported articles may list more. Mail
+  to a co-author's address that no confirmed account holds leaves out the title.
 - Messages between authors and editors are read only through a function that does
   not say which person wrote. Reviewers never see them. A manager sets sections,
   review questions and e-mail wording; answers to review questions go to editors.
 - Only a manager imports published articles. Each is marked publicly as
   imported, needs a past publication date, and cannot be imported twice.
 - Only a manager grants roles; each journal keeps a manager. A manager conflicted
-  on a paper that is undecided or awaiting publication cannot change roles.
+  on a paper that is undecided or awaiting publication cannot change roles, the
+  journal's name or contact address, e-mail wording or review questions.
 - All authors are saved together. A file can be filled once, by whoever
-  registered it; authors only while drafting. Submission needs real, different
+  registered it, and only if they may still fill it when the contents arrive;
+  authors only while drafting or revising. Submission needs real, different
   files.
-- Text and files are frozen at the decision. A decision can be taken back until
-  publication. A decision closes open review requests and is refused if the
-  reviews changed since the editor looked, or if the version is stale. The
-  comments released to authors are fixed at that moment.
+- Text, files, section and keywords are frozen at the decision. A change to
+  section or keywords makes a new version; after submission authors make one only
+  by sending a revision. A decision can be taken back until publication. A
+  decision closes open review requests and is refused if the reviews changed
+  since the editor looked, or if the version is stale. The comments released to
+  authors are fixed at that moment.
 
 ## Not covered
 
@@ -118,7 +136,25 @@ manager.
   independent.
 - A reviewer who sent a review can still open that round's files after the
   authors withdraw.
-- Rate limits, data deletion and retention duties.
+- Rate limits, data deletion and retention duties. One account may make any
+  number of submissions, each listing up to 100 addresses that are written to
+  when an editor decides or sends a message. Those messages carry the editor's
+  text and the journal's address even where the co-author never agreed to be
+  listed.
+- A manuscript already sent in with more than 100 authors when the limit arrived
+  keeps them all (a draft must be shortened before it is sent), and messages
+  prepared before then keep their wording.
+- A message already taken for sending goes out even if its reader loses access in
+  the moment before it leaves.
+- A manager who reviews a paper can still be told, by a refusal to remove a
+  manager, that no other manager would be free of conflicts.
+- A manager conflicted on an open paper can still switch automatic e-mail off or
+  on, and any manager can rename a section after a paper in it was accepted.
+- With a single manager, a paper of their own stops them changing the journal's
+  name, contact address, e-mail wording and review questions until it is
+  rejected, withdrawn or published.
+- The authors' screen does not yet offer section or keywords with a revision,
+  though the rules accept them.
 - A conflict hidden behind a different e-mail address and not declared.
 - If every manager is conflicted on an open paper, role changes need whoever runs
   the database.
@@ -142,6 +178,15 @@ Later rounds by separate AI reviewers found further holes, also fixed with tests
 The fourth round (2026-11-27) covered the added screens and rules; its attacks
 were replayed after the fixes and refused. The fixes from that round have not been
 independently reviewed, and no person has reviewed the rules.
+
+## Security review of 2026-11-28: the database findings
+
+`docs/security-review-2026-11-28.md` lists them. M1, M2, M3, the nine database
+items and the hosted upload's missing second check are addressed by migrations
+0013 to 0017 and `supabase/functions/upload`, each with a test that failed before
+the change; the limits left are under "Not covered". These fixes have had **no
+independent review**, were not run on a hosted service, and the new locking
+cannot be tested on a single-connection database.
 
 ## Targets and how they are measured
 

@@ -240,7 +240,8 @@ function handlingChoice(ctx, id, people, conflicts, handling) {
 function classification(ctx, paper, sections) {
 	const now = sections.find((x) => x.id === paper.section_id);
 	const words = paper.keywords.join(', ');
-	const editable = [...LIVE, 'accepted'].includes(paper.status) && paper.shown !== 'published';
+	// Fixed at the decision, like the title and abstract
+	const editable = LIVE.includes(paper.status);
 	if (!editable) {
 		return [now && h('p', {dir: 'auto'}, `Section: ${now.name}`), words && h('p', {dir: 'auto'}, `Keywords: ${words}`)];
 	}

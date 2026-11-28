@@ -1,6 +1,14 @@
 // Proves the tests have teeth: weaken one rule at a time; the suite must fail.
 import {spawn} from 'node:child_process';
 
+/** A function as it stands but for one piece of its text, which must be there */
+const without = (signature, piece, instead = '') => `do $weaken$
+	declare was text := pg_get_functiondef('${signature}'::regprocedure);
+	begin
+		if strpos(was, $a$${piece}$a$) = 0 then raise exception 'nothing to weaken'; end if;
+		execute replace(was, $a$${piece}$a$, $b$${instead}$b$);
+	end $weaken$`;
+
 const mutations = {
 	'conflicts ignored': `create or replace function app.user_conflicted(p_submission uuid, p_user uuid)
 		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp
@@ -89,6 +97,41 @@ const mutations = {
 		set search_path = pg_catalog, pg_temp as 'select'`,
 	'new function left open': `create function public.leak() returns setof public.reviews
 		language sql security definer as 'select * from public.reviews'`,
+	'stale staff mail sent': `create or replace function app.staff_mail_ok(p_submission uuid, p_user uuid, p_email text)
+		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp as 'select true'`,
+	'stale staff mail listed': `create policy weak on public.messages for select to authenticated
+		using (app.can_edit(submission_id))`,
+	'ended requests still sent': without('app.on_invitation()', 'm.to_user = u.id or '),
+	'authors without limit': 'drop trigger limit_authors on public.submission_authors',
+	'long drafts sent': 'drop trigger check_author_count on public.submissions',
+	'titles to any address': `create or replace function app.title_for(p_title text, p_email text) returns text
+		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select p_title'`,
+	'classified after the decision': without('public.classify(uuid,uuid,text[])',
+		"('submitted', 'under_review')", "('submitted', 'under_review', 'accepted')"),
+	'classification unversioned': without('public.classify(uuid,uuid,text[])',
+		'set version = version + 1', 'set version = version'),
+	'revision cannot reclassify': without(
+		'public.submit_revision(uuid,text,text,text,text,text,jsonb,uuid,text[])',
+		'if p_section is not null or p_keywords is not null then', 'if false then'),
+	'conflicted manager renames': without('public.update_journal(uuid,text,text,text,jsonb)',
+		'and app.blocks_role_changes(p_journal) then', 'and false then'),
+	'conflicted manager words mail': without('public.save_template(uuid,text,text,text)',
+		'if app.blocks_role_changes(p_journal) then', 'if false then'),
+	'conflicted manager asks questions': without('public.save_question(uuid,uuid,text,text,integer,boolean,boolean)',
+		'if app.blocks_role_changes(p_journal) then', 'if false then'),
+	'tainted manager lifts': without('public.lift_conflict(uuid,uuid)',
+		"and not app.role_tainted(s.id, auth.uid(), 'manager')"),
+	'reviewing manager counts': without('public.withheld_submissions(uuid)',
+		'a.reviewer_id = auth.uid()', 'false'),
+	'accounts looked up first': without('public.appoint(uuid,text,text)',
+		'declare who uuid;', 'declare who uuid := app.account(p_email);'),
+	'late files recorded': without('app.record_paper_upload(text,integer,text)',
+		'and app.may_fill(f.id, u.registered_by)'),
+	'late imports recorded': without('app.record_upload(text,integer,text)',
+		'r.user_id = i.registered_by', 'true'),
+	'questions read by anyone': 'create policy weak on public.review_questions for select to authenticated using (true)',
+	'unpublished issues read': 'create policy weak on public.issues for select to anon, authenticated using (true)',
+	'drafts hold sections': without('public.delete_section(uuid)', "and s.status <> 'draft') then", ') then'),
 };
 
 // Pass names as arguments to run only those
@@ -122,7 +165,7 @@ for (const [name, sql] of Object.entries(mutations).filter(([n]) => !only.length
 		noticed = /^\s*not ok \d+ - (.*)$/m.exec(all)?.[1] ?? null;
 		if (noticed && /^\s*ok /m.test(all)) break;
 	}
-	const caught = Boolean(noticed) && /^\s*ok /m.test(all) && !/syntax error/i.test(all);
+	const caught = Boolean(noticed) && /^\s*ok /m.test(all) && !/syntax error|nothing to weaken/i.test(all);
 	if (!caught) survived++;
 	console.log(`${caught ? 'caught  ' : 'SURVIVED'} ${name}${caught ? ` (by: ${noticed})` : ''}`);
 }
