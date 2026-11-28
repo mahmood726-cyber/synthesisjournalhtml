@@ -1123,3 +1123,86 @@ describe('security review of 2026-11-28: authors', () => {
 		assert.equal(a.authors.length, 150);
 	}));
 });
+
+describe('security review of 2026-11-28: conflicts', () => {
+	const alsoManager = (site) => site.db.query(
+		`insert into public.journal_roles values ($1, $2, 'manager')`, [JOURNAL, people.editorAuthor]);
+	const details = (site, who, {name = 'Pilot Journal', issn = '', contact = '', about = {}} = {}) =>
+		site.call(who, 'update_journal', JOURNAL, name, issn, contact, JSON.stringify(about));
+
+	test('a conflicted manager cannot change what reaches the paper’s reviewers', withSite(async (site) => {
+		await alsoManager(site);
+		await details(site, 'manager', {contact: 'desk@example.org'});
+		const paper = await submitted(site);
+		const mine = {contact: 'desk@example.org'};
+		for (const change of [{contact: 'editorauthor@example.org'}, {contact: ''},
+			{...mine, name: 'Write to editorauthor'}]) {
+			await assert.rejects(details(site, 'editorAuthor', change), /another manager/, JSON.stringify(change));
+		}
+		await assert.rejects(site.call('editorAuthor', 'save_template', JOURNAL, 'invitation', '',
+			'Reply with your name.'), /another manager/);
+		await assert.rejects(site.call('editorAuthor', 'save_template', JOURNAL, 'invitation', '', ''),
+			/another manager/);
+		await assert.rejects(site.call('editorAuthor', 'save_question', JOURNAL, null, 'Who are you?', 'text', 1,
+			true, true), /another manager/);
+		// What reviewers are never sent can still be changed
+		await details(site, 'editorAuthor', {contact: ' Desk@Example.org ', issn: '1234-5678',
+			about: {publisher: 'P'}});
+		const question = await site.call('manager', 'save_question', JOURNAL, null, 'Sound?', 'yesno', 1, true, true);
+		await assert.rejects(site.call('editorAuthor', 'save_question', JOURNAL, question, 'Sound?', 'yesno', 1,
+			true, false), /another manager/);
+		await site.call('manager', 'save_template', JOURNAL, 'invitation', '', 'Please help.');
+		await details(site, 'manager', {contact: 'new@example.org', name: 'Renamed'});
+		await decide(site, 'editor', paper, 'reject', 'No.');
+		await site.call('editorAuthor', 'save_template', JOURNAL, 'invitation', '', 'Welcome.');
+		await site.call('editorAuthor', 'save_question', JOURNAL, question, 'Sound?', 'yesno', 1, true, false);
+		await details(site, 'editorAuthor', {contact: 'x@example.org'});
+	}));
+
+	test('a manager role traced to an author does not lift a conflict', withSite(async (site) => {
+		await alsoManager(site);
+		await site.call('editorAuthor', 'grant_role', JOURNAL, people.editor, 'manager');
+		const paper = await site.call('author', 'create_submission', JOURNAL, 'T', '', 'Ada',
+			JSON.stringify([{name: 'Eli', email: site.email('editorAuthor')}]));
+		await site.addFile('author', paper, 'manuscript');
+		await site.addFile('author', paper, 'anonymised_manuscript');
+		await site.call('author', 'submit_submission', paper);
+		await site.call('emailEditor', 'declare_conflict', paper);
+		// Still an editor of the paper by the older appointment
+		assert.equal(await site.count('editor', 'submissions'), 1);
+		await denied(site.call('editor', 'lift_conflict', paper, people.emailEditor));
+		await site.call('manager', 'lift_conflict', paper, people.emailEditor);
+	}));
+
+	test('a reviewer made manager learns nothing about who is conflicted', withSite(async (site) => {
+		const reviewing = await submitted(site);
+		const asked = await site.call('editor', 'invite_reviewer', reviewing, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', asked, true);
+		const other = await submitted(site);
+		await site.call('manager', 'grant_role', JOURNAL, people.reviewer1, 'manager');
+		const report = async (who) => (await site.run(who,
+			'select submission_id from public.withheld_submissions($1)', [JOURNAL])).map((r) => r.submission_id).sort();
+		assert.deepEqual(await report('reviewer1'), [other]);
+		assert.deepEqual(await report('manager'), [reviewing, other].sort());
+		await site.call('reviewer1', 'declare_conflict', reviewing);
+		assert.deepEqual(await report('reviewer1'), [other]);
+		// Even when nobody at all can handle it: appointing people would show who may
+		await site.db.query('delete from public.journal_roles where user_id <> $1', [people.reviewer1]);
+		assert.deepEqual(await report('reviewer1'), []);
+	}));
+
+	test('only people allowed to add someone learn about accounts', withSite(async (site) => {
+		await site.db.query(`insert into auth.users (id, email)
+			values (gen_random_uuid(), 'reviewer1@example.org')`);
+		for (const who of ['stranger', 'author', 'otherEditor']) {
+			for (const address of [site.email('reviewer1'), site.email('reviewer2'), 'nobody@example.org']) {
+				await denied(site.call(who, 'appoint', JOURNAL, address, 'editor'));
+				await denied(site.call(who, 'add_reviewer', JOURNAL, address, 'x'));
+			}
+		}
+		await denied(site.call('editor', 'appoint', JOURNAL, site.email('reviewer1'), 'editor'));
+		for (const [fn, last] of [['appoint', 'editor'], ['add_reviewer', 'x']]) {
+			await assert.rejects(site.call('manager', fn, JOURNAL, site.email('reviewer1'), last), /more than one/);
+		}
+	}));
+});
