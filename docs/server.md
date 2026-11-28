@@ -75,4 +75,16 @@ sudo plainjournal restore /var/lib/plainjournal/moved
 - One journal per server; the database does one thing at a time, so it suits a
   small or mid-sized journal. This has not been load tested.
 - No second sign-in factor. No automatic copy of backups to another machine.
+- Wrong passwords are limited, per 15 minutes, to 8 for one account from one
+  address (an IPv6 /64 counts as one) and 100 from one address. When many
+  addresses try one account, each gets 3, and after 300 only addresses that have
+  signed in to it since the journal last started, or a link, get in.
+- With e-mail, each hour: 30 links to addresses the journal does not know, 100
+  new passwords or repeated invitations, 100 invitations from each manager, 5 to
+  any one address, and 20 link requests from one address. Past the first two
+  totals the page answers as usual but nothing is sent; the log says so.
+- A visitor's request may be 16 KB. One person can upload 4 files at a time; the
+  journal takes 40 at a time.
+- A backup is not made, and the log says why, if the disk lacks room for a full
+  copy of the data.
 - Operating system updates are yours to apply.

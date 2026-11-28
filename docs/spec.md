@@ -35,8 +35,10 @@ folder. The same migrations and read rules apply as on a hosted service. Account
 use scrypt password hashes, sessions that end after 12 idle hours, and one-time
 links; without e-mail a manager passes invitation links on, and passwords are
 reset only from the computer itself. It listens on 127.0.0.1 only, checks the
-Host and Origin of requests, and writes files after the same upload rules. One
-program at a time may open the data. A backup is made daily and before updates.
+Host and Origin of requests, and writes files after the same upload rules. It
+limits sign-in tries, e-mail, request sizes, waiting times and work done at once
+(`docs/server.md`); these limits have not been load tested. One program at a time
+may open the data. A backup is made daily and before updates.
 
 On a server, `scripts/install.sh` sets it up as a service behind Caddy, which
 obtains the HTTPS certificate; set-up then needs a code only the installer sees.

@@ -25,7 +25,10 @@ export function publicSite({data, store, base}) {
 		// Files are fetched when asked for; here only their places
 		const files = new Map(articles.filter((a) => a.file_path)
 			.map((a) => [a.submission_id, {place: a.file_path}]));
-		return buildSite({journal, articles, notices, issues, files}, base());
+		const pages = buildSite({journal, articles, notices, issues, files}, base());
+		// Kept as bytes, so that slow readers share one copy
+		return new Map([...pages].map(([name, content]) =>
+			[name, typeof content === 'string' ? Buffer.from(content) : content]));
 	}
 
 	return {

@@ -2,21 +2,23 @@
 // manuscript, and the care of the data (restarts, crashes, updates, backups).
 import {test, describe, before, after} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, rm, readdir, readFile, writeFile, mkdir} from 'node:fs/promises';
+import {mkdtemp, rm, readdir, readFile, writeFile, mkdir, rename} from 'node:fs/promises';
 import {request as httpRequest} from 'node:http';
-import {createServer} from 'node:net';
+import {createServer, connect} from 'node:net';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
+import {inspect} from 'node:util';
 import path from 'node:path';
 import {start, readSettings, dataFolder} from '../server/main.mjs';
 import {openDatabase, restore, listBackups} from '../server/database.mjs';
 import {serve} from '../server/http.mjs';
-import {accounts, limiter, hashPassword, matches} from '../server/accounts.mjs';
+import * as signing from '../server/accounts.mjs';
 import {mailer, mailSettings, judge} from '../server/mail.mjs';
 import {createServerSite} from '../app/server-store.js';
 import {browserStorage} from '../app/hosted-auth.js';
 
+const {accounts, limiter, hashPassword, matches} = signing;
 const PASSWORD = 'a long made-up password';
 const main = fileURLToPath(new URL('../server/main.mjs', import.meta.url));
 const quiet = () => {};
@@ -292,7 +294,9 @@ describe('a running journal', () => {
 			assert.equal((await send('journal.example', {code: ` ${code.toUpperCase()} `})).status, 200);
 			await assert.rejects(readFile(path.join(place('public'), 'setup-code')), /ENOENT/);
 			// Further guesses are slowed
-			assert.equal((await send('journal.example', {code})).status, 429);
+			const guesses = [];
+			for (let i = 0; i < 12; i += 1) guesses.push((await send('journal.example', {code: 'aaaa'})).status);
+			assert.equal(guesses.at(-1), 429);
 		} finally {
 			await site.close();
 			await data.close();
@@ -586,5 +590,589 @@ describe('with a mail account', () => {
 		});
 		assert.equal(judge({responseCode: 451, command: 'DATA'}), 'retry');
 		assert.equal(judge({responseCode: 550, command: 'MAIL FROM'}), 'wait');
+	});
+});
+
+/** A server on its own data, spoken to as strangers in different places might */
+async function boot(name, {publicAddress, ...more} = {}) {
+	const data = await openDatabase(place(name), {log: quiet});
+	const logged = [];
+	const site = await serve({data, port: 0, publicAddress, log: (m) => logged.push(m), ...more});
+	const port = site.server.address().port;
+	const at = `http://127.0.0.1:${port}`;
+	const host = publicAddress ? new URL(publicAddress).host : `127.0.0.1:${port}`;
+	const headers = ({from, token}) => ({host, ...(from ? {'x-forwarded-for': from} : {}),
+		...(token ? {authorization: `Bearer ${token}`} : {})});
+	const send = async (route, input = {}, who = {}) => {
+		const answer = await raw(at, {path: `/api/${route}`, method: 'POST', body: JSON.stringify(input),
+			headers: {...headers(who), 'content-type': 'application/json'}});
+		return {status: answer.status, ...JSON.parse(answer.text)};
+	};
+	const put = async (where, bytes, who) => (await raw(at, {path: `/api/file?path=${encodeURIComponent(where)}`,
+		method: 'PUT', body: bytes, headers: {...headers(who), 'content-length': bytes.length}})).status;
+	/** Starts a request and sends only the beginning of what it promised */
+	const held = ({route, method = 'POST', length = 1000, part = '', ...who}) => {
+		const socket = connect(port, '127.0.0.1');
+		let said = '';
+		let answered;
+		const answer = new Promise((resolve) => (answered = resolve));
+		socket.on('data', (chunk) => {
+			said += chunk;
+			const found = /^HTTP\/1\.1 (\d{3})/.exec(said);
+			if (found) answered(Number(found[1]));
+		});
+		socket.on('error', () => {});
+		socket.on('close', () => answered(null));
+		const lines = Object.entries({...headers(who), 'content-length': length,
+			'content-type': 'application/json'}).map(([k, v]) => `${k}: ${v}\r\n`).join('');
+		socket.write(`${method} /api/${route} HTTP/1.1\r\n${lines}\r\n${part}`);
+		return {socket, answer};
+	};
+	const upload = (where, who, more_ = {}) => held({route: `file?path=${encodeURIComponent(where)}`,
+		method: 'PUT', part: '%PDF-1.7\n', ...who, ...more_});
+	/** Sets the journal up and signs the manager in */
+	const begin = async () => {
+		const code = publicAddress && (await readFile(path.join(place(name), 'setup-code'), 'utf8')).trim();
+		const made = await send('setup', {...setup, code});
+		assert.equal(made.status, 200, made.message);
+		return made;
+	};
+	return {data, site, port, at, host, logged, send, put, held, upload, begin,
+		async close() {
+			await site.close();
+			await data.close();
+		}};
+}
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** What a promise gives, if it does so soon */
+async function soon(promise, ms = 3000) {
+	let timer;
+	try {
+		return await Promise.race([promise,
+			new Promise((resolve) => (timer = setTimeout(resolve, ms, 'no answer')))]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+const eventually = async (condition) => {
+	for (let i = 0; i < 200; i += 1) {
+		if (await condition()) return;
+		await pause(25);
+	}
+	assert.fail('waited too long');
+};
+/** The lengths of every text put into one Unicode form while `work` runs */
+async function normalised(work) {
+	const lengths = [];
+	const real = String.prototype.normalize;
+	String.prototype.normalize = function (...args) {
+		lengths.push(this.length);
+		return real.apply(this, args);
+	};
+	try {
+		await work();
+	} finally {
+		String.prototype.normalize = real;
+	}
+	return lengths;
+}
+const HOME = 'https://journal.example/';
+const MANAGER = setup.email;
+
+/** A signed-in author with empty places waiting for files */
+async function places(on, manager, count) {
+	const [journal] = (await on.send('select', {table: 'journals'})).rows;
+	const {link} = await on.send('invite', {email: 'writer@example.org'}, {token: manager.token});
+	const author = await on.send('link/accept', {token: tokenIn(link), password: PASSWORD});
+	const rpc = async (fn, args) => {
+		const answer = await on.send('rpc', {fn, args}, {token: author.token});
+		assert.equal(answer.status, 200, answer.message);
+		return answer.value;
+	};
+	const open = [];
+	for (let i = 0; i < count; i += 1) {
+		const paper = await rpc('create_submission',
+			{p_journal: journal.id, p_title: `Paper ${i}`, p_abstract: 'A', p_author_name: 'Ada'});
+		open.push(await rpc('add_file', {p_submission: paper, p_kind: 'manuscript', p_extension: 'pdf'}));
+	}
+	return {author, open};
+}
+
+describe('signing in under attack', () => {
+	let on;
+	let id;
+	before(async () => {
+		on = await boot('guard', {publicAddress: HOME});
+		id = (await on.begin()).user.id;
+	});
+	after(() => on.close());
+
+	test('looks at the length of a password before doing anything with it', async () => {
+		const long = 'a'.repeat(5000);
+		const {token} = await on.send('sign-in', {email: MANAGER, password: PASSWORD});
+		const lengths = await normalised(async () => {
+			assert.equal((await on.send('sign-in', {email: 'nobody@example.org', password: long})).status, 403);
+			assert.equal((await on.send('password', {current: long, next: PASSWORD}, {token})).status, 403);
+			assert.equal((await on.send('password', {current: PASSWORD, next: long}, {token})).status, 400);
+			assert.equal(await matches(long, await hashPassword(PASSWORD)), false);
+			await assert.rejects(hashPassword(long), /at most 200/);
+		});
+		assert.ok(!lengths.includes(5000), 'a long password was worked on');
+		// The sign-in and link routes take very little
+		const much = 'x'.repeat(20_000);
+		for (const route of ['sign-in', 'sign-out', 'link', 'link/accept', 'email-link', 'setup', 'password', 'invite']) {
+			assert.equal((await on.send(route, {much}, {token})).status, 413, route);
+		}
+	});
+
+	test('does not count requests that are not even a password', async () => {
+		const from = '192.0.2.1';
+		for (let i = 0; i < 12; i += 1) {
+			for (const password of [{toString: 0, valueOf: 0}, ['x'], undefined, 'y'.repeat(300)]) {
+				assert.equal((await on.send('sign-in', {email: MANAGER, password}, {from})).status, 403);
+			}
+		}
+		assert.equal((await on.send('sign-in', {email: {}, password: PASSWORD}, {from})).status, 400);
+		assert.equal((await on.send('sign-in', {email: MANAGER, password: PASSWORD}, {from})).status, 200);
+	});
+
+	test('keeps a block however many other names are tried', () => {
+		const rule = limiter(8, 15);
+		for (let i = 0; i < 8; i += 1) rule.take('blocked');
+		for (let i = 0; i < 7; i += 1) rule.take('nearly');
+		for (let i = 0; i < 25_000; i += 1) rule.take(`other ${i}`);
+		assert.throws(() => rule.take('blocked'), /too many/);
+		rule.take('nearly');
+		assert.throws(() => rule.take('nearly'), /too many/);
+	});
+
+	test('limits one place trying many accounts, but not people who get it right', async () => {
+		// 100 in a running journal; fewer here to keep the test short
+		const people = accounts(on.data, {limits: {place: 12}});
+		for (let i = 0; i < 15; i += 1) await people.signIn(MANAGER, PASSWORD, 'office');
+		const tried = await Promise.allSettled(Array.from({length: 17},
+			(_, i) => people.signIn(`name${i}@example.org`, PASSWORD, 'one place')));
+		const refused = (status) => tried.filter((r) => r.reason?.status === status).length;
+		assert.deepEqual([refused(403), refused(429)], [12, 5]);
+		await people.signIn(MANAGER, PASSWORD, 'elsewhere');
+	});
+
+	test('does not let strangers lock the manager out', async () => {
+		const wrong = (from) => on.send('sign-in', {email: MANAGER, password: 'wrong password!!'}, {from});
+		for (let i = 1; i <= 8; i += 1) {
+			for (let n = 0; n < 8; n += 1) await wrong(`198.51.100.${i}`);
+		}
+		// Under attack each further place gets only a few tries
+		const further = [];
+		for (let n = 0; n < 5; n += 1) further.push((await wrong('198.51.100.99')).status);
+		assert.deepEqual(further, [403, 403, 403, 429, 429]);
+		assert.equal((await on.send('sign-in', {email: MANAGER, password: PASSWORD}, {from: '203.0.113.9'})).status, 200);
+	});
+
+	test('stops very many places, but not one the owner has used', async () => {
+		const people = accounts(on.data, {limits: {careful: 4, ceiling: 8}});
+		await people.signIn(MANAGER, PASSWORD, 'home');
+		const outcomes = [];
+		for (let i = 0; i < 12; i += 1) {
+			await people.signIn(MANAGER, 'wrong password!!', `stranger ${i}`).catch((e) => outcomes.push(e.status));
+		}
+		assert.deepEqual(outcomes, [403, 403, 403, 403, 403, 403, 403, 403, 429, 429, 429, 429]);
+		await assert.rejects(people.signIn(MANAGER, PASSWORD, 'new place'), {status: 429});
+		await people.signIn(MANAGER, PASSWORD, 'home');
+	});
+
+	test('counts an IPv6 network as one place', async () => {
+		const wrong = async (from) => (await on.send('sign-in',
+			{email: 'six@example.org', password: 'wrong password!!'}, {from})).status;
+		for (let i = 1; i <= 8; i += 1) assert.equal(await wrong(`2001:db8:1:2::${i}`), 403);
+		assert.equal(await wrong('2001:0DB8:0001:0002:ffff:eeee:dddd:cccc'), 429);
+		assert.equal(await wrong('2001:db8:1:3::1'), 403);
+		assert.equal(await wrong('::ffff:192.0.2.7'), 403);
+	});
+
+	test('lets no sign-in or password change under way outlive a new password', async () => {
+		const theirs = await hashPassword('the owners brand new password');
+		let meanwhile = null;
+		// As the server, but the owner resets between the check and what follows it
+		const people = accounts({db: on.data.db, own: async (sql, params) => {
+			const rows = await on.data.own(sql, params);
+			if (meanwhile && /^select hash from local\.passwords/.test(sql)) {
+				const reset = meanwhile;
+				meanwhile = null;
+				await reset();
+			}
+			return rows;
+		}});
+		const reset = async () => {
+			await on.data.own('update local.passwords set hash = $2 where user_id = $1', [id, theirs]);
+			await on.data.own('delete from local.sessions where user_id = $1', [id]);
+		};
+		const stored = async () => (await on.data.own('select hash from local.passwords where user_id = $1', [id]))[0].hash;
+		const sessions = async () => (await on.data.own('select 1 from local.sessions where user_id = $1', [id])).length;
+		const original = await stored();
+		const restoreOwn = () => on.data.own('update local.passwords set hash = $2 where user_id = $1', [id, original]);
+		try {
+			meanwhile = reset;
+			await assert.rejects(people.signIn(MANAGER, PASSWORD, 'thief'), {status: 403});
+			assert.equal(await sessions(), 0);
+			await restoreOwn();
+			meanwhile = reset;
+			await assert.rejects(people.changePassword(id, PASSWORD, 'the thiefs new password'), {status: 403});
+			assert.equal(await stored(), theirs);
+			assert.equal(await sessions(), 0);
+		} finally {
+			await restoreOwn();
+		}
+		// An honest change signs this device in again, and only this one
+		const {token} = await on.send('sign-in', {email: MANAGER, password: PASSWORD});
+		const changed = await on.send('password', {current: PASSWORD, next: `${PASSWORD} 2`}, {token});
+		assert.equal((await on.send('select', {table: 'submissions'}, {token: changed.token})).status, 200);
+		assert.equal((await on.send('select', {table: 'submissions'}, {token})).status, 401);
+		await on.send('password', {current: `${PASSWORD} 2`, next: PASSWORD}, {token: changed.token});
+	});
+
+	test('cancels the links that were waiting when a password is reset', async () => {
+		const sign = () => on.send('sign-in', {email: MANAGER, password: PASSWORD});
+		let {token} = await sign();
+		const invite = async (email, more) => tokenIn((await on.send('invite', {email, ...more}, {token})).link);
+		const puppet = await invite('puppet@example.org', {role: 'manager', name: 'P'});
+		const friend = await invite('friend@example.org');
+		const people = accounts(on.data);
+		const unrelated = await people.link('unrelated@example.org', 'join');
+		const older = await people.link(MANAGER, 'join');
+		// Someone who knows the old password cannot cancel the owner's way back
+		const reset = await people.link(MANAGER, 'reset');
+		({token} = await on.send('password', {current: PASSWORD, next: `${PASSWORD} 2`}, {token}));
+		assert.equal((await on.send('link/accept', {token: reset, password: PASSWORD})).status, 200);
+		for (const old of [puppet, friend, older]) {
+			assert.equal((await on.send('link', {token: old})).status, 410);
+		}
+		assert.equal((await on.send('link', {token: unrelated})).status, 200);
+		// Nor can a request from before the reset still make one
+		await assert.rejects(people.link('late@example.org', 'join', {session: token}), /sign-in has ended/);
+	});
+
+	test('keeps queries and their values out of the log', async () => {
+		await on.data.own('alter table local.sessions rename to sessions_away');
+		try {
+			const answer = await on.send('sign-in', {email: MANAGER, password: PASSWORD}, {from: '203.0.113.77'});
+			assert.equal(answer.status, 500);
+		} finally {
+			await on.data.own('alter table local.sessions_away rename to sessions');
+		}
+		const said = on.logged.map((m) => inspect(m, {depth: 5})).join('\n');
+		assert.match(said, /sign-in[\s\S]*sessions/);
+		assert.doesNotMatch(said, /insert into|delete from|scrypt\$|params|[0-9a-f]{64}/i);
+	});
+});
+
+describe('using up what the server has', () => {
+	let on;
+	let manager;
+	let author;
+	let open;
+	before(async () => {
+		on = await boot('load', {publicAddress: HOME});
+		manager = await on.begin();
+		({author, open} = await places(on, manager, 7));
+	});
+	after(() => on.close());
+	const waiting = () => readdir(path.join(place('load'), 'arriving')).catch(() => []);
+
+	test('checks a link before hashing, and hashes only a few passwords at a time', async () => {
+		const lengths = await normalised(async () => {
+			assert.equal((await on.send('link/accept', {token: 'nope', password: 'p'.repeat(137)})).status, 410);
+		});
+		assert.ok(!lengths.includes(137), 'hashed before the link was checked');
+		const all = Array.from({length: 6}, () => hashPassword(PASSWORD));
+		assert.deepEqual(signing.hashing.state(), {running: 2, waiting: 4});
+		await Promise.all(all);
+		const queue = signing.turns(1, 1);
+		const slow = () => pause(20);
+		const two = [queue(slow), queue(slow)];
+		await assert.rejects(queue(slow), {status: 503});
+		await Promise.all(two);
+		await queue(slow);
+	});
+
+	test('takes only a little from a visitor', async () => {
+		const much = {table: 'journals', where: {slug: 'x'.repeat(100_000)}};
+		assert.equal((await on.send('select', much)).status, 413);
+		assert.equal((await on.send('rpc', {fn: 'author_names', args: much.where})).status, 413);
+		assert.equal((await on.send('select', much, {token: author.token})).status, 200);
+	});
+
+	test('bounds the unfinished requests one place may hold', async () => {
+		const many = Array.from({length: 130}, () => on.held({route: 'select', from: '198.51.100.1'}));
+		try {
+			assert.equal(await soon(Promise.race(many.map((m) => m.answer))), 429);
+			assert.equal((await on.send('select', {table: 'journals'}, {from: '203.0.113.1'})).status, 200);
+		} finally {
+			for (const m of many) m.socket.destroy();
+		}
+		await eventually(async () => (await on.send('select', {table: 'journals'},
+			{from: '198.51.100.1'})).status === 200);
+	});
+
+	test('claims a place before reading the file for it', async () => {
+		const who = {token: author.token};
+		const first = on.upload(open[0], who);
+		let second;
+		try {
+			await eventually(async () => (await waiting()).length === 1);
+			second = on.upload(open[0], who);
+			assert.equal(await soon(second.answer), 409);
+		} finally {
+			second?.socket.destroy();
+			// A broken connection frees the place and leaves nothing behind
+			first.socket.destroy();
+		}
+		await eventually(async () => !(await waiting()).length);
+		await eventually(async () => await on.put(open[0], pdf('whole'), who) === 200);
+	});
+
+	test('limits uploads in hand and their size, without waiting for the rest', async () => {
+		const who = {token: author.token};
+		const sent = open.slice(1, 5).map((where) => on.upload(where, who));
+		try {
+			await eventually(async () => (await waiting()).length === 4);
+			sent.push(on.upload(open[5], who));
+			assert.equal(await soon(sent.at(-1).answer), 429);
+		} finally {
+			for (const one of sent) one.socket.destroy();
+		}
+		await eventually(async () => !(await waiting()).length);
+		const large = on.upload(open[5], who, {length: 21 * 1024 * 1024});
+		try {
+			assert.equal(await soon(large.answer), 413);
+		} finally {
+			large.socket.destroy();
+		}
+		// The same without saying the size first
+		const status = await new Promise((resolve) => {
+			const request = httpRequest({host: '127.0.0.1', port: on.port, method: 'PUT',
+				path: `/api/file?path=${encodeURIComponent(open[5])}`,
+				headers: {host: on.host, authorization: `Bearer ${author.token}`}}, (r) => resolve(r.statusCode));
+			request.on('error', () => resolve('cut off'));
+			for (let i = 0; i < 21; i += 1) request.write(Buffer.alloc(1024 * 1024, 32));
+			request.end();
+		});
+		assert.equal(status, 413);
+		await eventually(async () => !(await waiting()).length);
+		assert.equal(await on.put(open[5], pdf('fits'), who), 200);
+	});
+
+	test('stores nothing for someone signed out while the file was arriving', async () => {
+		const {token} = await on.send('sign-in', {email: 'writer@example.org', password: PASSWORD});
+		const body = '%PDF-1.7\nlate\n';
+		const sent = on.upload(open[6], {token}, {length: body.length, part: body.slice(0, 9)});
+		try {
+			await eventually(async () => (await waiting()).length === 1);
+			await on.send('sign-out', {}, {token});
+			sent.socket.write(body.slice(9));
+			assert.equal(await soon(sent.answer), 401);
+		} finally {
+			sent.socket.destroy();
+		}
+		assert.deepEqual(await on.data.own('select 1 from storage.objects where name = $1', [open[6]]), []);
+		assert.deepEqual(await waiting(), []);
+	});
+
+	test('does not wait for ever for what was promised', async () => {
+		// Long enough that a busy test machine is not mistaken for a slow sender
+		const quick = await boot('slow', {patience: {small: 1500, stall: 1500}});
+		try {
+			const boss = await quick.begin();
+			const {author: writer, open: [where]} = await places(quick, boss, 1);
+			for (const make of [() => quick.held({route: 'select'}), () => quick.held({route: 'sign-in'}),
+				() => quick.held({route: 'rpc', token: writer.token}), () => quick.upload(where, {token: writer.token})]) {
+				const sent = make();
+				try {
+					assert.equal(await soon(sent.answer, 8000), 408);
+				} finally {
+					sent.socket.destroy();
+				}
+			}
+			assert.equal(await quick.put(where, pdf('in time'), {token: writer.token}), 200);
+			assert.ok(quick.site.server.headersTimeout <= 20_000);
+		} finally {
+			await quick.close();
+		}
+	});
+
+	test('sends a large article piece by piece to any number of readers', async () => {
+		const staff = {token: manager.token};
+		const writer = {token: author.token};
+		const rpc = async (who, fn, args) => {
+			const answer = await on.send('rpc', {fn, args}, who);
+			assert.equal(answer.status, 200, answer.message);
+			return answer.value;
+		};
+		const [journal] = (await on.send('select', {table: 'journals'})).rows;
+		const paper = await rpc(writer, 'create_submission',
+			{p_journal: journal.id, p_title: 'Large', p_abstract: 'A', p_author_name: 'Ada'});
+		for (const kind of ['manuscript', 'anonymised_manuscript']) {
+			const where = await rpc(writer, 'add_file', {p_submission: paper, p_kind: kind, p_extension: 'pdf'});
+			assert.equal(await on.put(where, pdf(kind), writer), 200);
+		}
+		await rpc(writer, 'submit_submission', {p_submission: paper});
+		const version = async () => (await on.send('select', {table: 'submissions', where: {id: paper}}, staff)).rows[0].version;
+		await rpc(staff, 'record_decision', {p_submission: paper, p_expected_version: await version(),
+			p_decision: 'accept', p_letter: 'Yes.', p_reviews_seen: [], p_requests_seen: []});
+		const printed = await rpc(staff, 'add_file', {p_submission: paper, p_kind: 'published', p_extension: 'pdf'});
+		const large = Buffer.alloc(20 * 1024 * 1024 - 10, 'A');
+		large.write('%PDF-1.7\n');
+		assert.equal(await on.put(printed, large, staff), 200);
+		await rpc(staff, 'publish', {p_submission: paper, p_expected_version: await version(), p_details: '{}'});
+
+		const route = `/journal/articles/${paper}/article.pdf`;
+		const get = (method = 'GET') => new Promise((resolve, reject) => {
+			httpRequest({host: '127.0.0.1', port: on.port, path: route, method, agent: false,
+				headers: {host: on.host}}, resolve).on('error', reject).end();
+		});
+		const whole = async (response) => {
+			const parts = [];
+			for await (const part of response) parts.push(part);
+			return Buffer.concat(parts);
+		};
+		const readers = await Promise.all(Array.from({length: 25}, async () => whole(await get())));
+		assert.ok(readers.every((r) => r.equals(large)));
+		const head = await get('HEAD');
+		assert.equal(Number(head.headers['content-length']), large.length);
+		assert.equal((await whole(head)).length, 0);
+		// A reader who is slow: what is not yet sent has not been loaded either
+		const response = await get();
+		assert.equal(Number(response.headers['content-length']), large.length);
+		response.pause();
+		await pause(200);
+		await writeFile(path.join(place('load'), 'files', ...printed.split('/')), Buffer.alloc(large.length, 'B'));
+		assert.equal((await whole(response)).at(-1), 'B'.charCodeAt(0));
+	});
+});
+
+describe('e-mail under attack', () => {
+	let on;
+	let manager;
+	const letters = [];
+	before(async () => {
+		on = await boot('post', {publicAddress: HOME,
+			post: {send: async (m) => letters.push(m), start() {}, async stop() {}}});
+		manager = await on.begin();
+	});
+	after(() => on.close());
+	const ask = (email, from) => on.send('email-link', {email}, {from});
+	const invite = (email, more) => on.send('invite', {email, ...more}, {token: manager.token});
+	const to = (email) => letters.filter((l) => l.to === email);
+	const newest = (email) => /#\/link\/([\w-]+)/.exec(to(email).at(-1).text)[1];
+
+	test('keeps the part an invitation named when a link is asked for', async () => {
+		await invite('newed@example.org', {role: 'editor', name: 'New Ed'});
+		const first = newest('newed@example.org');
+		const kept = () => on.data.own(`select role, name, invited_by, expires_at from local.links
+			where email = 'newed@example.org' and used_at is null`);
+		const earlier = await kept();
+		assert.equal((await ask('newed@example.org', '198.51.100.8')).status, 200);
+		await eventually(() => to('newed@example.org').length === 2);
+		assert.deepEqual(await kept(), earlier);
+		assert.equal((await on.send('link', {token: first})).status, 410);
+		await on.send('link/accept', {token: newest('newed@example.org'), password: PASSWORD});
+		assert.deepEqual(await on.data.own(`select r.role from public.journal_roles r
+			join auth.users u on u.id = r.user_id where u.email = 'newed@example.org'`), [{role: 'editor'}]);
+		// A lapsed invitation comes back without a part
+		await invite('lapsed@example.org', {role: 'editor', name: 'L'});
+		await on.data.own(`update local.links set expires_at = now() - interval '1 second'
+			where email = 'lapsed@example.org'`);
+		await ask('lapsed@example.org', '198.51.100.8');
+		await eventually(async () => (await on.data.own(`select 1 from local.links
+			where email = 'lapsed@example.org' and role is null and expires_at > now()`)).length === 1);
+	});
+
+	test('keeps strangers’ messages apart from resets and invitations', async () => {
+		assert.equal((await invite('waiting@example.org', {role: 'editor', name: 'W'})).status, 200);
+		// One address can be asked for only so often, which must not stop an invitation
+		for (let i = 0; i < 5; i += 1) await ask('friend@example.org', '198.51.100.9');
+		assert.equal((await ask('friend@example.org', '198.51.100.9')).status, 429);
+		assert.equal((await invite('friend@example.org')).status, 200);
+		await pause(100);
+		letters.length = 0;
+		for (let from = 1; from <= 7; from += 1) {
+			for (let i = 0; i < 20; i += 1) {
+				assert.deepEqual(await ask(`victim${from}-${i}@example.net`, `198.51.100.${from + 20}`), {status: 200});
+			}
+		}
+		await pause(100);
+		const toStrangers = letters.filter((l) => l.to.endsWith('@example.net')).length;
+		assert.ok(toStrangers <= 30, `${toStrangers} messages to strangers`);
+		// The same answer, whoever has an account
+		assert.deepEqual(await ask('another@example.net', '203.0.113.50'), {status: 200});
+		assert.deepEqual(await ask(MANAGER, '203.0.113.50'), {status: 200});
+		assert.deepEqual(await ask('waiting@example.org', '203.0.113.50'), {status: 200});
+		await eventually(() => to(MANAGER).length === 1 && to('waiting@example.org').length === 1);
+		assert.equal(to('another@example.net').length, 0);
+		for (let i = 0; i < 40; i += 1) {
+			assert.equal((await invite(`colleague${i}@example.org`)).status, 200, `invitation ${i}`);
+		}
+	});
+
+	test('lets the set-up code be entered whatever others have tried', async () => {
+		const fresh = await boot('code', {publicAddress: HOME});
+		try {
+			const guess = async (from) => (await fresh.send('setup', {...setup, code: 'aaaa'}, {from})).status;
+			const tried = [];
+			for (let i = 0; i < 12; i += 1) tried.push(await guess('198.51.100.7'));
+			assert.equal(tried.at(-1), 429);
+			const code = (await readFile(path.join(place('code'), 'setup-code'), 'utf8')).trim();
+			// Slips elsewhere in the form do not use up tries
+			for (let i = 0; i < 12; i += 1) {
+				assert.equal((await fresh.send('setup', {...setup, code, password: 'short'},
+					{from: '203.0.113.1'})).status, 400);
+			}
+			assert.equal((await fresh.send('setup', {...setup, code}, {from: '203.0.113.1'})).status, 200);
+		} finally {
+			await fresh.close();
+		}
+	});
+});
+
+describe('a backup that cannot be made', () => {
+	const backups = (dir) => readdir(path.join(dir, 'backups'));
+
+	test('leaves nothing half made, and says why', async () => {
+		const dir = place('nobackup');
+		let free = Number.MAX_SAFE_INTEGER;
+		const data = await openDatabase(dir, {log: quiet, freeBytes: async () => free});
+		try {
+			await rename(path.join(dir, 'files'), path.join(dir, 'files-away'));
+			await assert.rejects(data.backup('by-hand'), /ENOENT/);
+			assert.deepEqual(await backups(dir), []);
+			await rename(path.join(dir, 'files-away'), path.join(dir, 'files'));
+			// One left by a program that was killed goes at the next backup
+			await mkdir(path.join(dir, 'backups', '2020-01-01-000000-daily.partial'));
+			free = 1000;
+			await assert.rejects(data.backup('by-hand'), /not enough free disk space/);
+			assert.deepEqual(await backups(dir), []);
+			free = Number.MAX_SAFE_INTEGER;
+			await data.backup('by-hand');
+			assert.equal((await backups(dir)).length, 1);
+		} finally {
+			await data.close();
+		}
+	});
+
+	test('does not stop the journal from starting', async () => {
+		const dir = place('blocked');
+		let running = await start({dataDir: dir, port: 0, log: quiet});
+		await visitor(running.address).auth.setup(setup);
+		await running.close();
+		await rm(path.join(dir, 'backups'), {recursive: true, force: true});
+		await writeFile(path.join(dir, 'backups'), 'a file where the folder should be');
+		const said = [];
+		running = await start({dataDir: dir, port: 0, log: (m) => said.push(m)});
+		try {
+			await visitor(running.address).auth.signIn(setup.email, PASSWORD);
+			assert.match(said.join(), /Backup failed/);
+		} finally {
+			await running.close();
+		}
 	});
 });
