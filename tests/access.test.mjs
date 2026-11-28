@@ -1206,3 +1206,58 @@ describe('security review of 2026-11-28: conflicts', () => {
 		}
 	}));
 });
+
+describe('security review of 2026-11-28: files arriving late', () => {
+	const asService = (site, path) => site.db.transaction(async (tx) => {
+		await tx.exec('set local role service_role');
+		await tx.query(`select public.store_record_upload($1, 5, repeat('a', 64))`, [path]);
+	});
+	const draft = (site) => site.call('author', 'create_submission', JOURNAL, 'T', '', 'Ada');
+
+	test('an editor’s file cannot land after a request for revisions', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		const path = await site.call('editor', 'add_file', paper, 'anonymised_manuscript', 'pdf');
+		await decide(site, 'manager', paper, 'revisions', 'Revise.');
+		await denied(asService(site, path));
+	}));
+
+	test('an author’s revision cannot land after the request for it was taken back', withSite(async (site) => {
+		const {paper} = await reviewed(site);
+		await decide(site, 'editor', paper, 'revisions', 'Revise.');
+		const path = await site.call('author', 'add_file', paper, 'manuscript', 'pdf');
+		await site.call('editor', 'reopen_decision', paper, await versionOf(site, paper));
+		await denied(asService(site, path));
+	}));
+
+	const gone = {
+		'lost the role': (site) => site.call('manager', 'revoke_role', JOURNAL, people.editor, 'editor'),
+		'declared a conflict': (site, paper) => site.call('editor', 'declare_conflict', paper),
+		'lost a confirmed address': (site) => site.db.query(
+			'update auth.users set email_confirmed_at = null where id = $1', [people.editor]),
+	};
+	for (const [what, change] of Object.entries(gone)) {
+		test(`nor from someone who has ${what} since asking for the place`, withSite(async (site) => {
+			const paper = await submitted(site);
+			const path = await site.call('editor', 'add_file', paper, 'anonymised_manuscript', 'pdf');
+			await change(site, paper);
+			await denied(asService(site, path));
+		}));
+	}
+
+	test('nor an imported file from someone no longer a manager', withSite(async (site) => {
+		await site.call('manager', 'grant_role', JOURNAL, people.stranger, 'manager');
+		const path = await site.call('stranger', 'import_prepare', JOURNAL, 'a1', 'pdf');
+		await site.call('manager', 'revoke_role', JOURNAL, people.stranger, 'manager');
+		await denied(asService(site, path));
+	}));
+
+	test('files that are still wanted arrive as before', withSite(async (site) => {
+		const paper = await submitted(site);
+		await asService(site, await site.call('editor', 'add_file', paper, 'anonymised_manuscript', 'pdf'));
+		await decide(site, 'editor', paper, 'accept', 'Yes');
+		await asService(site, await site.call('editor', 'add_file', paper, 'published', 'pdf'));
+		await asService(site, await site.call('manager', 'import_prepare', JOURNAL, 'a2', 'pdf'));
+		const other = await draft(site);
+		await asService(site, await site.call('author', 'add_file', other, 'manuscript', 'pdf'));
+	}));
+});

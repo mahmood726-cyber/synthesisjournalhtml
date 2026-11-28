@@ -59,14 +59,20 @@ export function createHandler({url, secretKey, fetch = globalThis.fetch, log = c
 		const path = new URL(request.url).searchParams.get('path') ?? '';
 		if (!PATH.test(path)) return refuse(400, 'not a file place');
 
+		/** What this person may put at this place now, or the answer that refuses them */
+		async function permitted() {
+			const asked = await rpc('upload_slot', {p_path: path},
+				{apikey: request.headers.get('apikey') ?? '', Authorization: authorization});
+			if (asked.status === 401) return {refused: refuse(401, 'sign in again')};
+			if (asked.status === 403) return {refused: refuse(403, 'not allowed')};
+			if (!asked.ok) throw new Error(`checking permission: ${asked.status}`);
+			const extension = await asked.json();
+			return extension ? {extension} : {refused: refuse(403, 'not allowed')};
+		}
+
 		// Asked before reading the file, so that strangers cannot make us do work
-		const asked = await rpc('upload_slot', {p_path: path},
-			{apikey: request.headers.get('apikey') ?? '', Authorization: authorization});
-		if (asked.status === 401) return refuse(401, 'sign in again');
-		if (asked.status === 403) return refuse(403, 'not allowed');
-		if (!asked.ok) throw new Error(`checking permission: ${asked.status}`);
-		const extension = await asked.json();
-		if (!extension) return refuse(403, 'not allowed');
+		const {extension, refused} = await permitted();
+		if (refused) return refused;
 
 		const bytes = await readBody(request);
 		if (!bytes) return refuse(413, 'the file is larger than 20 MB');
@@ -76,6 +82,11 @@ export function createHandler({url, secretKey, fetch = globalThis.fetch, log = c
 		}
 		const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
 			(b) => b.toString(16).padStart(2, '0')).join('');
+
+		// Asked again: a slow upload can outlast the permission to make it
+		const still = await permitted();
+		if (still.refused) return still.refused;
+		if (still.extension !== extension) return refuse(403, 'not allowed');
 
 		// Never overwrites: a second arrival at the same place is refused
 		const stored = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, {method: 'POST',
