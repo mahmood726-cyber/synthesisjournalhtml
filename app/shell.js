@@ -11,6 +11,7 @@ import {importPage} from './views/import.js';
 import {contentsPage} from './views/contents.js';
 import {reportsPage} from './views/reports.js';
 import {wordingPage} from './views/wording.js';
+import {indexingPage} from './views/indexing.js';
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -106,7 +107,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 				view = part ? reviewOne(ctx, part) : reviewHome(ctx);
 			} else if (area === 'editor' && roles.length) {
 				const pages = {messages: messagesPage, people: peoplePage, journal: journalPage, import: importPage,
-					contents: contentsPage, reports: reportsPage, wording: wordingPage};
+					contents: contentsPage, reports: reportsPage, wording: wordingPage, indexing: indexingPage};
 				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
 					: part ? editorPaper(ctx, part) : editorHome(ctx);
 			} else if (area === 'article' && part) {

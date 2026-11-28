@@ -7,7 +7,7 @@ import {doajXml, crossrefXml} from '../deposit.js';
 const tabs = (current) => h('p', {class: 'tabs'},
 	[['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
 		['#/editor/contents', 'Sections and issues'], ['#/editor/wording', 'Review form and e-mails'],
-		['#/editor/reports', 'Reports'],
+		['#/editor/reports', 'Reports'], ['#/editor/indexing', 'Indexing files'],
 		['#/editor/journal', 'Journal and website'], ['#/editor/import', 'Import']].map(([href, label]) =>
 		h('a', {href, 'aria-current': current === href ? 'page' : null}, label)));
 export {tabs};

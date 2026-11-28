@@ -392,6 +392,54 @@ test('a manager imports published articles from OJS, and old links keep working'
 	await shot('13-deposit');
 });
 
+test('a manager downloads the files indexes take, and sees what is missing', async () => {
+	await viewAs('Maryam Manager');
+	await page.locator('#nav').getByRole('link', {name: 'Editorial desk'}).click();
+	await page.getByRole('link', {name: 'Indexing files'}).click();
+	await heading('Indexing files').waitFor();
+	const fetched = async (button) => {
+		const download = page.waitForEvent('download');
+		await page.getByRole('button', {name: button, exact: true}).click();
+		const saved = await download;
+		return {name: saved.suggestedFilename(), bytes: await readFile(await saved.path())};
+	};
+	// The journal has named no publisher yet, so nothing can go to PubMed
+	await page.getByRole('button', {name: 'Download PubMed file'}).click();
+	await page.getByText('No file was made: no article can be sent.').waitFor();
+	await page.getByLabel('Copyright holder (optional)').fill('The Authors');
+	await page.getByLabel('Copyright holder (optional)').press('Tab');
+	const article = 'Rainfall and clinic visits';
+	const row = page.locator('ul.rows.indexing > li', {hasText: article});
+	await row.locator('summary').first().click();
+	await row.getByText('There is no full text').waitFor();
+	const xml = await fetched(`Download XML: ${article}`);
+	assert.match(xml.name, /^demo-4-[0-9a-f]{32}\.xml$/);
+	// The two parts of the name came across from the OJS export
+	assert.match(xml.bytes.toString(), /<surname>Example<\/surname><given-names>Nadia<\/given-names>/);
+	assert.match(xml.bytes.toString(), /<copyright-statement>© 2020 The Authors<\/copyright-statement>/);
+	const pack = await fetched(`Download package: ${article}`);
+	assert.equal(pack.name, xml.name.replace('.xml', '.zip'));
+	assert.ok(pack.bytes.includes(xml.name.replace('.xml', '.pdf')));
+	await row.getByText(`In the package: ${xml.name}`).waitFor();
+	await page.setViewportSize({width: 375, height: 800});
+	const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+	await shot('14-indexing-phone');
+	assert.ok(overflow <= 0, `${overflow}px too wide`);
+	await page.setViewportSize({width: 1280, height: 900});
+	await shot('14-indexing');
+	await page.getByRole('link', {name: 'Journal and website'}).click();
+	await page.getByLabel('Publisher name and address').fill('Imagined Press\n1 Made-up Street');
+	await page.getByRole('button', {name: 'Save journal details'}).click();
+	await message('Journal details saved.');
+	await page.getByRole('link', {name: 'Indexing files'}).click();
+	await heading('Indexing files').waitFor();
+	const pubmed = await fetched('Download PubMed file');
+	assert.equal(pubmed.name, 'pubmed.xml');
+	assert.match(pubmed.bytes.toString(), /<LastName>Example<\/LastName>/);
+	await page.getByText('in the PubMed file.').waitFor();
+	await page.getByText('Left out:').waitFor();
+});
+
 test('an author sends a revision and the reviewer sees the new version', async () => {
 	const SALT = 'Salt substitutes in village kitchens';
 	await viewAs('Ben Author');

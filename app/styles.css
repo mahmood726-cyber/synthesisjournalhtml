@@ -301,3 +301,6 @@ dialog::backdrop { background: rgb(10 15 30 / 0.55); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* --- Files for indexes: long names and addresses wrap on a phone */
+.indexing li { overflow-wrap: anywhere; }
