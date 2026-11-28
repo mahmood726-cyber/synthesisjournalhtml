@@ -47,6 +47,9 @@ async function importOne(ctx, record, file, path) {
 	const target = await ctx.store.rpc('import_prepare',
 		{p_journal: journal, p_source_id: record.id, p_extension: file?.extension ?? null});
 	if (target) await ctx.store.upload(target, file.bytes);
+	await ctx.store.rpc('import_author_names', {p_journal: journal, p_source_id: record.id,
+		p_authors: JSON.stringify(record.authors.map((a) => ({name: a.name,
+			given_names: a.givenNames, family_name: a.familyName})))});
 	await ctx.store.rpc('import_article', {p_journal: journal, p_source_id: record.id,
 		p_details: JSON.stringify({
 			title: record.title, abstract: record.abstract, published: record.published.slice(0, 10),

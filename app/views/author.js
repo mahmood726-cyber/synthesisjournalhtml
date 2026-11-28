@@ -39,6 +39,14 @@ const BLIND_HINT = 'Reviewers see only this copy. Remove names from the text, th
 
 const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
+const PARTS_HINT = 'Indexes such as PubMed ask for a name in two parts. A person with only one name puts it as the family name.';
+/** The boxes for a name in parts; `whose` names the person where several are listed */
+const nameBoxes = (prefix, whose = '', values = {}) => [
+	field(`Given names${whose} (optional)`, h('input', {name: `${prefix}Given`, maxlength: 200, dir: 'auto',
+		value: values.given_names ?? ''})),
+	field(`Family name${whose} (optional)`, h('input', {name: `${prefix}Family`, maxlength: 200, dir: 'auto',
+		value: values.family_name ?? ''}))];
+
 const part = (title, ...fields) => h('div', {class: 'group'}, h('h2', {}, title), fields);
 
 export async function newPaper(ctx) {
@@ -53,6 +61,7 @@ export async function newPaper(ctx) {
 		const row = h('fieldset', {class: 'pair'}, h('legend', {}),
 			field('Name', name),
 			field('E-mail', h('input', {name: 'coEmail', type: 'email', required: true})),
+			nameBoxes('co'),
 			field('Affiliation (optional)', h('input', {name: 'coAffiliation', maxlength: 300, dir: 'auto'})),
 			field('ORCID (optional)', h('input', {name: 'coOrcid'})),
 			h('button', {type: 'button', class: 'quiet', onclick: () => {
@@ -97,9 +106,11 @@ export async function newPaper(ctx) {
 					await ctx.store.rpc('describe_submission', {p_submission: id,
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
 						p_authors: JSON.stringify([{email: ctx.person.email,
-							affiliation: data.get('myAffiliation'), orcid: data.get('myOrcid')},
+							affiliation: data.get('myAffiliation'), orcid: data.get('myOrcid'),
+							given_names: data.get('myGiven'), family_name: data.get('myFamily')},
 						...coauthors.map((c, i) => ({email: c.email,
-							affiliation: data.getAll('coAffiliation')[i], orcid: data.getAll('coOrcid')[i]}))])});
+							affiliation: data.getAll('coAffiliation')[i], orcid: data.getAll('coOrcid')[i],
+							given_names: data.getAll('coGiven')[i], family_name: data.getAll('coFamily')[i]}))])});
 				} catch (error) {
 					error.lead = 'Saved as a draft but not sent.';
 					location.hash = `#/author/${id}`;
@@ -133,6 +144,8 @@ export async function newPaper(ctx) {
 		part('Authors',
 		field('Your name as it should appear', h('input', {name: 'myName', required: true, maxlength: 200, dir: 'auto', value: ctx.person.name}),
 			'You are listed first. Any writing system is fine.'),
+		h('div', {class: 'pair'}, nameBoxes('my', ' of yours')),
+		h('p', {class: 'muted'}, PARTS_HINT),
 		h('div', {class: 'pair'},
 			field('Your affiliation (optional)', h('input', {name: 'myAffiliation', maxlength: 300, dir: 'auto'})),
 			field('Your ORCID (optional)', h('input', {name: 'myOrcid', placeholder: '0000-0000-0000-0000'}))),
@@ -155,7 +168,9 @@ export async function newPaper(ctx) {
 /** Affiliation and ORCID boxes for people already listed, plus the statements */
 function detailFields(authors, statement) {
 	return [
+		h('p', {class: 'muted'}, PARTS_HINT),
 		authors.map((a) => h('fieldset', {class: 'pair'}, h('legend', {dir: 'auto'}, a.full_name),
+			nameBoxes('author', ` of ${a.full_name}`, a),
 			field(`Affiliation of ${a.full_name} (optional)`,
 				h('input', {name: 'affiliation', maxlength: 300, dir: 'auto', value: a.affiliation ?? ''})),
 			field(`ORCID of ${a.full_name} (optional)`,
@@ -168,7 +183,8 @@ function detailFields(authors, statement) {
 }
 
 const detailsOf = (data, authors) => JSON.stringify(authors.map((a, i) => ({email: a.email,
-	affiliation: data.getAll('affiliation')[i], orcid: data.getAll('orcid')[i]})));
+	affiliation: data.getAll('affiliation')[i], orcid: data.getAll('orcid')[i],
+	given_names: data.getAll('authorGiven')[i], family_name: data.getAll('authorFamily')[i]})));
 
 /** Keeps typed details through redraws; a change of authors starts them afresh */
 const detailsKey = (form, paper, authors) => `${form}.${paper.id}.${authors.map((a) => a.email).join(',')}`;

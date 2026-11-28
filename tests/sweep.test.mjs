@@ -96,6 +96,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.discussion',
 		'public.grant_role',
 		'public.import_article',
+		'public.import_author_names',
 		'public.import_prepare',
 		'public.imported_articles',
 		'public.invite_reviewer',

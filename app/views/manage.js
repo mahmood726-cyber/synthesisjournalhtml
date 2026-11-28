@@ -4,13 +4,17 @@ import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
 import {COLOURS, COVERS, colourOf, coverOf} from '../site-theme.js';
 import {doajXml, crossrefXml} from '../deposit.js';
 
-const tabs = (current) => h('p', {class: 'tabs'},
-	[['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
-		['#/editor/policies', 'Policies'], ['#/editor/readiness', 'PMC readiness'], ['#/editor/trail', 'Decision record'], ['#/editor/statistics', 'Check statistics'],
-		['#/editor/contents', 'Sections and issues'], ['#/editor/wording', 'Review form and e-mails'],
-		['#/editor/reports', 'Reports'],
-		['#/editor/journal', 'Journal and website'], ['#/editor/import', 'Import']].map(([href, label]) =>
-		h('a', {href, 'aria-current': current === href ? 'page' : null}, label)));
+const GROUPS = [
+	['Daily work', [['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
+		['#/editor/reports', 'Reports'], ['#/editor/statistics', 'Check statistics']]],
+	['Quality and indexing', [['#/editor/policies', 'Policies'], ['#/editor/readiness', 'PMC readiness'],
+		['#/editor/indexing', 'Indexing files'], ['#/editor/trail', 'Decision record']]],
+	['Setting up', [['#/editor/journal', 'Journal and website'], ['#/editor/contents', 'Sections and issues'],
+		['#/editor/wording', 'Review form and e-mails'], ['#/editor/import', 'Import']]],
+];
+const tabs = (current) => h('div', {class: 'desk-tabs'}, GROUPS.map(([name, pages]) =>
+	h('div', {}, h('strong', {}, name), h('p', {class: 'tabs'}, pages.map(([href, label]) =>
+		h('a', {href, 'aria-current': current === href ? 'page' : null}, label))))));
 export {tabs};
 
 /** Reads, or with a value writes, a convenience kept in this browser only */

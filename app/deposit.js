@@ -1,6 +1,7 @@
 // Files an editor uploads to DOAJ (article XML) and to Crossref (DOI deposit).
 // Both are built from the public record only. Missing facts are reported, never
 // filled in.
+import {nameParts} from './xml/common.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all
@@ -75,8 +76,8 @@ ${element('fullTextUrl', `${base}articles/${a.submission_id}/`, ' format="html"'
 /**
  * Crossref deposit XML, schema 5.3.1. Only articles that already have a DOI
  * assigned under the journal's own prefix are included.
- * Each full name is sent as the surname: the system does not guess which part of
- * a name is the family name.
+ * A name is sent in parts only where they are recorded; otherwise the full name
+ * is sent as the surname: the system does not guess which part is the family name.
  */
 export function crossrefXml({journal, articles, notices = []}, base,
 	{depositor, email, registrant, batch = `pj-${Date.now()}`, now = new Date()}) {
@@ -88,7 +89,15 @@ export function crossrefXml({journal, articles, notices = []}, base,
 	if (batch.length < 4 || batch.length > 100) throw new Error('the batch name needs 4 to 100 characters');
 	const {ready, left} = sift(articles, notices, (a) => (a.doi ? null : 'no DOI has been entered'));
 	if (!ready.length) throw new Error('no article has a DOI to register');
-	const person = (x, i) => `<person_name sequence="${i ? 'additional' : 'first'}" contributor_role="author">${element('surname', x.name.slice(0, 60))}${x.affiliation
+	// Parts are used only when together they hold the name: a family name alone
+	// would lose the rest of it
+	const name = (x) => {
+		const {kind, family, given} = nameParts(x);
+		return kind === 'both' || kind === 'single'
+			? element('given_name', given.slice(0, 60)) + element('surname', family.slice(0, 60))
+			: element('surname', x.name.slice(0, 60));
+	};
+	const person = (x, i) => `<person_name sequence="${i ? 'additional' : 'first'}" contributor_role="author">${name(x)}${x.affiliation
 		? `<affiliations><institution>${element('institution_name', x.affiliation)}</institution></affiliations>` : ''}${x.orcid
 		? element('ORCID', `https://orcid.org/${x.orcid}`) : ''}</person_name>`;
 	const date = (value) => {

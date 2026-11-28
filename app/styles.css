@@ -303,3 +303,12 @@ dialog::backdrop { background: rgb(10 15 30 / 0.55); }
 }
 .policy-entry { border-block-end: 1px solid var(--line); margin: 0; padding-block: 0.5rem; }
 .policy-entry summary .status { margin-inline-start: 0.6rem; }
+
+/* --- Files for indexes: long names and addresses wrap on a phone */
+.indexing li { overflow-wrap: anywhere; }
+
+/* The editorial desk's pages in three named groups, so that none is lost in a row */
+.desk-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem 2.5rem; margin-block: 0 1.25rem; }
+.desk-tabs > div { display: flex; flex-direction: column; min-width: 0; }
+.desk-tabs strong { font: 600 0.8rem/1.6 var(--sans); color: var(--quiet); padding-inline: 0.8rem; }
+.desk-tabs .tabs { margin-block: 0; }

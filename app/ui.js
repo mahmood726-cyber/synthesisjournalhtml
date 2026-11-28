@@ -159,6 +159,7 @@ const MESSAGES = [
 	[/submission_authors_email_check/, 'Check each e-mail address: plain letters, no spaces.'],
 	[/submission_authors_submission_id_email_key/, 'An e-mail address is listed twice, or a co-author has your own address.'],
 	[/full_name_check/, 'Enter each person’s name.'],
+	[/(given_names|family_name)_check/, 'A given or family name is too long or holds characters that cannot be used.'],
 	[/submissions_title_check/, 'Enter a title of up to 500 characters.'],
 	[/submissions_abstract_check/, 'The abstract is longer than 10,000 characters.'],
 	[/reviews_comments_to_author_check/, 'Write a comment for the authors.'],
