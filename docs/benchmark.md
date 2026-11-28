@@ -27,7 +27,7 @@ part, so nothing here shows it is faster or easier.
 | Published formats | PDF, HTML, XML, others | PDF, HTML, JATS | Partly | One file per article; no HTML full text or JATS |
 | Issues | Yes | Yes | Partly | Issue pages made from volume and issue numbers, with title and description; no scheduling of future issues |
 | Corrections and retractions | Partly (new versions) | Partly (notes, article types) | Yes, as notices | No replacement versions of the file |
-| DOI registration | Crossref, DataCite | Crossref, DataCite | Partly | Builds a Crossref file to upload by hand; the format passes Crossref’s schema; never sent to Crossref. No DataCite |
+| DOI registration | Crossref, DataCite | Crossref, DataCite | Partly | Assigns DOIs, builds the Crossref file and can send it; the file passes Crossref’s schema; never sent to Crossref. No DataCite |
 | Google Scholar tags | Plugin | Yes | Yes | On the public pages; not yet checked by Scholar |
 | OAI-PMH | Yes | Yes | Partly | Dublin Core only, no sets; passes the protocol’s schema; never harvested by a real index. Self-contained server only |
 | DOAJ export | Yes | Plugin | Partly | Builds an article file to upload by hand; passes DOAJ’s schema; never uploaded to DOAJ |

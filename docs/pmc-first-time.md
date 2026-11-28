@@ -19,7 +19,7 @@ only), and no AOSIS page found says how they apply to PMC.
 | Back matter always: acknowledgements, competing interests, CRediT contributions, data availability, disclaimer; funding with grant numbers | Only competing interests and funding are asked |
 | Structured abstract with set headings and a word limit per article type | Headings shown if typed; not asked or checked |
 | Double-blind review by two independent reviewers, stated | Standard policy wording |
-| Corrections as separate articles with their own DOI, linked | Notices have **no DOI, pages or authors** |
+| Corrections as separate articles with their own DOI, linked | Notices take a DOI, pages or article number, authors and licence |
 | Copyright line naming the authors; CC BY 4.0 | **Copyright holder not recorded** |
 | Memberships: COPE, DOAJ, OASPA, Crossref, Portico, plagiarism checking; LOCKSS | Publisher's applications; the system cannot make them |
 | Editorial board with affiliations and ORCID | Done |
