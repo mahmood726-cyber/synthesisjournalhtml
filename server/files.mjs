@@ -1,7 +1,8 @@
 // Manuscript files, kept in a folder. The same database rules as on a hosted
 // service decide who may add or open each one.
-import {writeFile, rename, rm, mkdir, readFile} from 'node:fs/promises';
-import {createHash} from 'node:crypto';
+import {rename, rm, mkdir, open, stat} from 'node:fs/promises';
+import {createReadStream} from 'node:fs';
+import {createHash, randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {looksLike} from '../app/filetype.js';
 import {Refused} from './accounts.mjs';
@@ -11,11 +12,35 @@ const PLACE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(-[0-9a-f]
 
 export function files({db, dataDir, asUser, own, exclusive}) {
 	const folder = path.join(dataDir, 'files');
+	// Outside files/, so that a backup never holds half an upload
+	const incoming = path.join(dataDir, 'arriving');
 	const place = (value) => {
 		if (!PLACE.test(value ?? '')) throw new Refused('not a file place');
 		return path.join(folder, ...value.split('/'));
 	};
 	const arriving = new Set();
+
+	/** Writes what `read` hands over to a new file; says how much, and what it was */
+	async function keep(target, read) {
+		const hash = createHash('sha256');
+		const opening = [];
+		let size = 0;
+		await mkdir(incoming, {recursive: true});
+		const file = await open(target, 'wx');
+		try {
+			await read(async (part) => {
+				// The first bytes show what kind of file it is
+				if (size < 4000) opening.push(part.subarray(0, 4000 - size));
+				size += part.length;
+				hash.update(part);
+				await file.writeFile(part);
+			});
+			await file.sync();
+		} finally {
+			await file.close();
+		}
+		return {size, start: Buffer.concat(opening), sha: hash.digest('hex')};
+	}
 
 	/** Deletes contents whose record has gone */
 	async function tidy() {
@@ -37,26 +62,33 @@ export function files({db, dataDir, asUser, own, exclusive}) {
 			return slot;
 		},
 
-		async upload(userId, at, bytes) {
+		/**
+		 * Takes one file piece by piece, so that it is never all in memory.
+		 * @param {(take: (part: Buffer) => Promise<void>) => Promise<void>} read  hands over the pieces
+		 * @param {() => Promise<unknown>} [still]  refuses if the person has since been signed out
+		 */
+		async upload(userId, at, read, still) {
 			const extension = await this.slot(userId, at);
-			if (!bytes.length) throw new Refused('the file is empty');
-			if (!looksLike(bytes, extension)) {
-				throw new Refused(`this file does not look like a real ${extension.toUpperCase()} file`);
-			}
+			// Claimed before anything is read, so that a place takes one file at a time
 			if (arriving.has(at)) throw new Refused('this file is already arriving', 409);
 			arriving.add(at);
+			const held = path.join(incoming, randomUUID());
 			try {
+				const {size, start, sha} = await keep(held, read);
+				if (!size) throw new Refused('the file is empty');
+				if (!looksLike(start, extension)) {
+					throw new Refused(`this file does not look like a real ${extension.toUpperCase()} file`);
+				}
 				await exclusive(async () => {
-					// Asked again in turn: another upload may just have filled the place
+					// Asked again in turn: much may have changed while the file arrived
+					await still?.();
 					await this.slot(userId, at);
 					const target = place(at);
 					await mkdir(path.dirname(target), {recursive: true});
-					await writeFile(`${target}.part`, bytes, {flush: true});
-					await rename(`${target}.part`, target);
+					await rename(held, target);
 					try {
 						await db.transaction(async (tx) => {
-							await tx.query('select public.store_record_upload($1, $2, $3)',
-								[at, bytes.length, createHash('sha256').update(bytes).digest('hex')]);
+							await tx.query('select public.store_record_upload($1, $2, $3)', [at, size, sha]);
 							await tx.query(`insert into storage.objects (bucket_id, name) values ('papers', $1)
 								on conflict do nothing`, [at]);
 						});
@@ -67,6 +99,8 @@ export function files({db, dataDir, asUser, own, exclusive}) {
 					await tidy();
 				});
 			} finally {
+				// Still there only if something went wrong
+				await rm(held, {force: true}).catch(() => {});
 				arriving.delete(at);
 			}
 		},
@@ -77,12 +111,12 @@ export function files({db, dataDir, asUser, own, exclusive}) {
 			const seen = await asUser(userId,
 				`select 1 from storage.objects where bucket_id = 'papers' and name = $1`, [at]);
 			if (!seen.length) throw new Refused('not allowed', 403);
-			try {
-				return await readFile(target);
-			} catch (error) {
+			const found = await stat(target).catch((error) => {
 				if (error.code === 'ENOENT') throw new Refused('the file is missing', 404);
 				throw error;
-			}
+			});
+			// Read only as fast as it is taken
+			return {size: found.size, open: () => createReadStream(target)};
 		},
 		tidy: () => exclusive(tidy),
 	};

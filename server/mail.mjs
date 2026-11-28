@@ -2,6 +2,7 @@
 // (SMTP). Without one, links and messages are passed on by hand.
 import nodemailer from 'nodemailer';
 import {deliver} from '../supabase/functions/send-mail/handler.js';
+import {brief} from './database.mjs';
 
 const EVERY_MS = 60_000;
 
@@ -67,7 +68,7 @@ export function mailer(settings, {log = console.error, transport} = {}) {
 		send,
 		run,
 		start(context) {
-			const turn = () => run(context).catch(log);
+			const turn = () => run(context).catch((error) => log(brief(error)));
 			timer = setInterval(turn, EVERY_MS);
 			timer.unref();
 			turn();

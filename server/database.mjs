@@ -1,5 +1,6 @@
 // The built-in database: one folder holds it, the manuscript files and backups.
-import {readFile, readdir, mkdir, writeFile, rename, rm, cp, unlink, access} from 'node:fs/promises';
+import {readFile, readdir, mkdir, writeFile, rename, rm, cp, unlink, access, lstat, statfs}
+	from 'node:fs/promises';
 import {createServer, connect} from 'node:net';
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
@@ -14,6 +15,28 @@ const BACKUP_NAME = /^\d{4}-\d\d-\d\d-\d{6}-[a-z-]+$/;
 const exists = (file) => access(file).then(() => true, () => false);
 const stamp = (now = new Date()) =>
 	now.toISOString().replace('T', '-').replace(/:/g, '').slice(0, 17);
+
+/** What may be written to the log about an error: never a query or its values */
+export function brief(error) {
+	const where = String(error?.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 8);
+	const what = `${error?.name ?? 'Error'}${error?.code ? ` ${error.code}` : ''}: ${
+		String(error?.message ?? error).slice(0, 300)}`;
+	return [what, ...where].join('\n');
+}
+
+const freeSpace = async (folder) => {
+	const {bavail, bsize} = await statfs(folder);
+	return bavail * bsize;
+};
+
+async function sizeOf(item) {
+	// A file can go while we look
+	const found = await lstat(item).catch(() => null);
+	if (!found?.isDirectory()) return found?.size ?? 0;
+	let total = 0;
+	for (const name of await readdir(item)) total += await sizeOf(path.join(item, name));
+	return total;
+}
 
 /**
  * Lets only one program use a data folder. Two at once would damage it. The hold
@@ -70,11 +93,13 @@ async function steps() {
 	}));
 }
 
-export async function openDatabase(dataDir, {log = console.log, rules} = {}) {
+export async function openDatabase(dataDir, {log = console.log, rules, freeBytes = freeSpace} = {}) {
 	await mkdir(path.join(dataDir, 'files'), {recursive: true});
 	const release = await lock(dataDir);
 	let db;
 	try {
+		// Uploads that were arriving when the program last stopped
+		await rm(path.join(dataDir, 'arriving'), {recursive: true, force: true});
 		db = new PGlite(path.join(dataDir, 'db'));
 		await db.waitReady;
 		await db.exec(`create schema if not exists local;
@@ -91,7 +116,7 @@ export async function openDatabase(dataDir, {log = console.log, rules} = {}) {
 		const pending = wanted.filter((s) => !done.has(s.name));
 		if (done.size && pending.length) {
 			log(`Updating your data (${pending.length === 1 ? '1 change' : `${pending.length} changes`}). A backup is made first.`);
-			await backup(db, dataDir, 'before-update');
+			await backup(db, dataDir, 'before-update', freeBytes);
 		}
 		for (const {name, sql, sha} of pending) {
 			await db.transaction(async (tx) => {
@@ -123,7 +148,7 @@ export async function openDatabase(dataDir, {log = console.log, rules} = {}) {
 	};
 
 	return {db, dataDir, asUser, own, exclusive,
-		backup: (reason) => exclusive(() => backup(db, dataDir, reason)),
+		backup: (reason) => exclusive(() => backup(db, dataDir, reason, freeBytes)),
 		async close() {
 			await queue;
 			await db.close();
@@ -132,18 +157,36 @@ export async function openDatabase(dataDir, {log = console.log, rules} = {}) {
 }
 
 /** Copies the database and every file into a new folder under backups/ */
-async function backup(db, dataDir, reason) {
+async function backup(db, dataDir, reason, freeBytes) {
 	const folder = path.join(dataDir, 'backups');
 	const final = path.join(folder, `${stamp()}-${reason}`);
 	const partial = `${final}.partial`;
-	await rm(partial, {recursive: true, force: true});
-	await mkdir(partial, {recursive: true});
-	const dump = await db.dumpDataDir('gzip');
-	await writeFile(path.join(partial, 'db.tar.gz'), Buffer.from(await dump.arrayBuffer()));
-	await cp(path.join(dataDir, 'files'), path.join(partial, 'files'), {recursive: true});
-	// Renamed only once complete
-	await rm(final, {recursive: true, force: true});
-	await rename(partial, final);
+	await mkdir(folder, {recursive: true});
+	// Left by a backup that was cut short; only one program uses this folder
+	for (const name of await readdir(folder)) {
+		if (name.endsWith('.partial')) await rm(path.join(folder, name), {recursive: true, force: true});
+	}
+	// The database packs smaller than it lies, so this asks for a little too much
+	const needed = await sizeOf(path.join(dataDir, 'db')) + await sizeOf(path.join(dataDir, 'files'));
+	// Where the free space cannot be told, the copy is simply tried
+	const free = await freeBytes(folder).catch(() => null);
+	if (free !== null && free < needed) {
+		const mb = (bytes) => Math.ceil(bytes / (1024 * 1024));
+		throw new Error(`not enough free disk space for a backup: about ${mb(needed)} MB is needed, ${
+			mb(free)} MB is free in ${folder}`);
+	}
+	try {
+		await mkdir(partial);
+		const dump = await db.dumpDataDir('gzip');
+		await writeFile(path.join(partial, 'db.tar.gz'), Buffer.from(await dump.arrayBuffer()));
+		await cp(path.join(dataDir, 'files'), path.join(partial, 'files'), {recursive: true});
+		// Renamed only once complete
+		await rm(final, {recursive: true, force: true});
+		await rename(partial, final);
+	} catch (error) {
+		await rm(partial, {recursive: true, force: true}).catch(() => {});
+		throw error;
+	}
 	const old = (await listBackups(dataDir)).slice(0, -KEEP_BACKUPS);
 	for (const name of old) await rm(path.join(folder, name), {recursive: true, force: true});
 	return final;

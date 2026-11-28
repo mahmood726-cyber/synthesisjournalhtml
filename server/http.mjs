@@ -4,11 +4,14 @@
 import {createServer} from 'node:http';
 import {randomBytes, timingSafeEqual} from 'node:crypto';
 import {readFile, writeFile, rm} from 'node:fs/promises';
+import {finished, pipeline} from 'node:stream';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {makeVerbs, name} from '../app/sql-verbs.js';
 import {MAX_STORED_BYTES} from '../app/filetype.js';
-import {accounts, address as checkAddress, checkPassword, hashPassword, limiter, Refused} from './accounts.mjs';
+import {accounts, address as checkAddress, checkPassword, hashPassword, limiter, place, Refused}
+	from './accounts.mjs';
+import {brief} from './database.mjs';
 import {files} from './files.mjs';
 import {publicSite} from './public-site.mjs';
 import {oai} from './oai.mjs';
@@ -16,7 +19,15 @@ import {oai} from './oai.mjs';
 const app = fileURLToPath(new URL('../app/', import.meta.url));
 const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
 	'.css': 'text/css; charset=utf-8'};
+// The most one request may send: someone signed in asking for or changing data; a
+// visitor doing the same; and the routes for accounts and links
 const MAX_JSON_BYTES = 1024 * 1024;
+const VISITOR_BYTES = 16 * 1024;
+const ACCOUNT_BYTES = 8 * 1024;
+const DATA_ROUTES = new Set(['POST select', 'POST rpc']);
+// How long to wait, in milliseconds: for the whole of a small request; between two
+// pieces of a larger one; and for a reader to take more of an answer
+const PATIENCE = {small: 15_000, stall: 30_000, send: 120_000};
 // Programs that fetch pages without a person reading them
 const ROBOT = /bot|crawl|spider|slurp|preview|fetch|curl|wget|python|monitor|^$/i;
 const HEADERS = {
@@ -30,16 +41,81 @@ const HEADERS = {
 // meanwhile
 const TELLABLE = /^(P0001|42501|42883|40001|23\d{3}|22\w{3})$/;
 
-async function body(request, most) {
-	const parts = [];
-	let size = 0;
-	for await (const part of request) {
-		size += part.length;
-		if (size > most) throw new Refused(most === MAX_JSON_BYTES
-			? 'too much was sent at once' : 'the file is larger than 20 MB', 413);
-		parts.push(part);
-	}
-	return Buffer.concat(parts);
+/**
+ * Hands each piece of a request to `take`. Refuses more than `most` bytes, a gap
+ * longer than `stall` and, with `within`, a whole that lasts longer than that.
+ */
+function receive(request, most, take, {stall, within}) {
+	const tooMuch = () => new Refused(most === MAX_STORED_BYTES
+		? 'the file is larger than 20 MB' : 'too much was sent at once', 413);
+	return new Promise((resolve, reject) => {
+		if (Number(request.headers['content-length']) > most) {
+			request.resume();
+			reject(tooMuch());
+			return;
+		}
+		let size = 0;
+		let taken = Promise.resolve();
+		let over = false;
+		let idle;
+		let deadline;
+		let unwatch;
+		const stop = (error) => {
+			if (over) return;
+			over = true;
+			clearTimeout(idle);
+			clearTimeout(deadline);
+			unwatch?.();
+			request.off('data', arrived);
+			// Whatever is still coming is thrown away
+			request.resume();
+			// Not until the last piece has been dealt with
+			taken.then(() => (error ? reject(error) : resolve()), reject);
+		};
+		const late = () => stop(new Refused('that took too long to arrive; try again', 408));
+		const wait = () => (idle = setTimeout(late, stall));
+		function arrived(part) {
+			clearTimeout(idle);
+			size += part.length;
+			if (size > most) {
+				stop(tooMuch());
+				return;
+			}
+			// One piece at a time
+			request.pause();
+			taken = taken.then(() => take(part)).then(() => {
+				if (over) return;
+				wait();
+				request.resume();
+			});
+			taken.catch(stop);
+		}
+		if (within) deadline = setTimeout(late, within);
+		wait();
+		request.on('data', arrived);
+		unwatch = finished(request, (error) => stop(error && new Refused('the connection was lost', 400)));
+	});
+}
+
+/**
+ * Lets each key have only `each` things in hand, and all keys together `all`.
+ * Returns what to call when one is done with.
+ */
+function gate(each, all = Infinity) {
+	const held = new Map();
+	let total = 0;
+	return (key) => {
+		const mine = held.get(key) ?? 0;
+		if (mine >= each) throw new Refused('too much at once; wait a moment and try again', 429);
+		if (total >= all) throw new Refused('the journal is busy; try again in a moment', 503);
+		held.set(key, mine + 1);
+		total += 1;
+		return () => {
+			total -= 1;
+			if (held.get(key) > 1) held.set(key, held.get(key) - 1);
+			else held.delete(key);
+		};
+	};
 }
 
 /**
@@ -47,15 +123,29 @@ async function body(request, most) {
  * @param {object} site.data  the open database
  * @param {string} [site.publicAddress]  the address people use, if not this computer's
  * @param {object} [site.post]  the mail sender, if e-mail is set up
+ * @param {object} [site.patience]  other waiting times than the usual ones
  */
-export async function serve({data, port = 8321, publicAddress, post, log = console.error}) {
+export async function serve({data, port = 8321, publicAddress, post, log = console.error, patience}) {
+	const waits = {...PATIENCE, ...patience};
 	const people = accounts(data);
 	const store = files(data);
-	const mailing = limiter(5, 60);
-	const allMailing = limiter(100, 60);
-	// One place asking for many addresses
-	const asking = limiter(20, 60);
-	const codes = limiter(5, 15);
+	// E-mail allowances for an hour. Each kind has its own, so that strangers asking
+	// for links cannot use up the room for new passwords and invitations.
+	const asking = limiter(20, 60); // links asked for from one place
+	const asked = limiter(5, 60); // and for one address
+	const toStrangers = limiter(30, 60); // sent to addresses the journal does not know
+	const toKnown = limiter(100, 60); // new passwords, and invitations sent again
+	const invited = limiter(5, 60); // invitations to one address
+	const inviting = limiter(100, 60); // and by one manager
+	// Wrong set-up codes from one place
+	const codes = limiter(10, 15);
+	// Requests still arriving, from visitors (by place) and from people signed in.
+	// No shared total, so that a few places cannot use up everybody's room.
+	const fromVisitors = gate(100);
+	const fromPeople = gate(100);
+	// Large requests being dealt with, and files arriving, for each person
+	const large = gate(8, 48);
+	const uploading = gate(4, 40);
 	const codeFile = path.join(data.dataDir, 'setup-code');
 	let setupCode = null;
 	let hosts;
@@ -73,8 +163,8 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 	}
 	const journal = async () => (await data.own('select id, slug, name from public.journals order by slug limit 1'))[0];
 	/** Who is asking. A forwarding proxy on this computer says; nobody else can. */
-	const from = (request) => (publicAddress && request.headers['x-forwarded-for']?.split(',').at(-1).trim())
-		|| request.socket.remoteAddress;
+	const from = (request) => place((publicAddress && request.headers['x-forwarded-for']?.split(',').at(-1).trim())
+		|| request.socket.remoteAddress);
 	const linkFor = (token) => `${home}#/link/${token}`;
 
 	/** The signed-in person, or null for a visitor; a stale token is refused */
@@ -123,15 +213,20 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			// Whoever sets up becomes the manager. On a public address they must show
 			// the code only the installer can read; otherwise they must be here.
 			if (publicAddress) {
-				codes.take('setup');
+				const here = from(request);
+				codes.take(here);
 				const given = Buffer.from(String(input.code ?? '').replace(/[\s-]/g, '').toLowerCase());
 				const wanted = Buffer.from(String(setupCode ?? '').replaceAll('-', ''));
 				if (!setupCode || given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
 					throw new Refused('the set-up code is wrong', 403);
 				}
+				// Only wrong codes count
+				codes.back(here);
 			} else if (!own.has(request.headers.host)) {
 				throw new Refused('set the journal up from the computer it runs on', 403);
 			}
+			// Refused before any hashing
+			if (await journal()) throw new Refused('this journal is already set up', 409);
 			const email = checkAddress(input.email);
 			const hash = await hashPassword(checkPassword(input.password));
 			const user = await data.db.transaction(async (tx) => {
@@ -159,8 +254,7 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		},
 		'POST password': async ({request, input}) => {
 			const user = await signedIn(request);
-			await people.changePassword(user.id, input.current, input.next);
-			return people.startSession(user);
+			return people.changePassword(user.id, input.current, input.next);
 		},
 
 		'POST invite': async ({request, input}) => {
@@ -182,10 +276,12 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 				return {added: true};
 			}
 			if (post) {
-				mailing.take(email);
-				allMailing.take('all');
+				invited.take(email);
+				inviting.take(user.id);
 			}
-			const token = await people.link(email, 'join', part);
+			// Not made if this sign-in has been ended meanwhile
+			const token = await people.link(email, 'join',
+				{...part, invitedBy: user.id, session: request.headers.authorization.slice(7)});
 			await data.own('insert into public.audit_log (actor, journal_id, action) values ($1, $2, $3)',
 				[user.id, found.id, `account invitation (${role}): ${email}`]);
 			if (!post) return {link: linkFor(token)};
@@ -193,7 +289,7 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			try {
 				await sendLink(email, 'join', token);
 			} catch (error) {
-				log(error);
+				log(brief(error));
 				throw new Refused('the invitation could not be e-mailed; check the mail settings', 502);
 			}
 			return {sent: true};
@@ -204,18 +300,27 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			if (!post) throw new Refused('this journal cannot send e-mail; ask its manager for a link', 409);
 			const email = checkAddress(input.email);
 			asking.take(from(request));
-			mailing.take(email);
-			allMailing.take('all');
-			const purpose = await people.byAddress(email) ? 'reset' : 'join';
-			const token = await people.link(email, purpose);
+			asked.take(email);
+			const account = await people.byAddress(email);
+			const known = Boolean(account) || await people.invited(email);
+			try {
+				(known ? toKnown : toStrangers).take('all');
+			} catch {
+				// Answered as usual: a refusal would tell who has an account
+				log(`No link was sent: this hour's e-mails to ${known ? 'known' : 'new'} addresses are used up`);
+				return {};
+			}
+			const purpose = account ? 'reset' : 'join';
+			// A waiting invitation is sent again with the part it named
+			const token = await people.link(email, purpose, {keep: true});
 			// Not awaited, so that the time taken tells nothing
-			sendLink(email, purpose, token).catch(log);
+			sendLink(email, purpose, token).catch((error) => log(brief(error)));
 			return {};
 		},
 
 		'POST link': ({input}) => people.look(input.token),
-		'POST link/accept': async ({input}) => {
-			const {session, grant} = await people.accept(input.token, input.password);
+		'POST link/accept': async ({request, input}) => {
+			const {session, grant} = await people.accept(input.token, input.password, from(request));
 			// The account stands even if the inviter may no longer give the part
 			if (grant) await give(grant).catch((error) => log(`Could not make ${grant.email} ${grant.role}: ${error.message}`));
 			return session;
@@ -247,9 +352,15 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		'PUT file': async ({request, url}) => {
 			const user = await signedIn(request);
 			const at = url.searchParams.get('path');
-			// Refused before the file is read
-			await store.slot(user.id, at);
-			await store.upload(user.id, at, await body(request, MAX_STORED_BYTES));
+			const done = uploading(user.id);
+			try {
+				// Permission is asked and the place claimed before the file is read
+				await store.upload(user.id, at,
+					(take) => receive(request, MAX_STORED_BYTES, take, {stall: waits.stall}),
+					() => signedIn(request));
+			} finally {
+				done();
+			}
 			return {};
 		},
 		'GET file': async ({request, url}) => {
@@ -265,12 +376,46 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		return file.startsWith(app) && TYPES[path.extname(file)] ? file : null;
 	}
 
+	/** The whole of a small request; only so many are taken in at a time */
+	async function whole(request, most, user) {
+		const done = user ? fromPeople(user.id) : fromVisitors(from(request));
+		const parts = [];
+		try {
+			await receive(request, most, (part) => parts.push(part),
+				{stall: waits.stall, within: user ? 0 : waits.small});
+		} finally {
+			done();
+		}
+		return Buffer.concat(parts);
+	}
+
 	const server = createServer(async (request, response) => {
+		// A broken connection is dealt with where the request is read
+		request.on('error', () => {});
+		/** @param content  text, bytes, or a file: {size, open()} */
 		const send = (status, type, content, extra = {}) => {
-			response.writeHead(status, {...HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store', ...extra});
-			response.end(content);
+			const file = content?.open ? content : null;
+			response.writeHead(status, {...HEADERS, 'Content-Type': type, 'Cache-Control': 'no-store', ...extra,
+				...(file ? {'Content-Length': file.size} : {}),
+				...(status === 408 ? {Connection: 'close'} : {})});
+			// Answered before everything arrived: not much longer is given for the rest
+			if (!request.complete) {
+				setTimeout(() => request.complete || request.socket.destroy(), 30_000).unref();
+			}
+			// A reader who takes nothing for a long time is let go
+			response.setTimeout(waits.send, () => response.destroy());
+			if (!file) return response.end(content);
+			if (request.method === 'HEAD' || response.destroyed) return response.end();
+			return pipeline(file.open(), response, (error) => {
+				// A reader going away is not a fault
+				if (error && !['ERR_STREAM_PREMATURE_CLOSE', 'ECONNRESET', 'EPIPE'].includes(error.code)) {
+					log(brief(error));
+				}
+			});
 		};
 		const json = (status, value) => send(status, 'application/json', JSON.stringify(value));
+		// Gives back this request's share of the room for large ones
+		let release;
 		try {
 			// A web page elsewhere must not reach this server under another name
 			if (!hosts.has(request.headers.host)) return json(421, {message: 'unknown address'});
@@ -279,7 +424,7 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			if (url.pathname === '/oai') {
 				let parameters = url.searchParams;
 				if (request.method === 'POST') {
-					parameters = new URLSearchParams(String(await body(request, 10_000)));
+					parameters = new URLSearchParams(String(await whole(request, 10_000)));
 				} else if (request.method !== 'GET' && request.method !== 'HEAD') {
 					return json(405, {message: 'GET or POST'});
 				}
@@ -317,10 +462,18 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 				if (!request.headers['content-type']?.startsWith('application/json')) {
 					return json(415, {message: 'send JSON'});
 				}
+				// Who is asking decides how much is read, so it is settled first
+				const forData = DATA_ROUTES.has(route);
+				const user = forData ? await who(request) : null;
+				const most = !forData ? ACCOUNT_BYTES : user ? MAX_JSON_BYTES : VISITOR_BYTES;
+				// A size not given in advance counts as large
+				if (user && !(Number(request.headers['content-length']) <= VISITOR_BYTES)) {
+					release = large(user.id);
+				}
+				const sent = await whole(request, most, user);
 				try {
-					input = JSON.parse(await body(request, MAX_JSON_BYTES) || '{}');
-				} catch (error) {
-					if (error instanceof Refused) throw error;
+					input = JSON.parse(sent.toString() || '{}');
+				} catch {
 					return json(400, {message: 'not understood'});
 				}
 				if (!input || typeof input !== 'object') return json(400, {message: 'not understood'});
@@ -345,10 +498,17 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 				return json(status, {message: error.message, code: error.code});
 			}
 			// Anything else is ours to look at, not the visitor's
-			log(error);
+			log(`${request.method} ${request.url.split('?')[0].slice(0, 100)} failed: ${brief(error)}`);
+			if (response.headersSent) return response.destroy();
 			return json(500, {message: 'something went wrong on the server'});
+		} finally {
+			release?.();
 		}
 	});
+	// A browser or the proxy sends the headers at once; a whole upload may be slow
+	server.headersTimeout = 20_000;
+	server.requestTimeout = 300_000;
+	server.maxConnections = 2000;
 
 	await new Promise((resolve, reject) => {
 		server.once('error', reject);
