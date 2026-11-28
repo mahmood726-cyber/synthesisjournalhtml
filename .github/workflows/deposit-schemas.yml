@@ -85,3 +85,26 @@ jobs:
           for f in jats-full jats-nofulltext jats-correction jats-retraction pubmed-full; do test -s "xml/$f.xml"; done
           xmllint --noout --nonet --dtdvalid jats/JATS-Publishing-1-3-MathML2-DTD/JATS-journalpublishing1-3.dtd "${jats[@]}"
           xmllint --noout --nonet --dtdvalid pubmed/PubMed.dtd "${pubmed[@]}"
+
+      # PubMed Central's own rules, as the published NLM Style Checker applies them
+      # (pmc.ncbi.nlm.nih.gov/pub/stylechecker-info/)
+      - name: Run the NLM Style Checker
+        run: |
+          sudo apt-get install -y -qq xsltproc > /dev/null
+          mkdir -p "$RUNNER_TEMP/style" && cd "$RUNNER_TEMP/style"
+          curl -sSfL -o style.tar.gz https://cdn.ncbi.nlm.nih.gov/pmc/cms/files/nlm-style-5.49.tar.gz
+          sha256sum style.tar.gz
+          tar -xzf style.tar.gz
+          xsl=$(find . -name nlm-stylechecker.xsl | head -n 1)
+          test -n "$xsl"
+          failed=0
+          for f in ../xml/jats-*.xml; do
+            xsltproc --nonet --novalid --stringparam style article -o out.xml "$xsl" "$f"
+            errors=$(xmllint --xpath 'count(//error)' out.xml)
+            echo "== $(basename "$f"): $errors errors, $(xmllint --xpath 'count(//warning)' out.xml) warnings"
+            xmllint --xpath '//error|//warning' out.xml 2>/dev/null || true
+            echo
+            # A complete research article must pass without a single error
+            case "$(basename "$f")" in jats-full*) [ "$errors" = 0 ] || failed=1 ;; esac
+          done
+          exit $failed
