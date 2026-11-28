@@ -66,7 +66,7 @@ describe('sections and keywords', () => {
 		await assert.rejects(classify(site, 'author', paper, '00000000-0000-4000-8000-000000000999'), /section/);
 	}));
 
-	test('authors classify while drafting, editors until publication, others never', withSite(async (site) => {
+	test('authors classify while drafting, editors until the decision, others never', withSite(async (site) => {
 		const paper = await submitted(site);
 		for (const who of ['author', 'stranger', 'reviewer1', 'otherEditor', 'editorAuthor']) {
 			await denied(classify(site, who, paper, null, ['x']));
@@ -441,4 +441,79 @@ describe('the server’s public side', () => {
 		assert.equal(second.match(/<header>/g).length, 51);
 		assert.match(second, /cursor="100"><\/resumptionToken>/);
 	});
+});
+
+describe('security review of 2026-11-28: section and keywords', () => {
+	const kept = async (site, paper) => (await site.db.query(
+		'select section_id, keywords, version, round from public.submissions where id = $1', [paper])).rows[0];
+	const revise = async (site, paper, tag = 'v2') => {
+		await decide(site, 'editor', paper, 'revisions', 'Revise.');
+		await site.addFile('author', paper, 'manuscript', `full ${tag}`);
+		await site.addFile('author', paper, 'anonymised_manuscript', `blind ${tag}`);
+	};
+	const send = (site, paper, more = {}) => {
+		const names = Object.keys(more);
+		return site.run('author', `select public.submit_revision($1, 'T', 'A', 'Done.'${
+			names.map((n, i) => `, ${n} => $${i + 2}`).join('')})`, [paper, ...names.map((n) => more[n])]);
+	};
+
+	test('nobody changes them once the paper is accepted', withSite(async (site) => {
+		const paper = await submitted(site);
+		await classify(site, 'editor', paper, null, ['agreed']);
+		await decide(site, 'editor', paper, 'accept', 'Yes');
+		for (const who of ['editor', 'manager', 'author']) {
+			await denied(classify(site, who, paper, null, ['changed']));
+		}
+		await publishPaper(site, 'editor', paper);
+		assert.deepEqual((await site.run(null, 'select keywords from public.articles'))[0].keywords, ['agreed']);
+	}));
+
+	test('an editor’s correction before the decision makes a new version', withSite(async (site) => {
+		const paper = await submitted(site);
+		const research = await section(site, 'Research');
+		const {version: seen} = await kept(site, paper);
+		await classify(site, 'editor', paper, null, ['sleep']);
+		assert.equal((await kept(site, paper)).version, seen + 1);
+		// A colleague deciding on the earlier text is told to look again
+		await assert.rejects(site.call('manager', 'record_decision', paper, seen, 'accept', 'Yes', [], []), /reload/);
+		await classify(site, 'editor', paper, research, ['sleep']);
+		assert.equal((await kept(site, paper)).version, seen + 2);
+		// Saving what is already there changes nothing
+		await classify(site, 'editor', paper, research, [' sleep ']);
+		assert.equal((await kept(site, paper)).version, seen + 2);
+		await decide(site, 'editor', paper, 'reject', 'No.');
+		await denied(classify(site, 'editor', paper, research, ['late']));
+		await site.call('editor', 'reopen_decision', paper, (await kept(site, paper)).version);
+		await classify(site, 'editor', paper, research, ['corrected']);
+	}));
+
+	test('authors change them only by sending a revision', withSite(async (site) => {
+		const research = await section(site, 'Research');
+		const reports = await section(site, 'Reports');
+		const closed = await section(site, 'Old', {open: false});
+		const paper = await draft(site);
+		await classify(site, 'author', paper, research, ['first']);
+		await site.call('author', 'submit_submission', paper);
+		await revise(site, paper);
+		for (const who of ['author', 'editor']) await denied(classify(site, who, paper, reports, ['swapped']));
+		const before = await kept(site, paper);
+		assert.deepEqual([before.section_id, before.keywords], [research, ['first']]);
+		// A refused choice sends nothing at all
+		await assert.rejects(send(site, paper, {p_section: closed}), /takes no submissions/);
+		await assert.rejects(send(site, paper, {p_keywords: Array.from({length: 11}, (_, i) => `k${i}`)}), /ten/);
+		assert.deepEqual(await kept(site, paper), before);
+		await send(site, paper, {p_section: reports, p_keywords: ['  second ', 'second']});
+		const after = await kept(site, paper);
+		assert.deepEqual([after.section_id, after.keywords, after.round], [reports, ['second'], 2]);
+		assert.equal(after.version, before.version + 1);
+		// Left out, they stay as they were; an empty list clears the keywords
+		await revise(site, paper, 'v3');
+		await send(site, paper);
+		const same = await kept(site, paper);
+		assert.deepEqual([same.section_id, same.keywords, same.round], [reports, ['second'], 3]);
+		await revise(site, paper, 'v4');
+		await send(site, paper, {p_keywords: []});
+		const cleared = await kept(site, paper);
+		assert.deepEqual([cleared.section_id, cleared.keywords], [reports, []]);
+	}));
 });
