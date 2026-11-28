@@ -5,7 +5,8 @@ import {answerList} from './questions.js';
 import {discussion} from './discussion.js';
 import {statementList, statementsFor} from './statements.js';
 import {notesView, latestNotes} from './notes.js';
-import {namedIn} from '../reviewer-finding.js';
+import {namedIn, suggestReviewers} from '../reviewer-finding.js';
+import {suggestionList} from './finding.js';
 import {tabs} from './manage.js';
 
 const PAGE = 50;
@@ -327,7 +328,8 @@ function noticeForm(ctx, paper, notices) {
 }
 
 export async function editorPaper(ctx, id) {
-	const paper = (await desk(ctx)).find((p) => p.id === id);
+	const open = await desk(ctx);
+	const paper = open.find((p) => p.id === id);
 	if (!paper) {
 		return [h('h1', {}, 'Manuscript not available'),
 			h('p', {}, 'It may not exist, or a conflict of interest hides it from you.'),
@@ -380,6 +382,13 @@ export async function editorPaper(ctx, id) {
 	const send = (data) => ctx.attempt(() => ctx.store.rpc('invite_reviewer', {
 		p_submission: id, p_reviewer: data.get('reviewer'), p_due: data.get('due')}),
 	{done: 'Invitation recorded.'});
+	const reviewer = h('select', {name: 'reviewer', required: true},
+		h('option', {value: ''}, 'Choose a reviewer'),
+		choices.map((c) => h('option', {value: c.user_id, disabled: Boolean(c.problem)}, labelled(c))));
+	// Ranked from the requests and reviews on the manuscripts this editor can open
+	const found = canInvite && suggestReviewers({paper, authors, choices, people, notes,
+		expertise: await ctx.store.select('reviewer_expertise', {journal_id: ctx.journal.id}),
+		assignments: open.flatMap((p) => p.reviews), reviews: await ctx.store.select('reviews')});
 	const invite = h('form', {class: 'inline', onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(invite);
@@ -391,9 +400,7 @@ export async function editorPaper(ctx, id) {
 			() => send(data));
 		}
 	}},
-		field('Reviewer', h('select', {name: 'reviewer', required: true},
-			h('option', {value: ''}, 'Choose a reviewer'),
-			choices.map((c) => h('option', {value: c.user_id, disabled: Boolean(c.problem)}, labelled(c))))),
+		field('Reviewer', reviewer),
 		field('Review due', h('input', {type: 'date', name: 'due', required: true,
 			min: dayFromNow(0), value: dayFromNow(21)})),
 		h('button', {type: 'submit'}, 'Invite reviewer'));
@@ -423,7 +430,11 @@ export async function editorPaper(ctx, id) {
 					'Lift conflict',
 					() => ctx.attempt(() => ctx.store.rpc('lift_conflict', {p_submission: id, p_user: c.user_id}),
 						{done: 'Conflict lifted.'}))}, `Lift: ${nameOf(c.user_id)}`))))],
-		canInvite && h('section', {id: 'invite'}, heading('Invite a reviewer'), invite),
+		canInvite && h('section', {id: 'invite'}, heading('Invite a reviewer'), invite,
+			suggestionList(found, (userId) => {
+				reviewer.value = userId;
+				reviewer.focus();
+			})),
 		current && [heading(`Decision letter, ${day(current.decided_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, current.letter_to_author)],
 		canInvite && h('section', {id: 'decide'}, heading('Decide'), decisionForm(ctx, paper, received)),

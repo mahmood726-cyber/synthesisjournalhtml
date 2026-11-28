@@ -7,9 +7,11 @@ export const JOURNAL = id(100);
 export const PEOPLE = [
 	{id: id(4), name: 'Ada Author', hint: 'writes papers', email: 'ada@example.org'},
 	{id: id(10), name: 'Ben Author', hint: 'writes papers', email: 'ben@example.org'},
-	{id: id(5), name: 'Rui Reviewer', hint: 'reviews', email: 'rui@example.org'},
-	{id: id(6), name: 'Noor Reviewer', hint: 'reviews', email: 'noor@example.org'},
-	{id: id(11), name: 'Li Reviewer', hint: 'reviews', email: 'li@example.org'},
+	// Reviewers work elsewhere than the authors, so that none looks tied to them
+	{id: id(5), name: 'Rui Reviewer', hint: 'reviews', email: 'rui@rui.example', knows: ['nursing', 'sleep']},
+	{id: id(6), name: 'Noor Reviewer', hint: 'reviews', email: 'noor@noor.example',
+		knows: ['handwashing', 'schools', 'children']},
+	{id: id(11), name: 'Li Reviewer', hint: 'reviews', email: 'li@li.example', knows: ['nutrition', 'blood sugar']},
 	{id: id(2), name: 'Omar Editor', hint: 'edits', email: 'omar@example.org'},
 	{id: id(3), name: 'Eve Editor', hint: 'edits, and co-wrote one paper', email: 'eve@example.org'},
 	{id: id(1), name: 'Maryam Manager', hint: 'manages the journal', email: 'maryam@example.org'},
@@ -34,6 +36,7 @@ export async function seed({db, session}) {
 		[JOURNAL, who.maryam, who.omar, who.eve]);
 	for (const p of PEOPLE.filter((p) => p.hint === 'reviews')) {
 		await db.query('insert into public.reviewer_pool values ($1, $2, $3)', [JOURNAL, p.id, p.name]);
+		await session(p.id).rpc('set_expertise', {p_journal: JOURNAL, p_user: p.id, p_keywords: p.knows});
 	}
 
 	const editor = session(who.omar);

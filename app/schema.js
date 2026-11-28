@@ -21,6 +21,7 @@ export const TABLES = {
 	messages: ['id'],
 	review_assignments: ['id'],
 	review_questions: ['id'],
+	reviewer_expertise: ['journal_id', 'user_id'],
 	reviews: ['assignment_id'],
 	revisions: ['submission_id', 'round'],
 	rounds: ['submission_id', 'round'],

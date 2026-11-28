@@ -9,7 +9,7 @@ import {freshSite, oldSite, submitted, decide, publishPaper, denied, statements,
 import {CREDIT, declarationsOf, declarationsHtml, statementsSummary, trialAddress} from '../app/statements.js';
 import {jatsArticle} from '../app/xml/jats.js';
 import {pmcCheck, readXml} from '../app/xml/check.js';
-import {isNamed, namedIn} from '../app/reviewer-finding.js';
+import {isNamed, namedIn, suggestReviewers, sameAddressForm} from '../app/reviewer-finding.js';
 import {TABLES} from '../app/schema.js';
 
 const withSite = (fn, options) => async () => {
@@ -305,6 +305,116 @@ describe('the cover letter and the reviewers authors name', () => {
 		assert.equal(namedIn(undefined, rui), undefined);
 		assert.ok(!isNamed({name: ''}, {name: undefined, email: undefined}));
 	});
+});
+
+describe('reviewers’ expertise', () => {
+	const set = (site, who, user, words) => site.run(who, 'select public.set_expertise($1, $2, $3)',
+		[JOURNAL, people[user], words]);
+	const mine = async (site, who) => (await site.run(who, 'select public.my_expertise($1) as words', [JOURNAL]))[0].words;
+
+	test('written by the reviewer or the staff, and read by no one else', withSite(async (site) => {
+		await set(site, 'reviewer1', 'reviewer1', [' Sleep ', 'sleep', 'night\u0007 work', '']);
+		assert.deepEqual(await mine(site, 'reviewer1'), ['Sleep', 'sleep', 'night work']);
+		assert.deepEqual(await mine(site, 'reviewer2'), []);
+		await set(site, 'editor', 'reviewer2', ['salt']);
+		await set(site, 'manager', 'reviewer1', ['sleep']);
+		assert.equal(await site.count('editor', 'reviewer_expertise'), 2);
+		assert.equal(await site.count('reviewer1', 'reviewer_expertise'), 1);
+		await denied(site.count(null, 'reviewer_expertise'));
+		for (const who of ['reviewer2', 'author', 'stranger', 'otherEditor', null]) {
+			await denied(set(site, who, 'reviewer1', ['x']));
+		}
+		await denied(site.run(null, 'select public.my_expertise($1)', [JOURNAL]));
+		await assert.rejects(set(site, 'editor', 'reviewer1', Array.from({length: 31}, (_, i) => `k${i}`)), /thirty/);
+		await assert.rejects(set(site, 'editor', 'reviewer1', Array(201).fill('x')), /thirty/);
+		await denied(site.run('editor', `update public.reviewer_expertise set keywords = '{x}'`));
+		// An empty list removes it, and leaving the reviewer list takes it too
+		await set(site, 'reviewer1', 'reviewer1', []);
+		assert.equal(await site.count('editor', 'reviewer_expertise'), 1);
+		await site.call('manager', 'remove_reviewer', JOURNAL, people.reviewer2);
+		assert.equal(await site.count('editor', 'reviewer_expertise'), 0);
+		assert.equal(await mine(site, 'reviewer2'), null);
+		await assert.rejects(set(site, 'editor', 'reviewer2', ['x']), /not on the journal/);
+	}));
+
+	test('an editor with a conflicting paper open leaves others’ to a colleague', withSite(async (site) => {
+		await submitted(site);
+		await assert.rejects(set(site, 'editorAuthor', 'reviewer1', ['x']), /another editor/);
+		await set(site, 'editor', 'reviewer1', ['x']);
+	}));
+});
+
+describe('suggesting reviewers', () => {
+	const person = (id, name, email, problem = null) => ({user_id: id, full_name: name, problem, email});
+	const pool = [
+		person('a', 'Ann Match', 'ann@north.example'), person('b', 'Ben Busy', 'ben@south.example'),
+		person('c', 'Cy Late', 'cy@east.example'), person('d', 'Di None', 'di@west.example'),
+		person('e', 'Ed Opposed', 'ed@gmail.com'), person('f', 'Flo Nearby', 'flo@lab.uni.example'),
+		person('g', 'Gil Author', 'author+reviews@uni.example'), person('h', 'Hal Out', 'hal@far.example', 'conflict of interest'),
+		person('i', 'Ida Open', 'ida@gmail.com')];
+	const given = {
+		paper: {id: 'p', round: 1, title: 'Walking and blood sugar', abstract: 'A trial among night workers.',
+			keywords: ['Walking', 'blood sugar']},
+		authors: [{full_name: 'Ada Author', email: 'author@uni.example'}, {full_name: 'Sam', email: 'sam@gmail.com'}],
+		choices: pool.map(({email, ...choice}) => choice),
+		people: pool.map((p) => ({user_id: p.user_id, email: p.email, role: 'reviewer'})),
+		expertise: [{user_id: 'a', keywords: ['walking', 'Blood Sugar', 'night workers']},
+			{user_id: 'b', keywords: ['walking']}, {user_id: 'c', keywords: ['walking']},
+			{user_id: 'e', keywords: ['walking']}, {user_id: 'd', keywords: ['salt']}],
+		assignments: [
+			{id: '1', reviewer_id: 'b', submission_id: 'q', status: 'accepted', due_date: '2026-01-01', round: 1},
+			{id: '2', reviewer_id: 'b', submission_id: 'r', status: 'invited', due_date: '2027-01-01', round: 1},
+			{id: '3', reviewer_id: 'c', submission_id: 'q', status: 'submitted', due_date: '2026-01-10', round: 1},
+			{id: '4', reviewer_id: 'c', submission_id: 'r', status: 'submitted', due_date: '2026-01-10', round: 1},
+			{id: '5', reviewer_id: 'd', submission_id: 'p', status: 'declined', due_date: '2026-01-10', round: 1}],
+		reviews: [{assignment_id: '3', submitted_at: new Date('2026-01-10T22:00:00Z')},
+			{assignment_id: '4', submitted_at: new Date('2026-02-01T00:00:00Z')}],
+		notes: {opposed: [{name: 'ed opposed', email: '', reason: 'A dispute.'}],
+			suggested: [{name: 'x', email: 'ann@north.example'}]},
+	};
+
+	test('ranks by subject, then work in hand, then timeliness, and says why', () => {
+		const {ranked, flagged, excluded} = suggestReviewers(given, new Date('2026-06-01T00:00:00Z'));
+		assert.deepEqual(ranked.map((p) => p.user_id), ['a', 'c', 'b', 'i', 'd']);
+		assert.equal(ranked[0].why, 'Expertise matches 2 keywords: Walking, blood sugar. '
+			+ 'Their expertise in the title or abstract: night workers. No review in hand. '
+			+ 'No earlier review here to judge timeliness by. Suggested by the authors.');
+		assert.match(ranked[1].why, /Sent 1 of 2 earlier reviews by the date due\./);
+		assert.match(ranked[2].why, /2 reviews in hand, 1 overdue\./);
+		assert.match(ranked[3].why, /^No expertise is recorded\./);
+		assert.match(ranked[4].why, /No keyword.*Has declined this version\./);
+		// Flagged for the editor to decide: opposed, and an address at an author's institution
+		assert.deepEqual(flagged.map((p) => [p.user_id, p.warnings]), [
+			['e', ['The authors ask that this person does not review: A dispute.']],
+			['f', ['Shares the e-mail domain lab.uni.example with an author.']]]);
+		assert.deepEqual(excluded.map((p) => [p.user_id, p.why]),
+			[['g', 'has the same e-mail address as an author'], ['h', 'conflict of interest']]);
+		assert.equal(sameAddressForm(' A+b@X.org '), 'a@x.org');
+		assert.deepEqual(suggestReviewers({paper: given.paper, authors: [], choices: [], people: []}),
+			{ranked: [], flagged: [], excluded: []});
+	});
+
+	test('an editor’s records give nothing about manuscripts closed to them', withSite(async (site) => {
+		// editorAuthor wrote this paper; reviewer1 is asked to review it
+		const own = await submitted(site);
+		await site.call('editor', 'invite_reviewer', own, people.reviewer1, tomorrow());
+		assert.equal(await site.count('editorAuthor', 'review_assignments'), 0);
+		assert.equal(await site.count('editorAuthor', 'reviews'), 0);
+		assert.equal(await site.count('editor', 'review_assignments'), 1);
+		const other = await site.call('reviewer2', 'create_submission', JOURNAL, 'Another', '', 'R Two');
+		await site.addFile('reviewer2', other, 'manuscript');
+		await site.addFile('reviewer2', other, 'anonymised_manuscript');
+		await site.send('reviewer2', other);
+		const choices = await site.run('editorAuthor', 'select * from public.reviewer_choices($1)', [other]);
+		const found = suggestReviewers({paper: {id: other, round: 1, title: 'Another', abstract: '', keywords: []},
+			authors: [{full_name: 'R Two', email: site.email('reviewer2')}], choices,
+			people: (await site.run('editorAuthor', 'select * from public.journal_people($1)', [JOURNAL])),
+			assignments: await site.run('editorAuthor', 'select * from public.review_assignments')});
+		const one_ = [...found.ranked, ...found.flagged].find((p) => p.user_id === people.reviewer1);
+		assert.equal(one_.open, 0);
+		assert.equal(found.excluded.find((p) => p.user_id === people.reviewer2).why,
+			'has the same e-mail address as an author');
+	}));
 });
 
 /** Every row and answer a person can get from the journal, as one text */

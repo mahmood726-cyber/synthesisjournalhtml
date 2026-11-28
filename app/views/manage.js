@@ -3,6 +3,7 @@ import {h, field, day, empty} from '../ui.js';
 import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
 import {COLOURS, COVERS, colourOf, coverOf} from '../site-theme.js';
 import {doajXml, crossrefXml} from '../deposit.js';
+import {expertiseForm} from './finding.js';
 
 const GROUPS = [
 	['Daily work', [['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
@@ -154,6 +155,14 @@ export async function peoplePage(ctx) {
 	const manager = ctx.roles.includes('manager');
 	const staff = people.filter((p) => p.role !== 'reviewer');
 	const reviewers = people.filter((p) => p.role === 'reviewer');
+	const expertise = new Map((await ctx.store.select('reviewer_expertise', {journal_id: ctx.journal.id}))
+		.map((e) => [e.user_id, e.keywords]));
+	const knows = (p) => {
+		const words = expertise.get(p.user_id) ?? [];
+		return h('details', {class: 'expertise'},
+			h('summary', {dir: 'auto'}, words.length ? `Expertise: ${words.join(', ')}` : 'Add expertise'),
+			expertiseForm(ctx, p.user_id, words, `Expertise of ${p.name}`));
+	};
 
 	const reviewer = h('form', {class: 'inline', onsubmit: (event) => {
 		event.preventDefault();
@@ -198,7 +207,8 @@ export async function peoplePage(ctx) {
 			manager && h('button', {type: 'button', class: 'quiet', 'aria-label': `Remove reviewer ${p.name}`,
 				onclick: () => ctx.confirm(`Remove ${p.name} from the reviewer list? Existing review requests stay.`, 'Remove reviewer',
 					() => ctx.attempt(() => ctx.store.rpc('remove_reviewer',
-						{p_journal: ctx.journal.id, p_user: p.user_id}), {done: 'Reviewer removed.'}))}, 'Remove')))),
+						{p_journal: ctx.journal.id, p_user: p.user_id}), {done: 'Reviewer removed.'}))}, 'Remove'),
+			knows(p)))),
 	];
 }
 

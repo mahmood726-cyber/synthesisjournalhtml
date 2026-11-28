@@ -1,6 +1,7 @@
 import {h, field, due, day, empty, goTo, step, daysLeft, RECOMMENDATION} from '../ui.js';
 import {fileList} from './files.js';
 import {questionFields, answerList} from './questions.js';
+import {expertiseForm} from './finding.js';
 
 async function myAssignments({store}) {
 	const [mine, rounds] = await Promise.all([
@@ -42,6 +43,8 @@ export async function reviewHome(ctx) {
 	const rows = await myAssignments(ctx);
 	const open = rows.filter((a) => a.open);
 	const past = rows.filter((a) => !a.open);
+	// Nothing at all for someone who is not on the journal's reviewer list
+	const expertise = await ctx.store.rpc('my_expertise', {p_journal: ctx.journal.id});
 	return [
 		h('h1', {}, 'Your reviews'),
 		open.length === 0 && empty('Nothing is waiting for you.'),
@@ -57,6 +60,8 @@ export async function reviewHome(ctx) {
 						? h('a', {class: 'title', dir: 'auto', href: `#/reviews/${a.id}`}, nameOf(a))
 						: h('span', {class: 'title', dir: 'auto'}, nameOf(a)),
 					h('p', {class: 'muted'}, CLOSED[a.status] ?? 'The editor has decided. Nothing more to do.'))))),
+		Array.isArray(expertise) && h('section', {}, h('h2', {}, 'What you can review'),
+			expertiseForm(ctx, ctx.person.id, expertise, 'Your areas of expertise')),
 	];
 }
 

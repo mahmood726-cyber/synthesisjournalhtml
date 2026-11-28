@@ -102,7 +102,10 @@ test('an editor invites a reviewer from the desk', async () => {
 	await page.getByRole('button', {name: 'Invite reviewer'}).click();
 	await page.locator('#confirm[open]', {hasText: 'Invite anyway?'}).waitFor();
 	await page.getByRole('button', {name: 'Go back'}).click();
-	await reviewer.selectOption({label: 'Rui Reviewer'});
+	// Reviewers are suggested with their reasons; the opposed one is set apart
+	await page.getByText('Look twice before asking: 1').waitFor();
+	await page.getByRole('button', {name: 'Choose Rui Reviewer'}).click();
+	assert.equal(await reviewer.locator('option:checked').innerText(), 'Rui Reviewer');
 	await page.getByRole('button', {name: 'Invite reviewer'}).click();
 	await message('Invitation recorded.');
 	assert.match(await mainText(), /Invited, no answer yet/);
