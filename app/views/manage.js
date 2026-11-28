@@ -8,7 +8,8 @@ const GROUPS = [
 	['Daily work', [['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
 		['#/editor/reports', 'Reports'], ['#/editor/statistics', 'Check statistics']]],
 	['Quality and indexing', [['#/editor/policies', 'Policies'], ['#/editor/readiness', 'PMC readiness'],
-		['#/editor/indexing', 'Indexing files'], ['#/editor/trail', 'Decision record']]],
+		['#/editor/indexing', 'Indexing files'], ['#/editor/crossref', 'DOIs and Crossref'],
+		['#/editor/trail', 'Decision record']]],
 	['Setting up', [['#/editor/journal', 'Journal and website'], ['#/editor/contents', 'Sections and issues'],
 		['#/editor/wording', 'Review form and e-mails'], ['#/editor/import', 'Import']]],
 ];
@@ -18,7 +19,7 @@ const tabs = (current) => h('div', {class: 'desk-tabs'}, GROUPS.map(([name, page
 export {tabs};
 
 /** Reads, or with a value writes, a convenience kept in this browser only */
-function remember(key, value) {
+export function remember(key, value) {
 	try {
 		if (value !== undefined) localStorage.setItem(key, value);
 		return localStorage.getItem(key) ?? '';
@@ -267,24 +268,34 @@ export async function journalPage(ctx) {
 		save(archive, 'application/zip', 'journal-website.zip');
 	}, {stay: true, done: 'Website file created.'});
 
-	// Details the Crossref file needs; remembered in this browser only
+	// Details the Crossref file needs: as typed before in this browser, or as saved
+	// under "DOIs and Crossref"
+	const [doiRules] = await ctx.store.select('doi_settings', {journal_id: journal.id});
+	const SAVED = {depositor: 'depositor_name', email: 'depositor_email', registrant: 'registrant'};
 	const crossref = ['depositor', 'email', 'registrant'].map((name) => h('input',
-		{name, type: name === 'email' ? 'email' : 'text', value: remember(`pj.crossref.${journal.id}.${name}`)}));
+		{name, type: name === 'email' ? 'email' : 'text',
+			value: remember(`pj.crossref.${journal.id}.${name}`) || doiRules?.[SAVED[name]] || ''}));
 	const left = h('div', {});
 	const deposit = (make, name) => ctx.attempt(async () => {
 		const [articles, notices] = await Promise.all([
 			ctx.store.select('articles', {journal_id: journal.id}), ctx.store.select('article_notices')]);
-		const made = make({journal, articles, notices});
+		const made = await make({journal, articles, notices});
 		save(made.xml, 'application/xml', name);
-		left.replaceChildren(h('p', {}, `${made.count} ${made.count === 1 ? 'article' : 'articles'} in the file.`),
+		const what = made.items ? 'record' : 'article';
+		left.replaceChildren(h('p', {}, `${made.count} ${made.count === 1 ? what : `${what}s`} in the file.`),
 			...made.left.length ? [h('p', {}, 'Left out:'),
-				h('ul', {}, made.left.map((l) => h('li', {dir: 'auto'}, `${l.title}: ${l.reason}.`)))] : []);
+				h('ul', {}, made.left.map((l) => h('li', {dir: 'auto'}, `${l.title}: ${l.reason}.`)))] : [],
+			...made.notes?.length ? [h('details', {}, h('summary', {}, `What records lack (${made.notes.length})`),
+				h('ul', {}, made.notes.map((n) => h('li', {dir: 'auto'}, `${n.title}: ${n.messages.join(' ')}`))))] : []);
 	}, {stay: true, done: 'File created. Nothing has been sent.'});
 	const doaj = () => deposit((data) => doajXml(data, address()), 'doaj-articles.xml');
-	const doi = () => deposit((data) => {
+	const doi = () => deposit(async (data) => {
 		const [depositor, email, registrant] = crossref.map((box) =>
 			remember(`pj.crossref.${journal.id}.${box.name}`, box.value.trim()));
-		return crossrefXml(data, address(), {depositor, email, registrant});
+		const [funders, referenceDois] = await Promise.all(
+			[ctx.store.select('deposit_funders'), ctx.store.select('reference_dois')]);
+		return crossrefXml({...data, settings: doiRules, funders, referenceDois}, address(),
+			{depositor, email, registrant});
 	}, 'crossref-deposit.xml');
 
 	return [
@@ -295,7 +306,8 @@ export async function journalPage(ctx) {
 		field('Web address the site will have', base),
 		h('p', {}, h('button', {type: 'button', onclick: build}, 'Download public website (.zip)')),
 		h('h2', {}, 'Article details for DOAJ and Crossref'),
-		h('p', {}, 'These files use the web address above, which must start https://. Upload them yourself: DOAJ under the publisher dashboard’s XML upload; Crossref in its administration tool.'),
+		h('p', {}, 'These files use the web address above, which must start https://. Upload them yourself: DOAJ under the publisher dashboard’s XML upload; Crossref in its administration tool. ',
+			h('a', {href: '#/editor/crossref'}, 'DOI settings and sending to Crossref')),
 		h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: doaj}, 'Download DOAJ file')),
 		h('div', {class: 'pair'}, field('Crossref depositor name', crossref[0]),
 			field('Crossref contact e-mail', crossref[1]), field('Crossref registrant', crossref[2])),

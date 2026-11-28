@@ -9,6 +9,7 @@ import {openDatabase, restore, listBackups} from './database.mjs';
 import {serve} from './http.mjs';
 import {accounts, address as checkAddress} from './accounts.mjs';
 import {mailer, mailSettings} from './mail.mjs';
+import {crossrefSettings} from './crossref.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -34,9 +35,11 @@ export async function readSettings(dataDir) {
 	try {
 		settings = JSON.parse(text.replace(/^﻿/, ''));
 	} catch (error) {
-		throw new Error(`${file} is not valid: ${error.message}`);
+		// Only the place is told: the parser's own words can repeat a password
+		const place = /line \d+ column \d+|position \d+/.exec(error.message)?.[0];
+		throw new Error(`${file} is not valid${place ? ` at ${place}` : ''}`);
 	}
-	const {port = 8321, address = null, mail = null} = settings;
+	const {port = 8321, address = null, mail = null, crossref = null} = settings;
 	if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`${file}: "port" must be a number`);
 	if (address !== null) {
 		const url = new URL(address);
@@ -44,15 +47,17 @@ export async function readSettings(dataDir) {
 			throw new Error(`${file}: "address" must be an https:// address ending /, or null`);
 		}
 	}
-	return {port, address, mail: mailSettings(mail)};
+	const registry = crossrefSettings(crossref);
+	return {port, address, mail: mailSettings(mail), ...(registry && {crossref: registry})};
 }
 
-export async function start({dataDir, log = console.log, port}) {
+export async function start({dataDir, log = console.log, port, fetch, wait}) {
 	const settings = await readSettings(dataDir);
 	const data = await openDatabase(dataDir, {log});
 	try {
 		const site = await serve({data, port: port ?? settings.port, publicAddress: settings.address ?? undefined,
-			post: settings.mail ? mailer(settings.mail) : undefined});
+			post: settings.mail ? mailer(settings.mail) : undefined,
+			registry: {settings: settings.crossref ?? null, log, ...(fetch && {fetch}), ...(wait && {wait})}});
 		// A backup a day, if the journal has anything in it
 		const daily = async () => {
 			if (!await accounts(data).any()) return;

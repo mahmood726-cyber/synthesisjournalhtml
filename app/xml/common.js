@@ -172,7 +172,7 @@ const part = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g,
 export function packageName(journal, article, notice) {
 	const unique = part(notice ? notice.id : article.submission_id);
 	if (!unique) throw new Error('the article has no identifier to name its files');
-	return [part(journal.slug) || 'journal', notice ? '' : part(article.volume), unique].filter(Boolean).join('-');
+	return [part(journal.slug) || 'journal', part(notice ? notice.volume : article.volume), unique].filter(Boolean).join('-');
 }
 
 // The same words wherever the same thing is missing, so a screen can show it once

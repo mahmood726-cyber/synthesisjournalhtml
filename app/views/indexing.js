@@ -63,7 +63,7 @@ export async function indexingPage(ctx) {
 	const holder = option('holder', 'Copyright holder (optional)',
 		'Written into each file as the year and this name, for example The Authors. Fill it in only if it is true of every file you download.');
 	const noticeLicence = option('noticeLicence', 'Licence of corrections and retractions (optional)',
-		'The licence the journal publishes its notices under, for example CC BY 4.0.');
+		'For notices that record no licence of their own: the one the journal publishes them under, for example CC BY 4.0.');
 	const language = option('language', 'Language of the articles (optional)',
 		'Two small letters, such as en. Left empty, the file is read as English.', {maxlength: 3});
 	const described = () => ({...journal, copyright_holder: holder.box.value.trim(),

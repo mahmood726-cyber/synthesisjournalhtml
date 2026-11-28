@@ -17,6 +17,7 @@ import {readinessPage} from './views/readiness.js';
 import {trailPage} from './views/trail.js';
 import {statcheckPage} from './views/statcheck.js';
 import {indexingPage} from './views/indexing.js';
+import {crossrefPage} from './views/crossref.js';
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -113,6 +114,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 			} else if (area === 'editor' && roles.length) {
 				const pages = {messages: messagesPage, people: peoplePage, journal: journalPage, import: importPage,
 					contents: contentsPage, reports: reportsPage, wording: wordingPage, indexing: indexingPage,
+					crossref: crossrefPage,
 					policies: policiesPage, readiness: readinessPage, trail: trailPage,
 					statistics: statcheckPage};
 				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
