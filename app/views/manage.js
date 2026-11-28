@@ -1,7 +1,7 @@
 // Journal settings and people, messages waiting to be sent, and the public site.
 import {h, field, day, empty} from '../ui.js';
 import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
-import {COLOURS, colourOf} from '../site-theme.js';
+import {COLOURS, COVERS, colourOf, coverOf} from '../site-theme.js';
 import {doajXml, crossrefXml} from '../deposit.js';
 
 const tabs = (current) => h('p', {class: 'tabs'},
@@ -208,7 +208,7 @@ export async function journalPage(ctx) {
 		ctx.attempt(() => ctx.store.rpc('update_journal', {
 			p_journal: journal.id, p_name: data.get('name'), p_issn: data.get('issn'),
 			p_contact: data.get('contact'),
-			p_about: JSON.stringify(Object.fromEntries([...ABOUT, ['colour']].map(([key]) => [key, data.get(key).trim()])
+			p_about: JSON.stringify(Object.fromEntries([...ABOUT, ['colour'], ['cover']].map(([key]) => [key, data.get(key).trim()])
 				.filter(([, value]) => value)))}), {done: 'Journal details saved.', draft});
 	}},
 		field('Journal name', h('input', {name: 'name', required: true, maxlength: 200, value: journal.name})),
@@ -216,7 +216,10 @@ export async function journalPage(ctx) {
 		field('Contact e-mail', h('input', {name: 'contact', type: 'email', value: journal.contact_email ?? ''})),
 		field('Colour of the public website', h('select', {name: 'colour'},
 			Object.entries(COLOURS).map(([value, c]) => h('option', {value, selected: value === colourOf(journal)}, c.name))),
-			'Used for the banner, headings and issue covers.'),
+			'Used for the banner and headings, and for classic covers.'),
+		field('Issue covers', h('select', {name: 'cover'},
+			Object.entries(COVERS).map(([value, label]) => h('option', {value, selected: value === coverOf(journal)}, label))),
+			'Drawn automatically for each issue.'),
 		ABOUT.map(([key, label]) => field(label,
 			h('textarea', {name: key, rows: ['board', 'guidelines'].includes(key) ? 6 : 3,
 				maxlength: key === 'guidelines' ? 20000 : 5000, dir: 'auto', value: journal.about?.[key] ?? ''}))),

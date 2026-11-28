@@ -65,9 +65,11 @@ p{margin-block:0 1rem}
 /* The current issue, covers and moving between issues */
 .cover{display:block;width:100%;height:auto;border-radius:1px 2px 2px 1px;font-family:"Adobe Garamond Pro",Garamond,"EB Garamond","Baskerville Old Face",Baskerville,"Libre Baskerville","Palatino Linotype","Book Antiqua",Georgia,serif;
   box-shadow:1px 0 0 #e6dcc4,2px 1px 0 #cdc1a4,3px 1px 0 #ece3cd,4px 2px 0 #b9ac8e,0 22px 34px -18px rgb(25 15 5 / .6),0 4px 10px -4px rgb(25 15 5 / .35)}
-.cover .paper{fill:#f2e9d3}.cover .frame{fill:none;stroke:var(--band)}.cover .rule,.cover .hair,.cover .strip{fill:var(--band)}
-.cover text{fill:#241d14}.cover .name{fill:var(--band);font-weight:700;letter-spacing:.04em}.cover .onstrip{fill:#f7f0dd;font-weight:600}
-.cover .head{fill:var(--band);font-weight:700;letter-spacing:.28em}.cover .person{font-style:italic;fill:#5b4e3c}.cover .small{letter-spacing:.12em;fill:#4a3f30}
+.cover.art{box-shadow:0 22px 34px -18px rgb(10 10 20 / .55),0 3px 10px -3px rgb(10 10 20 / .3),0 0 0 1px rgb(0 0 0 / .07)}
+.cover.art .masthead{font-weight:700;letter-spacing:-.02em}.cover.art .coverline{font-weight:700}.cover.art .dateline{font-family:var(--sans);font-weight:600}
+.cover:not(.art) .paper{fill:#f2e9d3}.cover .frame{fill:none;stroke:var(--band)}.cover .rule,.cover .hair,.cover .strip{fill:var(--band)}
+.cover:not(.art) text{fill:#241d14}.cover:not(.art) .name{fill:var(--band);font-weight:700;letter-spacing:.04em}.cover:not(.art) .onstrip{fill:#f7f0dd;font-weight:600}
+.cover:not(.art) .head{fill:var(--band);font-weight:700;letter-spacing:.28em}.cover:not(.art) .person{font-style:italic;fill:#5b4e3c}.cover:not(.art) .small{letter-spacing:.12em;fill:#4a3f30}
 .cover .age{fill:#8a5a1c;stroke:#8a5a1c;opacity:.09}.cover .age circle{stroke:none}
 .cover .spine{fill:#3b2a12;opacity:.16}.cover .gleam{fill:#fff;opacity:.35}
 @media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}

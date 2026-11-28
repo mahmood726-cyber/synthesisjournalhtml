@@ -2,6 +2,8 @@
 // public website and by the screen where a manager chooses the colour.
 
 /** Each colour: the band, an accent and a tint; then the same for dark screens */
+import {PALETTES, STYLES, random} from './cover-art.js';
+
 export const COLOURS = {
 	teal: {name: 'Teal', light: ['#0b5963', '#00879e', '#eef5f6'], dark: ['#7cccd4', '#4fc1d3', '#17262c', '#0b454d']},
 	indigo: {name: 'Indigo', light: ['#343a8c', '#5b62c4', '#f0f1fa'], dark: ['#aab0f5', '#8b92e8', '#1c1f38', '#272c66']},
@@ -56,13 +58,65 @@ function fit(text, width, most) {
 	return kept;
 }
 
+/** The two kinds of cover a journal can choose between */
+export const COVERS = {art: 'Illustrated', classic: 'Classic printed'};
+export const coverOf = (journal) => (journal.about?.cover === 'classic' ? 'classic' : 'art');
+/**
+ * A cover for one issue, from the journal's records.
+ * @param {(value: string) => string} escape  makes text safe to place in the page
+ */
+export function cover(journal, issue, escape) {
+	return (coverOf(journal) === 'classic' ? classic : illustrated)(journal, issue, escape);
+}
+
+const monthOf = (issue) => new Date(Math.max(...issue.articles.map((a) => new Date(a.published_at).getTime())))
+	.toLocaleDateString('en-GB', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+const labelOf = (issue) => [issue.volume && `Volume ${issue.volume}`, issue.number && `issue ${issue.number}`]
+	.filter(Boolean).join(', ') || issue.title;
+
+/** A modern cover: the name, the date line, a picture and one cover line */
+function illustrated(journal, issue, escape) {
+	const label = labelOf(issue);
+	const month = monthOf(issue);
+	// Neighbouring issues get different pictures and colours
+	const turn = (Number.parseInt(issue.volume, 10) || 0) * 12 + (Number.parseInt(issue.number, 10) || 0);
+	const next = random(`${journal.name} ${label}`);
+	const palette = PALETTES[turn % PALETTES.length];
+	const [ground, ink] = palette;
+	const art = STYLES[turn % STYLES.length](next, palette);
+	const text = (kind, x, y, size, words, anchor = 'start') =>
+		`<text class="${kind}" x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}" fill="${ink}">${escape(words)}</text>`;
+	let size = 38;
+	let title = lines(journal.name, 14);
+	if (title.length > 2 || title.some((line) => line.length > 14)) {
+		size = 28;
+		title = fit(journal.name, 20, 3);
+	}
+	const numbers = [issue.volume && `Vol. ${issue.volume}`, issue.number && `No. ${issue.number}`]
+		.filter(Boolean).join('  ');
+	// The issue's own title where it has one, otherwise its first article
+	const about = fit(issue.title || issue.articles[0]?.title || '', 36, 2);
+	const rule = (y) => `<rect x="16" y="${y}" width="268" height=".8" fill="${ink}" opacity=".7"/>`;
+	return `<svg class="cover art" viewBox="0 0 300 400" role="img" aria-label="${escape(`Cover: ${label}, ${month}`)}">
+<rect width="300" height="400" fill="${ground}"/>
+<svg x="0" y="0" width="300" height="400" viewBox="0 0 300 400">${art}</svg>
+<rect width="300" height="${40 + title.length * size * 1.02}" fill="${ground}" opacity=".9"/>
+<rect y="${about.length > 1 ? 336 : 352}" width="300" height="${about.length > 1 ? 64 : 48}" fill="${ground}" opacity=".94"/>
+${text('dateline', 16, 17, 9, month)}${text('dateline', 284, 17, 9, numbers, 'end')}${rule(23)}
+${title.map((line, i) => text('masthead', 15, 26 + (i + 1) * size * 0.98, size, line)).join('')}
+${rule(about.length > 1 ? 346 : 362)}
+${about.map((line, i) => text('coverline', 16, (about.length > 1 ? 367 : 383) + i * 17, 15, line)).join('')}
+<rect width="5" height="400" fill="#000" opacity=".12"/>
+</svg>`;
+}
+
 /**
  * A cover for one issue in the manner of an old printed journal, with that
  * issue's own contents on the front. Everything on it comes from the journal's
  * records; no picture is invented.
  * @param {(value: string) => string} escape  makes text safe to place in the page
  */
-export function cover(journal, issue, escape) {
+function classic(journal, issue, escape) {
 	const newest = new Date(Math.max(...issue.articles.map((a) => new Date(a.published_at).getTime())));
 	const month = newest.toLocaleDateString('en-GB', {month: 'long', year: 'numeric', timeZone: 'UTC'});
 	const label = [issue.volume && `Volume ${issue.volume}`, issue.number && `issue ${issue.number}`]
