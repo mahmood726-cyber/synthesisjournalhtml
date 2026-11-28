@@ -9,6 +9,7 @@ import {freshSite, oldSite, submitted, decide, publishPaper, denied, statements,
 import {CREDIT, declarationsOf, declarationsHtml, statementsSummary, trialAddress} from '../app/statements.js';
 import {jatsArticle} from '../app/xml/jats.js';
 import {pmcCheck, readXml} from '../app/xml/check.js';
+import {isNamed, namedIn} from '../app/reviewer-finding.js';
 import {TABLES} from '../app/schema.js';
 
 const withSite = (fn, options) => async () => {
@@ -222,6 +223,88 @@ describe('statements asked at submission', () => {
 		await site.call('editor', 'declare_conflict', paper);
 		assert.equal(await site.count('editor', 'declarations'), 0);
 	}));
+});
+
+const note = (site, who, paper, letter, suggested = [], opposed = []) =>
+	site.call(who, 'save_editor_notes', paper, letter, JSON.stringify(suggested), JSON.stringify(opposed));
+const SUGGESTED = [{name: 'SECRET-SUGGESTED Person', email: 'secret-suggested@example.org', reason: 'SECRET-WHY'}];
+const OPPOSED = [{name: 'SECRET-OPPOSED Person', email: '', reason: 'SECRET-QUARREL'}];
+
+describe('the cover letter and the reviewers authors name', () => {
+	test('are saved by authors, with limits', withSite(async (site) => {
+		const paper = await draft(site);
+		await note(site, 'author', paper, '  Dear editor  ',
+			[{name: 'A', email: ' Some.One@Example.ORG '}], [{name: 'B'}]);
+		const row = await one(site, 'select * from public.editor_notes where submission_id = $1', [paper]);
+		assert.deepEqual([row.cover_letter, row.suggested[0].email, row.opposed],
+			['Dear editor', 'some.one@example.org', [{name: 'B'}]]);
+		for (const [letter, suggested, opposed, message] of [
+			['x'.repeat(20001), [], [], /cover letter/], ['a‮b', [], [], /cover letter/],
+			['', [{name: 'A'}], [], /suggested/], ['', [{email: 'a@b.org'}], [], /suggested/],
+			['', [{name: ' ', email: 'a@b.org'}], [], /suggested/], ['', [{name: 'A', email: 'a b@c'}], [], /suggested/],
+			['', [{name: 'A', email: 'a@b.org', extra: 1}], [], /suggested/], ['', 'x', [], /suggested/],
+			['', Array(11).fill({name: 'A', email: 'a@b.org'}), [], /at most ten/],
+			['', [], [{name: 'A', email: 'half@'}], /opposed/], ['', [], [{name: 'x'.repeat(201)}], /opposed/],
+			['', [], [{name: 'A', reason: 'x'.repeat(1001)}], /opposed/], ['', [], [5], /opposed/],
+			['', [], Array(11).fill({name: 'A'}), /opposed/],
+		]) {
+			await assert.rejects(note(site, 'author', paper, letter, suggested, opposed), message,
+				JSON.stringify([letter.slice(0, 8), suggested, opposed]).slice(0, 80));
+		}
+	}));
+
+	test('belong to the authors and the paper’s editors, once sent', withSite(async (site) => {
+		const paper = await submitted(site);
+		await decide(site, 'editor', paper, 'revisions', 'Again.');
+		for (const who of ['stranger', 'editor', 'manager', 'reviewer1', 'otherEditor', null]) {
+			await denied(note(site, who, paper, 'x'));
+		}
+		await note(site, 'author', paper, 'With version two', SUGGESTED, OPPOSED);
+		assert.equal(await site.count('author', 'editor_notes'), 1);
+		// Not before the version it belongs to is sent
+		assert.equal(await site.count('editor', 'editor_notes'), 0);
+		await site.addFile('author', paper, 'manuscript', 'v2');
+		await site.addFile('author', paper, 'anonymised_manuscript', 'v2 blind');
+		await site.call('author', 'submit_revision', paper, 'T', 'A', 'Done');
+		assert.equal(await site.count('editor', 'editor_notes'), 1);
+		await denied(note(site, 'author', paper, 'late'));
+		for (const who of ['stranger', 'reviewer1', 'otherEditor']) {
+			assert.equal(await site.count(who, 'editor_notes'), 0, who);
+		}
+		await denied(site.count(null, 'editor_notes'));
+		await denied(site.run('author', `delete from public.editor_notes`));
+		await site.call('editor', 'declare_conflict', paper);
+		assert.equal(await site.count('editor', 'editor_notes'), 0);
+	}));
+
+	test('are never shown to reviewers, never e-mailed to them and never published', withSite(async (site) => {
+		await journalSettings(site, {publisher: 'Invented Press'});
+		const paper = await draft(site);
+		await declare(site, 'author', paper);
+		await note(site, 'author', paper, 'SECRET-LETTER from Secretville', SUGGESTED, OPPOSED);
+		await site.call('author', 'submit_submission', paper);
+		const assignment = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', assignment, true);
+		assert.match(await everythingSeen(site, 'editor', paper), /SECRET-LETTER/);
+		assert.doesNotMatch(await everythingSeen(site, 'reviewer1', paper), /SECRET/i);
+		await site.call('reviewer1', 'submit_review', assignment, 'Fine.', '', 'accept');
+		await decide(site, 'editor', paper, 'accept', 'Yes.');
+		await publishPaper(site, 'editor', paper);
+		assert.doesNotMatch(JSON.stringify((await site.db.query('select * from public.messages')).rows), /SECRET/i);
+		assert.doesNotMatch(JSON.stringify(await site.run(null, 'select * from public.articles')), /SECRET/i);
+		assert.doesNotMatch(JSON.stringify((await site.db.query('select action from public.audit_log')).rows), /SECRET/i);
+	}));
+
+	test('a person named is found by address or by name', () => {
+		const rui = {name: 'Rui  Reviewer', email: 'rui@example.org'};
+		for (const entry of [{name: 'Someone else', email: 'RUI@example.org'}, {name: 'rui reviewer.'},
+			{name: 'x', email: 'rui+journals@example.org'}]) assert.ok(isNamed(entry, rui), JSON.stringify(entry));
+		for (const entry of [{name: 'Rui'}, {name: '', email: ''}, {name: 'x', email: 'ruin@example.org'}, undefined]) {
+			assert.ok(!isNamed(entry, rui), JSON.stringify(entry));
+		}
+		assert.equal(namedIn(undefined, rui), undefined);
+		assert.ok(!isNamed({name: ''}, {name: undefined, email: undefined}));
+	});
 });
 
 /** Every row and answer a person can get from the journal, as one text */

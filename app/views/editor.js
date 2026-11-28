@@ -4,6 +4,8 @@ import {classFields} from './classify.js';
 import {answerList} from './questions.js';
 import {discussion} from './discussion.js';
 import {statementList, statementsFor} from './statements.js';
+import {notesView, latestNotes} from './notes.js';
+import {namedIn} from '../reviewer-finding.js';
 import {tabs} from './manage.js';
 
 const PAGE = 50;
@@ -336,6 +338,7 @@ export async function editorPaper(ctx, id) {
 	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 	const talk = await discussion(ctx, id, 'editors');
 	const stated = statementsFor(await ctx.store.select('declarations', {submission_id: id}), paper.round);
+	const kept = await ctx.store.select('editor_notes', {submission_id: id});
 	const [fullText] = await ctx.store.select('full_texts', {submission_id: id});
 	const [people, [handling], notices] = await Promise.all([
 		ctx.store.rpc('journal_people', {p_journal: ctx.journal.id}),
@@ -362,17 +365,35 @@ export async function editorPaper(ctx, id) {
 	const nameOf = (userId) => choices.find((c) => c.user_id === userId)?.full_name ?? 'Someone outside the reviewer list';
 	const current = decisions.filter((d) => !d.withdrawn_at).sort((a, b) => b.decided_at - a.decided_at)[0];
 
+	// Whom the authors suggested or opposed, by address or name
+	const notes = latestNotes(kept);
+	const reviewerOf = (userId) => ({name: choices.find((c) => c.user_id === userId)?.full_name,
+		email: people.find((p) => p.user_id === userId && p.role === 'reviewer')?.email});
+	const asked = (userId) => {
+		if (namedIn(notes?.opposed, reviewerOf(userId))) return 'the authors ask that they do not review';
+		return namedIn(notes?.suggested, reviewerOf(userId)) ? 'suggested by the authors' : null;
+	};
+	const labelled = (c) => {
+		const why = [c.problem, asked(c.user_id)].filter(Boolean).join('; ');
+		return why ? `${c.full_name} (${why})` : c.full_name;
+	};
+	const send = (data) => ctx.attempt(() => ctx.store.rpc('invite_reviewer', {
+		p_submission: id, p_reviewer: data.get('reviewer'), p_due: data.get('due')}),
+	{done: 'Invitation recorded.'});
 	const invite = h('form', {class: 'inline', onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(invite);
-		ctx.attempt(() => ctx.store.rpc('invite_reviewer', {
-			p_submission: id, p_reviewer: data.get('reviewer'), p_due: data.get('due')}),
-		{done: 'Invitation recorded.'});
+		const opposed = namedIn(notes?.opposed, reviewerOf(data.get('reviewer')));
+		if (!opposed) send(data);
+		else {
+			ctx.confirm(`The authors ask that ${reviewerOf(data.get('reviewer')).name} does not review this manuscript${
+				opposed.reason ? `: “${opposed.reason}”` : ''}. You decide. Invite anyway?`, 'Invite anyway',
+			() => send(data));
+		}
 	}},
 		field('Reviewer', h('select', {name: 'reviewer', required: true},
 			h('option', {value: ''}, 'Choose a reviewer'),
-			choices.map((c) => h('option', {value: c.user_id, disabled: Boolean(c.problem)},
-				c.problem ? `${c.full_name} (${c.problem})` : c.full_name)))),
+			choices.map((c) => h('option', {value: c.user_id, disabled: Boolean(c.problem)}, labelled(c))))),
 		field('Review due', h('input', {type: 'date', name: 'due', required: true,
 			min: dayFromNow(0), value: dayFromNow(21)})),
 		h('button', {type: 'submit'}, 'Invite reviewer'));
@@ -386,6 +407,8 @@ export async function editorPaper(ctx, id) {
 	const work = [
 		h('p', {class: 'by', dir: 'auto'}, names),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract),
+		notesView(kept) && h('details', {class: 'for-editor', open: paper.status === 'submitted'},
+			h('summary', {}, 'From the authors, for editors only'), notesView(kept)),
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			heading(`The authors\u2019 reply with version ${r.round}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),

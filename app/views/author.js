@@ -2,6 +2,7 @@ import {h, field, track, statusMark, empty, day, NEXT, turn, goTo, step} from '.
 import {fileList, addFile, readFile, KIND, ACCEPT} from './files.js';
 import {classFields} from './classify.js';
 import {discussion} from './discussion.js';
+import {noteFields, latestNotes, notesView} from './notes.js';
 import {statementFields, authorStatementFields, readAuthor, authorsPart, checklistFields, statementList,
 	statementsFor} from './statements.js';
 
@@ -112,6 +113,7 @@ export async function newPaper(ctx) {
 	const stated = statementFields(null, {funders: ctx.savedDraft('new-submission').funderName?.length,
 		interests: [competingField(), fundingField()]});
 	const checklist = checklistFields(ctx.journal.review_model);
+	const notes = noteFields(null, '', ctx.savedDraft('new-submission'));
 
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
@@ -138,6 +140,7 @@ export async function newPaper(ctx) {
 			requireRoles(people);
 			const statements = JSON.stringify({...stated.read(form), ...authorsPart(people),
 				checklist: checklist.read(form)});
+			const toEditor = notes.empty() ? null : notes.read();
 			const summary = [`Send “${data.get('title')}” to the journal?`,
 				`Authors: ${[myName, ...coauthors.map((c) => c.name)].join(', ')}.`,
 				`Manuscript: ${files[0].name}. Copy without names: ${files[1].name}.`,
@@ -154,6 +157,7 @@ export async function newPaper(ctx) {
 						...coauthors.map((c, i) => ({email: c.email, affiliation: data.getAll('coAffiliation')[i],
 							orcid: data.getAll('coOrcid')[i], ...names[i + 1]}))])});
 					await ctx.store.rpc('declare_statements', {p_submission: id, p_statements: statements});
+					if (toEditor) await ctx.store.rpc('save_editor_notes', {p_submission: id, ...toEditor});
 				} catch (error) {
 					error.lead = 'Saved as a draft but not sent.';
 					location.hash = `#/author/${id}`;
@@ -191,6 +195,7 @@ export async function newPaper(ctx) {
 		part('Files',
 		field('Manuscript', fileInput('manuscript'), FILE_HINT),
 		field('Manuscript with names removed', fileInput('anonymised'), BLIND_HINT)),
+		part('For the editor (optional)', notes.view),
 		part('Before you send', checklist.view),
 		h('button', {type: 'submit'}, 'Check and submit'));
 	const earlier = ctx.savedDraft('new-submission').coName?.length ?? 0;
@@ -246,10 +251,12 @@ function detailFields(ctx, authors, statement, current, key) {
 /** Keeps typed details through redraws; a change of authors starts them afresh */
 const detailsKey = (form, paper, authors) => `${form}.${paper.id}.${authors.map((a) => a.email).join(',')}`;
 
-function detailsForm(ctx, paper, authors, statement, current) {
+function detailsForm(ctx, paper, authors, statement, current, kept) {
 	let draft;
 	const key = detailsKey('details', paper, authors);
 	const details = detailFields(ctx, authors, statement, current, key);
+	const saved = latestNotes(kept);
+	const notes = noteFields(saved, saved?.cover_letter, ctx.savedDraft(key));
 	const checklist = checklistFields(ctx.journal.review_model, current?.checklist);
 	const save = async () => {
 		const data = new FormData(form);
@@ -258,12 +265,14 @@ function detailsForm(ctx, paper, authors, statement, current) {
 			p_funding: data.get('funding')});
 		await ctx.store.rpc('declare_statements', {p_submission: paper.id,
 			p_statements: details.statements(form, {checklist: checklist.read(form)})});
+		await ctx.store.rpc('save_editor_notes', {p_submission: paper.id, ...notes.read()});
 	};
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		ctx.attempt(save, {done: 'Details saved.', draft});
 	}},
 		details.view,
+		notes.view,
 		checklist.view,
 		// Saved as far as it is filled in; sending asks for the rest
 		h('button', {type: 'submit', class: 'quiet', formnovalidate: true}, 'Save author details and statements'));
@@ -272,7 +281,7 @@ function detailsForm(ctx, paper, authors, statement, current) {
 	return {form, save, draft: () => draft, view: [h('h2', {}, 'Author details and statements'), form]};
 }
 
-function draftEditor(ctx, paper, authors, files, statement, sections, current) {
+function draftEditor(ctx, paper, authors, files, statement, sections, current, kept) {
 	const id = paper.id;
 	const upload = (kind, hint) => {
 		const current = files.find((f) => f.kind === kind);
@@ -293,7 +302,7 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current) {
 		field('Co-author name', h('input', {name: 'name', required: true, maxlength: 200, dir: 'auto'})),
 		field('Co-author e-mail', h('input', {name: 'email', type: 'email', required: true})),
 		h('button', {type: 'submit', class: 'quiet'}, 'Add co-author'));
-	const details = detailsForm(ctx, paper, authors, statement, current);
+	const details = detailsForm(ctx, paper, authors, statement, current, kept);
 	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
 	const classForm = h('form', {onsubmit: (event) => {
 		event.preventDefault();
@@ -332,11 +341,14 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current) {
 		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }
 
-function revisionForm(ctx, paper, authors, statement, sections, current) {
+function revisionForm(ctx, paper, authors, statement, sections, current, kept) {
 	const id = paper.id;
 	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
 	const key = detailsKey('revision', paper, authors);
 	const details = detailFields(ctx, authors, statement, current, key);
+	// Who is suggested and opposed stays; a cover letter belongs to one version
+	const notes = noteFields(latestNotes(kept),
+		kept.find((n) => n.round === paper.round + 1)?.cover_letter, ctx.savedDraft(key));
 	let draft;
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
@@ -351,12 +363,14 @@ function revisionForm(ctx, paper, authors, statement, sections, current) {
 			requireRoles(details.people());
 			const statements = details.statements(form);
 			const listed = details.details(data);
+			const toEditor = notes.read();
 			ctx.confirm(`Send the revised version of \u201c${data.get('title')}\u201d with ${files[0].name} and ${files[1].name}? You cannot change it after sending.`,
 				'Send revised version',
 				() => ctx.attempt(async () => {
 					await addFile(ctx.store, id, 'manuscript', files[0]);
 					await addFile(ctx.store, id, 'anonymised_manuscript', files[1]);
 					await ctx.store.rpc('declare_statements', {p_submission: id, p_statements: statements});
+					await ctx.store.rpc('save_editor_notes', {p_submission: id, ...toEditor});
 					await ctx.store.rpc('submit_revision', {p_submission: id, p_title: data.get('title'),
 						p_abstract: data.get('abstract'), p_response: data.get('response'),
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
@@ -372,6 +386,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current) {
 		details.view,
 		field('Revised manuscript', fileInput('manuscript'), FILE_HINT),
 		field('Revised manuscript with names removed', fileInput('anonymised'), BLIND_HINT),
+		notes.view,
 		h('button', {type: 'submit'}, 'Check and send revision'));
 	draft = ctx.keepDraft(form, key);
 	details.refresh(form);
@@ -387,11 +402,12 @@ export async function authorPaper(ctx, id) {
 	if (!paper) return [h('h1', {}, 'Manuscript not found'), h('a', {href: '#/author'}, 'Back to your manuscripts')];
 	const [statement] = await ctx.store.select('statements', {submission_id: id});
 	const replies = await ctx.store.select('revisions', {submission_id: id});
-	const [authors, files, feedback, declared] = await Promise.all([
+	const [authors, files, feedback, declared, kept] = await Promise.all([
 		ctx.store.select('submission_authors', {submission_id: id}),
 		ctx.store.select('files', {submission_id: id}),
 		ctx.store.rpc('author_feedback', {p_submission: id}),
 		ctx.store.select('declarations', {submission_id: id}),
+		ctx.store.select('editor_notes', {submission_id: id}),
 	]);
 	authors.sort((a, b) => a.position - b.position);
 	const draft = paper.status === 'draft';
@@ -414,13 +430,16 @@ export async function authorPaper(ctx, id) {
 		return [top, reference, h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
 			draftEditor(ctx, paper, authors, files, statement,
 				await ctx.store.select('sections', {journal_id: ctx.journal.id}),
-				statementsFor(declared, paper.round))];
+				statementsFor(declared, paper.round), kept)];
 	}
 	const work = [
 		h('p', {class: 'by', dir: 'auto'}, authors.map((a) => a.full_name).join(', ')),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
 		h('details', {}, h('summary', {}, 'The statements you sent'),
 			statementList(statementsFor(declared, paper.round), authors)),
+		notesView(kept.filter((n) => n.round <= paper.round))
+			&& h('details', {}, h('summary', {}, 'What you told the editor'),
+				notesView(kept.filter((n) => n.round <= paper.round))),
 		h('h2', {}, 'Decision and reviewer comments'),
 		feedback.length === 0
 			? empty('Nothing to show yet. Comments appear here when the editor decides.')
@@ -431,7 +450,7 @@ export async function authorPaper(ctx, id) {
 		// What to change comes first; the form to send it follows
 		// Starts from what was saved for the new version, or what went with the last
 		revising && h('div', {id: 'revise'}, revisionForm(ctx, paper, authors, statement,
-			await ctx.store.select('sections', {journal_id: ctx.journal.id}), statementsFor(declared))),
+			await ctx.store.select('sections', {journal_id: ctx.journal.id}), statementsFor(declared), kept)),
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),

@@ -71,6 +71,10 @@ test('an author submits a manuscript', async () => {
 	await page.locator('input[name="manuscript"]').setInputFiles(full);
 	await page.locator('input[name="anonymised"]').setInputFiles(blind);
 	await fillStatements(page);
+	await page.getByText('Cover letter, and reviewers to suggest or oppose').click();
+	await page.getByLabel('Cover letter to the editor (optional)').fill('COVER-LETTER for the editor only.');
+	await page.getByRole('button', {name: 'Add an opposed reviewer'}).click();
+	await page.getByLabel('Opposed reviewer’s name').fill('Li Reviewer');
 	await page.getByRole('button', {name: 'Check and submit'}).click();
 	await page.locator('#confirm[open]').waitFor();
 	// The safe choice has the focus, so a stray Enter does nothing
@@ -92,6 +96,12 @@ test('an editor invites a reviewer from the desk', async () => {
 	await page.getByRole('link', {name: 'Show open manuscripts'}).click();
 	await page.getByRole('link', {name: TITLE}).click();
 	const reviewer = page.getByLabel('Reviewer', {exact: true});
+	// The editor reads the cover letter and is told whom the authors oppose
+	await page.getByText('COVER-LETTER for the editor only.').waitFor();
+	await reviewer.selectOption({label: 'Li Reviewer (the authors ask that they do not review)'});
+	await page.getByRole('button', {name: 'Invite reviewer'}).click();
+	await page.locator('#confirm[open]', {hasText: 'Invite anyway?'}).waitFor();
+	await page.getByRole('button', {name: 'Go back'}).click();
 	await reviewer.selectOption({label: 'Rui Reviewer'});
 	await page.getByRole('button', {name: 'Invite reviewer'}).click();
 	await message('Invitation recorded.');
@@ -110,7 +120,7 @@ test('the reviewer sees no author names and sends a review', async () => {
 	await heading('Your reviews').waitFor();
 	await page.getByRole('link', {name: TITLE}).click();
 	await heading(TITLE).waitFor();
-	assert.doesNotMatch(await mainText(), /Ada/);
+	assert.doesNotMatch(await mainText(), /Ada|COVER-LETTER|Li Reviewer/);
 	await page.getByRole('button', {name: `Accept: ${TITLE}`}).click();
 	await message('Accepted.');
 	const download = page.waitForEvent('download');

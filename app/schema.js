@@ -9,6 +9,7 @@ export const TABLES = {
 	conflicts: ['submission_id', 'user_id'],
 	decisions: ['id'],
 	declarations: ['submission_id', 'round'],
+	editor_notes: ['submission_id', 'round'],
 	files: ['id'],
 	full_text_figures: ['submission_id', 'name'],
 	full_texts: ['submission_id'],
@@ -38,7 +39,7 @@ export const DATE_COLUMNS = new Set([
 
 /** Function arguments the database takes as JSON */
 export const JSON_ARGUMENTS = new Set(['p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_details',
-	'p_full_text', 'p_statements']);
+	'p_full_text', 'p_statements', 'p_suggested', 'p_opposed']);
 
 /** Functions that return rows; every other function returns one value */
 export const TABLE_FUNCTIONS = new Set([

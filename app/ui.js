@@ -180,6 +180,7 @@ const FIELDS = [
 	[/ethics/, 'ethics'], [/where the data/, 'data'], [/AI tool/, 'ai'], [/trial/, 'trial'],
 	[/funded the work|funder/, 'fundingChoice'], [/corresponding author/, 'corresponding'],
 	[/contribution/, 'role'], [/checklist/, 'check'], [/only one name/, 'authorGiven'],
+	[/cover letter/, 'coverLetter'], [/suggested reviewer/, 'suggestedName'], [/opposed reviewer/, 'opposedName'],
 	[/title_check/, 'title'], [/abstract_check/, 'abstract'],
 	[/listed twice|email_check|email_key/, 'coEmail'], [/address|sign up/, 'email'],
 	[/full_name_check/, 'coName'], [/comments_to_author/, 'toAuthor'], [/letter_to_author/, 'letter'],
