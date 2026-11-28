@@ -28,8 +28,9 @@ only), and no AOSIS page found says how they apply to PMC.
 
 1. Machine checks on every change: JATS 1.3 DTD, PubMed DTD, **NLM Style
    Checker** (in `deposit-schemas`).
-2. Done 28 November 2026, not yet shown on the static website until
-   `app/site.js` calls `declarationsHtml`. Record at submission: ethics statement, data availability, author
+2. Asked, recorded and in the XML since 28 November 2026. Still to do: show them
+   on the static website (`app/site.js` calls `declarationsHtml`) and in the PDF
+   layout. Record at submission: ethics statement, data availability, author
    contributions (CRediT), AI use, trial registration, acknowledgements,
    corresponding author, grant numbers; copyright holder as a journal setting.
    Carry them into the web page, PDF and XML in the places PMC expects.

@@ -18,7 +18,7 @@ The editors`,
 
 Thank you for sending your manuscript {number} to {journal}. We would like to consider a revised version.
 
-Please answer each of the reviewers’ comments below, and the points that follow, in your reply: say what you changed, or why you did not.
+In your reply, please answer each of the reviewers’ comments and the points that follow: say what you changed, or why you did not.
 
 [Editor’s points]
 
