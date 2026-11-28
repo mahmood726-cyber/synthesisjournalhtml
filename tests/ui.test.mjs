@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
 import {serve} from '../scripts/serve.mjs';
+import {fillStatements} from './ui-statements.mjs';
 
 let server;
 let browser;
@@ -69,6 +70,7 @@ test('an author submits a manuscript', async () => {
 	await writeFile(blind, 'names removed');
 	await page.locator('input[name="manuscript"]').setInputFiles(full);
 	await page.locator('input[name="anonymised"]').setInputFiles(blind);
+	await fillStatements(page);
 	await page.getByRole('button', {name: 'Check and submit'}).click();
 	await page.locator('#confirm[open]').waitFor();
 	// The safe choice has the focus, so a stray Enter does nothing
@@ -218,6 +220,9 @@ test('a refused form keeps everything that was typed', async () => {
 	await page.getByLabel('Competing interests').fill('None');
 	await page.locator('input[name="manuscript"]').setInputFiles(path.join(work, 'full.txt'));
 	await page.locator('input[name="anonymised"]').setInputFiles(path.join(work, 'blind.txt'));
+	await fillStatements(page);
+	await page.getByLabel('Funding', {exact: true}).selectOption('funded');
+	await page.getByLabel('Funder name').fill('Kept Funder');
 	await page.getByRole('button', {name: 'Check and submit'}).click();
 	await message('listed twice');
 	// The box at fault is marked and has the focus
@@ -227,6 +232,12 @@ test('a refused form keeps everything that was typed', async () => {
 	await page.getByLabel('Abstract').waitFor({timeout: 60000});
 	assert.equal(await page.getByLabel('Abstract').inputValue(), 'Kept abstract');
 	assert.equal(await page.getByLabel('Name', {exact: true}).inputValue(), 'Me again');
+	// Choices and ticks are kept too, and a funder's row
+	assert.equal(await page.getByLabel('Ethics approval and consent', {exact: true}).inputValue(), 'not_required');
+	assert.equal(await page.getByLabel('Funder name').inputValue(), 'Kept Funder');
+	assert.equal(await page.getByLabel('Writing – original draft').first().isChecked(), true);
+	assert.equal(await page.getByLabel('Software').first().isChecked(), false);
+	assert.equal(await page.getByLabel('Corresponding author: you').isChecked(), true);
 	await page.getByRole('button', {name: 'Remove co-author'}).click();
 	assert.equal(await page.getByLabel('Name', {exact: true}).count(), 0);
 });
@@ -248,6 +259,7 @@ test('a draft can be corrected and then sent', async () => {
 		await page.getByLabel(label.replace('Add', 'Replace'), {exact: true}).waitFor();
 	}
 	// Sending saves whatever is in the boxes, without a separate "save" step
+	await fillStatements(page);
 	await page.getByLabel('Competing interests').fill('None, said at the last moment.');
 	await page.getByRole('button', {name: 'Submit manuscript'}).click();
 	await confirmYes();

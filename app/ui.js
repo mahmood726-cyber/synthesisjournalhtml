@@ -124,15 +124,21 @@ export function keepDraft(form, key) {
 		.filter((c) => c.type !== 'file');
 	const saved = savedDraft(key);
 	const seen = {};
+	// A box that is ticked or not keeps that, not its value
+	const ticks = (control) => control.type === 'checkbox' || control.type === 'radio';
 	for (const control of controls()) {
 		const i = seen[control.name] ?? 0;
 		seen[control.name] = i + 1;
 		const value = saved[control.name]?.[i];
-		if (value) control.value = value;
+		if (ticks(control)) {
+			if (value !== undefined) control.checked = value !== '';
+		} else if (value) control.value = value;
 	}
 	const save = () => {
 		const values = {};
-		for (const control of controls()) (values[control.name] ??= []).push(control.value);
+		for (const control of controls()) {
+			(values[control.name] ??= []).push(!ticks(control) ? control.value : control.checked ? 'yes' : '');
+		}
 		try {
 			localStorage.setItem(draftKey(key), JSON.stringify(values));
 		} catch { /* the page still works without it */ }
@@ -171,6 +177,9 @@ const MESSAGES = [
 ];
 // Which box a refusal is about, by the words of the refusal
 const FIELDS = [
+	[/ethics/, 'ethics'], [/where the data/, 'data'], [/AI tool/, 'ai'], [/trial/, 'trial'],
+	[/funded the work|funder/, 'fundingChoice'], [/corresponding author/, 'corresponding'],
+	[/contribution/, 'role'], [/checklist/, 'check'],
 	[/title_check/, 'title'], [/abstract_check/, 'abstract'],
 	[/listed twice|email_check|email_key/, 'coEmail'], [/address|sign up/, 'email'],
 	[/full_name_check/, 'coName'], [/comments_to_author/, 'toAuthor'], [/letter_to_author/, 'letter'],

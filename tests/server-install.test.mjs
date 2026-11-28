@@ -8,6 +8,7 @@ import {execFileSync} from 'node:child_process';
 import http from 'node:http';
 import {createServerSite} from '../app/server-store.js';
 import {browserStorage} from '../app/hosted-auth.js';
+import {statementsVia} from './harness.mjs';
 
 const folder = process.env.INSTALL_DIR;
 assert.ok(folder && process.platform === 'linux' && process.env.CI,
@@ -76,6 +77,7 @@ test('carries a manuscript to a public web page', async () => {
 		p_abstract: 'Made up.', p_author_name: 'Ada Author'});
 	const file = await author.store.rpc('add_file', {p_submission: paper, p_kind: 'manuscript', p_extension: 'pdf'});
 	await author.store.upload(file, pdf('manuscript'));
+	await statementsVia(author.store, paper);
 	await author.store.rpc('submit_submission', {p_submission: paper});
 	const version = async () => (await manager.store.select('submissions', {id: paper}))[0].version;
 	await manager.store.rpc('record_decision', {p_submission: paper, p_expected_version: await version(),

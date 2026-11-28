@@ -40,7 +40,16 @@ export async function seed({db, session}) {
 	const version = async (paper) =>
 		(await editor.select('submissions', {id: paper}))[0].version;
 
-	async function paper(authorKey, title, abstract, {coauthors = [], submit = true} = {}) {
+	/** Made-up statements, enough to send a made-up paper */
+	const statements = (emails, more = {}) => JSON.stringify({
+		ethics: {choice: 'not_required', text: 'Invented study; nobody took part.'}, data: {choice: 'no_data'},
+		ai: {choice: 'none'}, trial: {choice: 'not_a_trial'}, funding: {choice: 'none'},
+		corresponding: emails[0], publish_email: true,
+		contributions: Object.fromEntries(emails.map((email, i) => [email,
+			i ? ['writing-review-editing'] : ['conceptualization', 'writing-original-draft']])),
+		checklist: ['original', 'approved', 'anonymised'], ...more});
+
+	async function paper(authorKey, title, abstract, {coauthors = [], submit = true, stated} = {}) {
 		const author = session(who[authorKey]);
 		const person = PEOPLE.find((p) => p.id === who[authorKey]);
 		const submission = await author.rpc('create_submission', {
@@ -52,6 +61,8 @@ export async function seed({db, session}) {
 				{p_submission: submission, p_kind: kind, p_extension: 'txt'});
 			await author.upload(path, text(`${title}\n(${label}; invented demonstration text)\n\n${abstract}\n`));
 		}
+		await author.rpc('declare_statements', {p_submission: submission,
+			p_statements: statements([person.email, ...coauthors.map(([, email]) => email)], stated)});
 		await author.rpc('submit_submission', {p_submission: submission});
 		return submission;
 	}
@@ -102,7 +113,10 @@ export async function seed({db, session}) {
 
 	const posters = await paper('ada', 'Handwashing posters in primary schools',
 		'An invented study of soap use before and after posters were placed by school sinks.',
-		{coauthors: [['Mina Teacher', 'mina@example.org']]});
+		{coauthors: [['Mina Teacher', 'mina@example.org']], stated: {
+			data: {choice: 'on_request', text: 'Write to the corresponding author.'},
+			funding: {choice: 'funded', funders: [{name: 'Imagined Schools Trust', grants: ['IST-7']}]},
+			acknowledgements: 'We thank the invented head teachers.'}});
 	const postersReview = await invite(posters, 'noor', 14);
 	await accept(postersReview, 'noor');
 	await review(postersReview, 'noor', 'A clear and useful report.', '', 'accept');

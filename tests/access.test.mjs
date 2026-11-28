@@ -342,7 +342,7 @@ describe('found by independent review', () => {
 		await setEmail(site, 'stranger', 'other@example.org');
 		await site.addFile('author', paper, 'manuscript');
 		await site.addFile('author', paper, 'anonymised_manuscript');
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await assert.rejects(site.call('editor', 'invite_reviewer', paper, people.stranger, tomorrow()),
 			/conflict of interest/);
 	}));
@@ -514,7 +514,7 @@ describe('found by the second review round', () => {
 		await site.call('author', 'remove_coauthor', paper, site.email('editor'));
 		await site.addFile('author', paper, 'manuscript');
 		await site.addFile('author', paper, 'anonymised_manuscript');
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		assert.equal(await site.count('editor', 'submissions'), 1);
 		await denied(site.call('author', 'remove_coauthor', paper, site.email('editor')));
 	}));
@@ -529,7 +529,7 @@ describe('found by the second review round', () => {
 		await site.upload('author', empty, 'first');
 		await denied(site.upload('author', empty, 'second'));
 		const late = await site.addFile('author', paper, 'anonymised_manuscript', 'blind');
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await denied(site.call('author', 'add_file', paper, 'manuscript', 'pdf'));
 		await denied(site.upload('author', late, 'swap'));
 		const cleaned = await site.call('editor', 'add_file', paper, 'anonymised_manuscript', 'pdf');
@@ -924,7 +924,7 @@ describe('details indexes ask for', () => {
 			'None', 'The Example Trust');
 		await site.addFile('author', paper, 'manuscript');
 		await site.addFile('author', paper, 'anonymised_manuscript');
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await denied(site.call('author', 'describe_submission', paper, '[]', 'changed', ''));
 		const mine = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
 		await site.call('reviewer1', 'respond_to_invitation', mine, true);
@@ -944,7 +944,7 @@ describe('found by the fourth review', () => {
 	const send = async (site, paper) => {
 		await site.addFile('author', paper, 'manuscript');
 		await site.addFile('author', paper, 'anonymised_manuscript');
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 	};
 
 	test('removing one co-author cannot lift another\u2019s conflict', withSite(async (site) => {
@@ -971,7 +971,7 @@ describe('found by the fourth review', () => {
 		const paper = await site.call('manager', 'create_submission', JOURNAL, 'Own', '', 'Boss');
 		await site.addFile('manager', paper, 'manuscript');
 		await site.addFile('manager', paper, 'anonymised_manuscript');
-		await site.call('manager', 'submit_submission', paper);
+		await site.send('manager', paper);
 		await denied(decide(site, from, paper, 'accept', 'Yes'));
 		ids.forEach((key) => delete people[key]);
 	}));
@@ -1059,7 +1059,7 @@ describe('found by the fourth review', () => {
 		await site.addFile('manager', paper, 'manuscript');
 		await site.addFile('manager', paper, 'anonymised_manuscript');
 		await site.db.query(`insert into public.journal_roles values ($1, $2, 'editor')`, [JOURNAL, people.stranger]);
-		await site.call('manager', 'submit_submission', paper);
+		await site.send('manager', paper);
 		assert.deepEqual(await site.run('manager', 'select * from public.withheld_submissions($1)', [JOURNAL]), []);
 	}));
 
@@ -1096,7 +1096,7 @@ describe('security review of 2026-11-28: authors', () => {
 		await add();
 		await site.addFile('author', paper, 'manuscript');
 		await site.addFile('author', paper, 'anonymised_manuscript');
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await site.call('author', 'withdraw_submission', paper);
 	}));
 
@@ -1111,7 +1111,7 @@ describe('security review of 2026-11-28: authors', () => {
 		await assert.rejects(site.call('author', 'submit_submission', paper), /at most 100 authors/);
 		// Its authors can still bring it within the limit
 		await site.call('author', 'remove_coauthor', paper, 'old@example.net');
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 	}));
 
 	test('an imported article may have more', withSite(async (site) => {
@@ -1166,7 +1166,7 @@ describe('security review of 2026-11-28: conflicts', () => {
 			JSON.stringify([{name: 'Eli', email: site.email('editorAuthor')}]));
 		await site.addFile('author', paper, 'manuscript');
 		await site.addFile('author', paper, 'anonymised_manuscript');
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await site.call('emailEditor', 'declare_conflict', paper);
 		// Still an editor of the paper by the older appointment
 		assert.equal(await site.count('editor', 'submissions'), 1);

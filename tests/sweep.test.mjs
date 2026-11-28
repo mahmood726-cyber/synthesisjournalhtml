@@ -91,6 +91,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.classify',
 		'public.create_submission',
 		'public.declare_conflict',
+		'public.declare_statements',
 		'public.delete_section',
 		'public.describe_submission',
 		'public.discussion',

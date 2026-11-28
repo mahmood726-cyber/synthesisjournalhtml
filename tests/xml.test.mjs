@@ -424,7 +424,7 @@ describe('names recorded in parts', () => {
 				[{email: site.email('author'), family_name: bad}]), /check/, JSON.stringify(bad.slice(0, 9)));
 		}
 		await denied(describeAuthors(site, 'stranger', paper, []));
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await decide(site, 'editor', paper, 'accept', 'Yes');
 		await publishPaper(site, 'editor', paper);
 		const [row] = await site.run(null, 'select authors, author_details from public.articles');
@@ -438,7 +438,7 @@ describe('names recorded in parts', () => {
 		await site.call('author', 'add_coauthor', paper, 'Bo Last', 'two@example.org');
 		await describeAuthors(site, 'author', paper, [{email: 'two@example.org', given_names: 'Bo', family_name: 'Last'}]);
 		await site.call('author', 'remove_coauthor', paper, 'one@example.org');
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await decide(site, 'editor', paper, 'accept', 'Yes');
 		await publishPaper(site, 'editor', paper);
 		const [row] = await site.run(null, 'select author_details from public.articles');

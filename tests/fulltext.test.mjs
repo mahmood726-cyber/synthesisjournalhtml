@@ -21,6 +21,7 @@ import {start} from '../server/main.mjs';
 import {createServerSite} from '../app/server-store.js';
 import {browserStorage} from '../app/hosted-auth.js';
 import {docx, zipOf, xml, png, r, p, h, tc, tr, tbl, drawing, field, sampleArticle} from './fulltext-docs.mjs';
+import {statementsVia} from './harness.mjs';
 
 const text = (words, more = {}) => ({text: words, ...more});
 const para = (...content) => ({type: 'paragraph', content});
@@ -621,6 +622,7 @@ describe('the self-contained server', () => {
 			p_abstract: 'Made up.', p_author_name: 'Ada'});
 		const place = await author.store.rpc('add_file', {p_submission: paper, p_kind: 'manuscript', p_extension: 'pdf'});
 		await author.store.upload(place, new TextEncoder().encode('%PDF-1.7 m'));
+		await statementsVia(author.store, paper);
 		await author.store.rpc('submit_submission', {p_submission: paper});
 		const version = async () => (await manager.store.select('submissions', {id: paper}))[0].version;
 		await manager.store.rpc('record_decision', {p_submission: paper, p_expected_version: await version(),

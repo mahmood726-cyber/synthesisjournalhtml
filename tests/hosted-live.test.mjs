@@ -21,6 +21,8 @@ import {chromium} from 'playwright-core';
 import {createAuth, browserStorage} from '../app/hosted-auth.js';
 import {createStore} from '../app/hosted-store.js';
 import {build} from '../scripts/build-site.mjs';
+import {statementsVia} from './harness.mjs';
+import {fillStatements} from './ui-statements.mjs';
 
 const env = process.env;
 const url = env.API_URL;
@@ -185,6 +187,7 @@ describe('a manuscript on the real service', () => {
 		await author.store.rpc('describe_submission', {p_submission: paper,
 			p_authors: JSON.stringify([{email: author.email, affiliation: 'Nowhere'}]),
 			p_competing: 'None', p_funding: ''});
+		await statementsVia(author.store, paper);
 		await author.store.rpc('submit_submission', {p_submission: paper});
 		assert.deepEqual(await author.store.download((await files()).manuscript), full);
 	});
@@ -299,6 +302,7 @@ describe('automatic e-mail on the real service', () => {
 			await author.store.upload(await author.store.rpc('add_file',
 				{p_submission: paper, p_kind: kind, p_extension: 'pdf'}), pdf(words));
 		}
+		await statementsVia(author.store, paper);
 		await author.store.rpc('submit_submission', {p_submission: paper});
 		await manager.store.rpc('invite_reviewer', {p_submission: paper, p_reviewer: reviewer.id, p_due: due});
 
@@ -392,6 +396,7 @@ describe('the built site in a browser', () => {
 		await page.getByLabel('Competing interests').fill('None');
 		await page.locator('input[name="manuscript"]').setInputFiles(path.join(folder, 'full.txt'));
 		await page.locator('input[name="anonymised"]').setInputFiles(path.join(folder, 'blind.txt'));
+		await fillStatements(page);
 		await page.getByRole('button', {name: 'Check and submit'}).click();
 		await page.locator('#yes').click();
 		await message('Submitted.');

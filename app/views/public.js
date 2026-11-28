@@ -2,6 +2,7 @@ import {h, day, empty} from '../ui.js';
 import {ABOUT, heading} from '../site.js';
 import {issuesOf, issueName} from '../issues.js';
 import {ris} from '../cite.js';
+import {declarationsOf} from '../statements.js';
 import {TYPES} from './files.js';
 
 export async function journalHome({store, journal}) {
@@ -94,9 +95,12 @@ export async function articlePage(ctx, id) {
 		article.imported && h('p', {class: 'muted'}, 'Imported from the journal’s earlier system.'),
 		article.abstract && h('section', {class: 'abstract'}, h('h2', {}, 'Abstract'),
 			h('p', {class: 'prose', dir: 'auto'}, article.abstract)),
-		[['Keywords', (article.keywords ?? []).join(', ')],
-			['Competing interests', article.competing_interests], ['Funding', article.funding]]
-			.filter(([, text]) => text).map(([title, text]) => [h('h2', {}, title), h('p', {class: 'prose', dir: 'auto'}, text)]),
+		article.keywords?.length > 0 && [h('h2', {}, 'Keywords'),
+			h('p', {class: 'prose', dir: 'auto'}, article.keywords.join(', '))],
+		declarationsOf(article).map(({title, lines, link, email}) => [h('h2', {}, title),
+			lines.length > 0 && h('p', {class: 'prose', dir: 'auto'}, lines.join('\n')),
+			link && h('p', {}, h('a', {href: link.address, rel: 'noopener'}, link.text)),
+			email && h('p', {}, h('a', {href: `mailto:${email}`}, email))]),
 		h('p', {}, `Licence: ${article.licence ?? 'not stated'}`),
 		h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: cite}, 'Download citation (RIS)')))];
 }

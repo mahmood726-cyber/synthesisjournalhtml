@@ -3,6 +3,7 @@ import {fileList, addFile, ACCEPT} from './files.js';
 import {classFields} from './classify.js';
 import {answerList} from './questions.js';
 import {discussion} from './discussion.js';
+import {statementList, statementsFor} from './statements.js';
 import {tabs} from './manage.js';
 
 const PAGE = 50;
@@ -334,6 +335,7 @@ export async function editorPaper(ctx, id) {
 	const [statement] = await ctx.store.select('statements', {submission_id: id});
 	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 	const talk = await discussion(ctx, id, 'editors');
+	const stated = statementsFor(await ctx.store.select('declarations', {submission_id: id}), paper.round);
 	const [fullText] = await ctx.store.select('full_texts', {submission_id: id});
 	const [people, [handling], notices] = await Promise.all([
 		ctx.store.rpc('journal_people', {p_journal: ctx.journal.id}),
@@ -431,7 +433,8 @@ export async function editorPaper(ctx, id) {
 				h('ul', {class: 'authors'}, authors.map((a) => h('li', {dir: 'auto'}, a.full_name, a.email && ` (${a.email})`,
 					a.affiliation && `, ${a.affiliation}`, a.orcid && `, ORCID ${a.orcid}`))),
 				h('p', {class: 'prose', dir: 'auto'}, `Competing interests: ${statement?.competing_interests || 'not given'}`),
-				h('p', {class: 'prose', dir: 'auto'}, `Funding: ${statement?.funding || 'none stated'}`)),
+				h('p', {class: 'prose', dir: 'auto'}, `Funding: ${statement?.funding || 'none stated'}`),
+				statementList(stated, authors)),
 			log.length > 0 && h('details', {}, h('summary', {}, 'History'),
 				h('ol', {class: 'history'}, log.sort((a, b) => a.at - b.at).map((e) =>
 					h('li', {}, `${e.action}, ${day(e.at)}`))))),
