@@ -59,8 +59,10 @@ export async function start({dataDir, log = console.log, port}) {
 			const today = new Date().toISOString().slice(0, 10);
 			if (!(await listBackups(dataDir)).some((n) => n.startsWith(today))) await data.backup('daily');
 		};
-		await daily();
-		const timer = setInterval(() => daily().catch((error) => log(`Backup failed: ${error.message}`)), DAY_MS / 24);
+		// A backup that cannot be made is reported, and does not stop the journal
+		const attempt = () => daily().catch((error) => log(`Backup failed: ${error.message}`));
+		await attempt();
+		const timer = setInterval(attempt, DAY_MS / 24);
 		timer.unref();
 		return {address: site.address, data, site,
 			async close() {
