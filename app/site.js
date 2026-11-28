@@ -4,8 +4,10 @@
 import {issuesOf, issueName, issueSlug} from './issues.js';
 import {ris} from './cite.js';
 
-const escape = (value) => String(value ?? '').replace(/[&<>"']/g,
-	(c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+const escape = (value) => String(value ?? '')
+	// Characters XML does not allow at all; one of them would break the news feed
+	.replace(/[^\t\n\r -퟿-�\u{10000}-\u{10FFFF}]/gu, '')
+	.replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
 const iso = (value) => (value ? new Date(value).toISOString().slice(0, 10) : '');
 
 // The statements indexes ask a journal to show

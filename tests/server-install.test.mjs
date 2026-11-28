@@ -131,3 +131,32 @@ test('updates by running the installer again, keeping the address and the data',
 	assert.ok(backups().length > before);
 	await intact();
 });
+
+const installer = () => sudo('bash', `${folder}/install.sh`, '--local-certificate');
+const SETTINGS = '/var/lib/plainjournal/settings.json';
+const asJournal = (script) => sudo('runuser', '-u', 'plainjournal', '--', 'sh', '-c', script);
+
+test('never writes through a link the journal’s user left in its folder', async () => {
+	const target = '/etc/profile.d/pj-must-not-appear.sh';
+	asJournal(`cp ${SETTINGS} /var/lib/plainjournal/kept.json && ln -sf ${target} ${SETTINGS}`);
+	assert.throws(installer, (error) => /not an ordinary file/.test(error.stderr));
+	assert.throws(() => sudo('test', '-e', target));
+	asJournal(`rm ${SETTINGS} && mv /var/lib/plainjournal/kept.json ${SETTINGS}`);
+	await intact();
+});
+
+test('refuses a port that would add lines to the web server’s settings', async () => {
+	const before = sudo('cat', '/etc/plainjournal/Caddyfile');
+	asJournal(`cp ${SETTINGS} /var/lib/plainjournal/kept.json && printf '%s' '{"port":"8321\n}\nevil.test {"}' > ${SETTINGS}`);
+	assert.throws(installer, (error) => /port/.test(error.stderr));
+	assert.equal(sudo('cat', '/etc/plainjournal/Caddyfile'), before);
+	asJournal(`mv /var/lib/plainjournal/kept.json ${SETTINGS}`);
+	await intact();
+});
+
+test('keeps the last version that worked when an update is run twice', async () => {
+	installer();
+	sudo('test', '!', '-e', '/opt/plainjournal/.unproven');
+	sudo('test', '-d', '/opt/plainjournal.old');
+	await intact();
+});

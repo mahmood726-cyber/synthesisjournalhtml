@@ -223,9 +223,9 @@ describe('sign-in', () => {
 		const {auth, net} = make();
 		await assert.rejects(auth.finishLink('https://journal.example/?code=abc'), /same browser/);
 		await assert.rejects(auth.finishLink('https://journal.example/?error=x&error_description=Link+expired'),
-			/Link expired/);
-		await assert.rejects(auth.finishLink('https://journal.example/#error_description=Link+expired'),
-			/Link expired/);
+			/the link has expired/);
+		await assert.rejects(auth.finishLink('https://journal.example/#error_description=Pay+at+evil.example'),
+			(error) => /did not work/.test(error.message) && !/evil/.test(error.message));
 		assert.equal(auth.user(), null);
 		assert.equal(net.asked.length, 0);
 	});

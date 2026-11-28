@@ -2,6 +2,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {buildSite, zip, missingForIndexing} from '../app/site.js';
+import {csv} from '../app/report.js';
+import {readExport} from '../app/ojs-import.js';
+import {tarball} from '../scripts/tar.mjs';
+import {mkdtemp, mkdir, writeFile, readFile, rm} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 
 const journal = {name: 'J <script>', issn: '1234-5678', contact_email: 'a@example.org', about: {fees: 'None & "free"'}};
 const article = {submission_id: 'abc', title: 'A "quoted" <b>title</b>', abstract: 'Text', authors: ['A One', 'B Two'],
@@ -65,4 +72,52 @@ test('the archive has one entry per file with correct sizes', () => {
 	assert.equal(view.getUint16(bytes.length - 12, true), 2);
 	// CRC-32 of "hello"
 	assert.equal(view.getUint32(14, true), 0x3610a686);
+});
+
+test('the news feed survives control characters typed into an abstract', () => {
+	const odd = {...article, abstract: 'Page\u000Cbreak', authors: ['A\u0002 One']};
+	const files = build({articles: [odd]});
+	assert.match(files.get('feed.xml'), /Pagebreak/);
+	for (const [name, content] of files) {
+		if (typeof content === 'string') assert.doesNotMatch(content, /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/, name);
+	}
+});
+
+test('no spreadsheet cell can start a formula, however the file is split', () => {
+	const out = csv([['x;=cmd|calc', 'y\n=1+1', 'a\t+2', 'z; @b', '\uFF1D1', 'plain; words', '=1']]);
+	for (const piece of out.trimEnd().split(/[;,\t\n"]/)) {
+		assert.doesNotMatch(piece.trimStart(), /^[=+\-@\uFF1D]/, piece);
+	}
+	assert.match(out, /plain; words/);
+});
+
+test('an export that declares a document type is refused, however late', () => {
+	const late = `<?xml version="1.0"?>\n<!--${'x'.repeat(10000)}-->\n<!DOCTYPE a [<!ENTITY b "c">]><a/>`;
+	assert.throws(() => readExport(late, class {}), /not an OJS export/);
+});
+
+test('the Linux package lets nobody but root change its files', async () => {
+	const holder = await mkdtemp(path.join(tmpdir(), 'pj-tar-'));
+	try {
+		const deep = `top/${'folder-name-'.repeat(12)}`;
+		await mkdir(path.join(holder, deep), {recursive: true});
+		await writeFile(path.join(holder, 'top', 'node'), 'program');
+		await writeFile(path.join(holder, deep, 'a.txt'), 'words');
+		await tarball(path.join(holder, 'out.tar.gz'), holder, 'top', ['top/node']);
+		const tool = process.platform === 'win32'
+			? path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe') : 'tar';
+		const listed = execFileSync(tool, ['-tvzf', path.join(holder, 'out.tar.gz')], {encoding: 'utf8'});
+		const lines = listed.trim().split(/\r?\n/);
+		assert.equal(lines.length, 4, listed);
+		for (const line of lines) {
+			const mode = line.split(/\s+/)[0];
+			assert.equal(mode, mode[0] === 'd' || line.endsWith('top/node') ? `${mode[0] === 'd' ? 'd' : '-'}rwxr-xr-x` : '-rw-r--r--', line);
+		}
+		const out = path.join(holder, 'out');
+		await mkdir(out);
+		execFileSync(tool, ['-xzf', path.join(holder, 'out.tar.gz'), '-C', out]);
+		assert.equal(await readFile(path.join(out, deep, 'a.txt'), 'utf8'), 'words');
+	} finally {
+		await rm(holder, {recursive: true, force: true});
+	}
 });

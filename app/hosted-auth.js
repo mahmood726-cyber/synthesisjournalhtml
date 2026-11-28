@@ -148,7 +148,9 @@ export function createAuth({url, key, storage = browserStorage(), fetch = global
 			const failed = at.searchParams.get('error_description')
 				?? new URLSearchParams(at.hash.slice(1)).get('error_description');
 			if (failed) {
-				throw new ServiceError(`the link did not work: ${failed}. Ask for a new one`, 400);
+				// Anyone can write an address, so its words are never shown
+				throw new ServiceError(/expired/i.test(failed)
+					? 'the link has expired. Ask for a new one' : 'the link did not work. Ask for a new one', 400);
 			}
 			const code = at.searchParams.get('code');
 			if (!code) return false;

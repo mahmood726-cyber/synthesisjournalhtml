@@ -2,11 +2,12 @@
 // The person installing needs nothing else.
 //   npm run package                 Windows: unzip, then double-click
 //   npm run package -- linux        a server: unpack, then run install.sh
-import {readFile, writeFile, mkdir, rm, cp, rename, access, chmod} from 'node:fs/promises';
+import {readFile, writeFile, mkdir, rm, cp, rename, access} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import path from 'node:path';
+import {tarball} from './tar.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 // What goes inside, from the official releases. To change a version, take the new
@@ -117,12 +118,11 @@ export async function build({target = 'windows', out = path.join(root, 'dist-loc
 			[`${inside}/LICENSE`, path.join(folder, 'NODE-LICENSE.txt')]]);
 		await take(out, archives.caddy, [['caddy', path.join(folder, 'caddy')],
 			['LICENSE', path.join(folder, 'CADDY-LICENSE.txt')]]);
-		for (const program of ['node', 'caddy']) await chmod(path.join(folder, program), 0o755);
 		await text('scripts/install.sh', 'install.sh', '\n');
 		await text('docs/server.md', 'READ ME.txt', '\n');
 		file = path.join(out, 'plainjournal-linux.tar.gz');
 		await rm(file, {force: true});
-		execFileSync(tar, ['-czf', file, '-C', holder, 'plainjournal']);
+		await tarball(file, holder, 'plainjournal', ['plainjournal/node', 'plainjournal/caddy']);
 	}
 	return {folder, file};
 }

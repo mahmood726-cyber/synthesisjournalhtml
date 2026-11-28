@@ -73,7 +73,10 @@ export function reviewerFigures({assignments, reviews}, now = new Date()) {
 export function csv(rows) {
 	const cell = (value) => {
 		let text = value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '');
-		if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+		if (/^[\t\r\n]/.test(text)) text = `'${text}`;
+		// Where the spreadsheet splits on ";" or tabs, a formula can also start
+		// after one of those, or on a new line
+		text = text.replace(/(^|[;\t\r\n])( *)(?=[=+\-@＝＋－＠])/g, "$1$2'");
 		return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 	};
 	return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';

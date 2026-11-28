@@ -9,6 +9,7 @@ supabase/.branches/
 supabase/functions/.env
 PROGRESS.md
 .env
+*.env
 *.log
 # Written by local code scans
 STUCK_FAILURES.*

@@ -29,9 +29,12 @@ done
 command -v systemctl >/dev/null || stop "this server has no systemd"
 # An update keeps the address given before
 if [ -z "$domain" ] && [ -f "$CONFIG/domain" ]; then domain="$(cat "$CONFIG/domain")"; fi
-echo "$domain" | grep -Eq '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$' \
+# The whole value must fit, not just one line of it
+domain_form='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$'
+email_form='^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$'
+[[ "$domain" =~ $domain_form ]] \
 	|| stop "give the journal's domain name, in small letters: --domain journal.example.org"
-[ -z "$email" ] || echo "$email" | grep -Eq '^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$' || stop "check the e-mail address"
+[ -z "$email" ] || [[ "$email" =~ $email_form ]] || stop "check the e-mail address"
 for part in node caddy server/main.mjs app db; do
 	[ -e "$HERE/$part" ] || stop "run the script from the unpacked folder ($part is missing)"
 done
@@ -51,34 +54,67 @@ install -d -m 755 "$CONFIG"
 
 as_journal() { runuser -u plainjournal -- "$PROGRAM/node" "$PROGRAM/server/main.mjs" "$@" --data "$DATA"; }
 
+# The journal's own folder is under the control of the journal's user, so what is
+# in it is read and written as that user, never as root: a link left there cannot
+# then reach other files. Checks the settings and prints the port; given a domain,
+# also writes the address, leaving mail settings as they were.
+SETTINGS_SCRIPT='
+const fs = require("fs");
+const [file, domain, usual] = process.argv.slice(1);
+const fail = (why) => { console.error("plainjournal install: " + why); process.exit(1); };
+let found;
+try { found = fs.lstatSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; }
+if (found && !found.isFile()) fail("settings.json is not an ordinary file");
+const settings = found ? JSON.parse(fs.readFileSync(file, "utf8"))
+	: {port: Number(usual), address: "", mail: null};
+const port = settings.port ?? Number(usual);
+if (!Number.isInteger(port) || port < 1 || port > 65535) fail("the port in settings.json must be a number from 1 to 65535");
+if (domain) {
+	settings.address = "https://" + domain + "/";
+	fs.writeFileSync(file, JSON.stringify(settings, null, "\t") + "\n", {mode: 0o600});
+	fs.chmodSync(file, 0o600);
+}
+console.log(port);
+'
+settings() { (cd / && runuser -u plainjournal -- "$PROGRAM/node" -e "$SETTINGS_SCRIPT" "$DATA/settings.json" "$1" "$PORT"); }
+
 updating=""
 if [ -x "$PROGRAM/node" ]; then
 	updating=yes
+	# Bad settings are reported while the journal is still running
+	settings "" >/dev/null
 	echo "Stopping the journal and making a backup…"
 	systemctl stop plainjournal 2>/dev/null || true
-	[ ! -d "$DATA/db" ] || as_journal backup
+	if [ -d "$DATA/db" ] && ! as_journal backup; then
+		if [ ! -e "$PROGRAM/.unproven" ]; then
+			systemctl start plainjournal || true
+			stop "the backup failed, so nothing was changed"
+		fi
+		# Going back from a version that never started must not depend on it
+		echo "No backup could be made by the installed version, which never started. Going on." >&2
+	fi
 fi
 
-# The new program is put beside the old one, then swapped in
-rm -rf "$PROGRAM.new"
-cp -R "$HERE" "$PROGRAM.new"
-chown -R root:root "$PROGRAM.new"
-chmod -R u=rwX,go=rX "$PROGRAM.new"
-chmod 755 "$PROGRAM.new/node" "$PROGRAM.new/caddy"
-rm -rf "$PROGRAM.old"
-[ ! -d "$PROGRAM" ] || mv "$PROGRAM" "$PROGRAM.old"
-mv "$PROGRAM.new" "$PROGRAM"
+# The new program is put beside the old one, then swapped in. The copy kept for
+# going back is replaced only by a version that has started successfully.
+if [ ! "$HERE" -ef "$PROGRAM" ]; then
+	rm -rf "$PROGRAM.new"
+	cp -R "$HERE" "$PROGRAM.new"
+	chown -R root:root "$PROGRAM.new"
+	chmod -R u=rwX,go=rX "$PROGRAM.new"
+	chmod 755 "$PROGRAM.new/node" "$PROGRAM.new/caddy"
+	touch "$PROGRAM.new/.unproven"
+	if [ -e "$PROGRAM/.unproven" ] && [ -d "$PROGRAM.old" ]; then
+		rm -rf "$PROGRAM"
+	elif [ -d "$PROGRAM" ]; then
+		rm -rf "$PROGRAM.old"
+		mv "$PROGRAM" "$PROGRAM.old"
+	fi
+	mv "$PROGRAM.new" "$PROGRAM"
+fi
 
 echo "$domain" > "$CONFIG/domain"
-if [ ! -f "$DATA/settings.json" ]; then
-	printf '{\n\t"port": %s,\n\t"address": "https://%s/",\n\t"mail": null\n}\n' "$PORT" "$domain" > "$DATA/settings.json"
-else
-	# Only the address is changed; mail settings stay as they were
-	"$PROGRAM/node" -e 'const fs=require("fs");const [f,d]=process.argv.slice(1);const s=JSON.parse(fs.readFileSync(f,"utf8"));s.address=`https://${d}/`;fs.writeFileSync(f,JSON.stringify(s,null,"\t")+"\n")' "$DATA/settings.json" "$domain"
-fi
-chown plainjournal:plainjournal "$DATA/settings.json"
-chmod 600 "$DATA/settings.json"
-port="$("$PROGRAM/node" -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).port??8321)' "$DATA/settings.json")"
+port="$(settings "$domain")"
 
 {
 	echo '{'
@@ -163,7 +199,7 @@ case "\${1:-}" in
 		trap 'systemctl start plainjournal' EXIT
 		run "\$@" ;;
 	mail-test) run "\$@" ;;
-	setup-code) cat $DATA/setup-code 2>/dev/null || echo "The journal is already set up." ;;
+	setup-code) runuser -u plainjournal -- cat $DATA/setup-code 2>/dev/null || echo "The journal is already set up." ;;
 	restart|stop|start) systemctl "\$1" plainjournal ;;
 	status) systemctl status plainjournal plainjournal-https --no-pager ;;
 	logs) journalctl -u plainjournal -u plainjournal-https -n 100 --no-pager ;;
@@ -186,6 +222,7 @@ for _ in $(seq 1 90); do
 	sleep 1
 done
 [ -n "$ready" ] || { journalctl -u plainjournal -n 40 --no-pager >&2; stop "the journal did not start; see above"; }
+rm -f "$PROGRAM/.unproven"
 systemctl restart plainjournal-https
 sleep 2
 systemctl is-active --quiet plainjournal-https \
@@ -194,7 +231,7 @@ systemctl is-active --quiet plainjournal-https \
 echo
 echo "plainjournal is ${updating:+updated and }running at https://$domain/"
 if [ -f "$DATA/setup-code" ]; then
-	echo "Open that address and enter this set-up code: $(cat "$DATA/setup-code")"
+	echo "Open that address and enter this set-up code: $(runuser -u plainjournal -- cat "$DATA/setup-code")"
 fi
 echo
 echo "The domain's DNS record must point at this server, and ports 80 and 443 must be open,"

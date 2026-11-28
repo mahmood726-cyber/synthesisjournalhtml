@@ -92,7 +92,9 @@ function readArticle(node, DOMParser) {
 	const p = published[0];
 	const ids = children(p, 'id');
 	const doi = text(ids.find((i) => i.getAttribute('type') === 'doi'));
-	const pages = text(child(p, 'pages')).match(/^\s*([\w.]+)\s*(?:[-–—]+\s*([\w.]+))?\s*$/);
+	// Bounded and with single spaces, so a hostile value cannot stall the pattern
+	const pages = text(child(p, 'pages')).slice(0, 100).replace(/\s+/g, ' ')
+		.match(/^([\w.]+)(?: ?[-–—]+ ?([\w.]+))?$/);
 	const issue = child(p, 'issue_identification');
 	const authors = children(child(p, 'authors'), 'author').map((a) => author(a, locale, DOMParser))
 		.sort((a, b) => a.seq - b.seq);
@@ -123,12 +125,21 @@ function readArticle(node, DOMParser) {
 	return problem ? {id, title: heading, skip: problem} : record;
 }
 
+/** Whether the file declares a document type, which an OJS export never does */
+function declaresType(xml) {
+	// Only spaces, comments and instructions may come before such a declaration
+	const before = /\s+|<\?[\s\S]*?\?>|<!--[\s\S]*?-->/y;
+	let at = xml.charCodeAt(0) === 0xfeff ? 1 : 0;
+	for (before.lastIndex = at; before.exec(xml); at = before.lastIndex);
+	return /^<!DOCTYPE/i.test(xml.slice(at, at + 9));
+}
+
 /**
  * @param {string} xml  the contents of one export file
  * @param {typeof globalThis.DOMParser} [Parser]
  */
 export function readExport(xml, Parser = globalThis.DOMParser) {
-	if (/<!DOCTYPE/i.test(xml.slice(0, 4000))) throw new Error('this file is not an OJS export');
+	if (declaresType(xml)) throw new Error('this file is not an OJS export');
 	const document = new Parser().parseFromString(xml, 'application/xml');
 	if (document.getElementsByTagName('parsererror').length) {
 		throw new Error('this file is damaged or incomplete; export it again');
