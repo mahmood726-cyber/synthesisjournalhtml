@@ -1,0 +1,205 @@
+// The full text as part of a web page: headings, paragraphs, tables, figures and
+// references, with no scripts and no style attributes (the public site forbids
+// both). All text is escaped here, and only web and e-mail links are made.
+//
+// For the public website (app/site.js):
+//   style.css           STYLE + ARTICLE_CSS + colourRules(journal)
+//   in the article      articleBody(article.full_text, {escape,
+//                         fileAddress: (name) => (article.figure_places?.[name] ? name : null)})
+//   "In this article"   contentsOf(article.full_text)  gives [id, label] pairs
+//   the site map        buildSite is given figures: Map of article id to
+//                       Map(name -> bytes, or {place} on the server), one entry for
+//                       each name in article.figure_places, and puts each at
+//                       `${articlePath(article)}${name}`
+// articleBody answers '' if there is no full text or it is not sound.
+import {validateFullText, layoutRows, citationParts, referenceNumbers, labels, plainText, LINK, FIGURE_FILE}
+	from './model.js';
+
+export const escapeText = (value) => String(value ?? '')
+	.replace(/[^\t\n\r -\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
+	.replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;'})[c]);
+
+export const doiAddress = (doi) => `https://doi.org/${encodeURIComponent(doi).replaceAll('%2F', '/')}`;
+
+const stopped = (label) => (/[.:!?]$/.test(label) ? label : `${label}.`);
+
+/** The headings a reader can jump to: [id, words] */
+export function contentsOf(fullText, {prefix = 'ft-'} = {}) {
+	if (!fullText || validateFullText(fullText).length) return [];
+	return [
+		...fullText.sections.filter((s) => s.level === 1 && s.title).map((s) => [`${prefix}${s.id}`, s.title]),
+		...(fullText.acknowledgements ? [[`${prefix}acknowledgements`, 'Acknowledgements']] : []),
+		...(fullText.references.length ? [[`${prefix}references`, 'References']] : []),
+	];
+}
+
+/**
+ * The pieces of a full text, for the web page and the print layout. The full text
+ * must already have passed validateFullText.
+ */
+export function renderer(fullText, {escape = escapeText, fileAddress = () => null, prefix = 'ft-',
+	classOf = () => '', lazy = true} = {}) {
+	const numbers = referenceNumbers(fullText);
+	const names = labels(fullText);
+	// Where each reference is cited, for the way back
+	const cited = new Map();
+	let citations = 0;
+	const at = (id) => `${prefix}${escape(id)}`;
+
+	function citation(ids) {
+		citations += 1;
+		const here = `${prefix}c${citations}`;
+		const chosen = ids.filter((id) => numbers.has(id));
+		for (const id of chosen) {
+			if (!cited.has(id)) cited.set(id, []);
+			cited.get(id).push(here);
+		}
+		const link = (n) => `<a href="#${at(fullText.references[n - 1].id)}">${n}</a>`;
+		return `<span class="${prefix}cite" id="${here}">[${citationParts(chosen.map((id) => numbers.get(id)))
+			.map((part) => (part.length > 1 ? `<span class="${prefix}range">${part.map(link).join('–')}</span>` : link(part[0])))
+			.join(',')}]</span>`;
+	}
+
+	function piece(item) {
+		if (item.cite) return citation(item.cite);
+		if (item.ref) return `<a href="#${at(item.ref)}">${escape(names.get(item.ref) ?? '')}</a>`;
+		let html = escape(item.text);
+		if (item.sup) html = `<sup>${html}</sup>`;
+		if (item.sub) html = `<sub>${html}</sub>`;
+		if (item.italic) html = `<em>${html}</em>`;
+		if (item.bold) html = `<strong>${html}</strong>`;
+		// Checked again here, so that nothing else can ever become a link
+		if (item.link && LINK.test(item.link)) html = `<a href="${escape(item.link)}">${html}</a>`;
+		return html;
+	}
+	const inline = (content) => content.map(piece).join('');
+
+	const caption = (block, id) => `<figcaption${id ? ` id="${id}"` : ''}><strong>${escape(stopped(block.label))}</strong>${
+		block.caption.length ? ` <span dir="auto">${inline(block.caption)}</span>` : ''}</figcaption>`;
+
+	function rows(list, tag) {
+		return list.map((row) => `<tr>${row.map((cell) => {
+			const heading = tag === 'th' ? ` scope="${cell.colspan > 1 ? 'colgroup' : 'col'}"` : '';
+			const spans = `${cell.colspan > 1 ? ` colspan="${Number(cell.colspan)}"` : ''}${
+				cell.rowspan > 1 ? ` rowspan="${Number(cell.rowspan)}"` : ''}`;
+			// A very long word may be broken anywhere, so that it cannot push a table off the page
+			const long = /\S{19}/.test(plainText(cell.content)) ? ` class="${prefix}long"` : '';
+			return `<${tag}${heading}${spans}${long} dir="auto">${inline(cell.content)}</${tag}>`;
+		}).join('')}</tr>`).join('\n');
+	}
+
+	const blocks = {
+		paragraph: (b) => `<p dir="auto">${inline(b.content)}</p>`,
+		list: (b) => {
+			const tag = b.ordered ? 'ol' : 'ul';
+			return `<${tag}>${b.items.map((item) => `<li dir="auto">${inline(item)}</li>`).join('\n')}</${tag}>`;
+		},
+		table: (b) => {
+			const name = `${at(b.id)}-name`;
+			const columns = Math.max(layoutRows(b.head).width, layoutRows(b.body).width);
+			return `<figure class="${prefix}tablefig${classOf(b, columns)}" id="${at(b.id)}">
+${caption(b, name)}
+<div class="${prefix}scroll" role="region" aria-labelledby="${name}" tabindex="0"><table aria-labelledby="${name}">
+${b.head.length ? `<thead>${rows(b.head, 'th')}</thead>\n` : ''}<tbody>${rows(b.body, 'td')}</tbody>
+</table></div>
+${b.notes.length ? `<p class="${prefix}notes" dir="auto">${inline(b.notes)}</p>` : ''}
+</figure>`;
+		},
+		figure: (b) => {
+			const address = b.file && FIGURE_FILE.test(b.file) ? fileAddress(b.file) : null;
+			const size = b.width && b.height ? ` width="${Number(b.width)}" height="${Number(b.height)}"` : '';
+			const image = address
+				? `<img src="${escape(address)}" alt="${escape(b.alt)}"${size}${lazy ? ' loading="lazy" decoding="async"' : ''}>`
+				: `<p class="${prefix}missing">The picture is not available.${b.alt ? ` It was described as: ${escape(b.alt)}` : ''}</p>`;
+			return `<figure class="${prefix}figure${classOf(b)}" id="${at(b.id)}">
+${image}
+${caption(b)}
+</figure>`;
+		},
+	};
+
+	return {
+		inline,
+		block: (b) => blocks[b.type](b),
+		/** A section: its heading, if it has one, and its blocks */
+		section(section) {
+			const level = section.level + 1;
+			const heading = section.title
+				? `<h${level} id="${at(section.id)}" dir="auto">${escape(section.title)}</h${level}>\n` : '';
+			return `${heading}${section.blocks.map((b) => blocks[b.type](b)).join('\n')}`;
+		},
+		acknowledgements: () => (fullText.acknowledgements
+			? `<h2 id="${prefix}acknowledgements">Acknowledgements</h2>\n${fullText.acknowledgements.split(/\n\s*\n/)
+				.filter((part) => part.trim()).map((part) => `<p dir="auto">${escape(part.trim())}</p>`).join('\n')}` : ''),
+		/** Written last, once every citation has been seen */
+		references({heading = 'References', back = true} = {}) {
+			if (!fullText.references.length) return '';
+			return `<h2 id="${prefix}references">${heading}</h2>\n<ol class="${prefix}references">${fullText.references.map((r) => {
+				const links = [];
+				if (r.doi) links.push(`<a href="${escape(doiAddress(r.doi))}">${r.text.includes(r.doi) ? 'DOI' : `doi:${escape(r.doi)}`}</a>`);
+				if (r.pmid) links.push(`<a href="https://pubmed.ncbi.nlm.nih.gov/${escape(r.pmid)}/">PubMed</a>`);
+				const places = back ? cited.get(r.id) ?? [] : [];
+				const ways = places.map((place, i) => `<a href="#${place}" aria-label="Back to the text, citation ${i + 1} of reference ${numbers.get(r.id)}">${
+					places.length > 1 ? i + 1 : '↩'}</a>`);
+				return `<li id="${at(r.id)}"><span dir="auto">${escape(r.text)}</span>${
+					links.length ? ` <span class="${prefix}links">${links.join(' ')}</span>` : ''}${
+					ways.length ? ` <span class="${prefix}back">${ways.length > 1 ? '<span aria-hidden="true">↩</span> ' : ''}${ways.join(' ')}</span>` : ''}</li>`;
+			}).join('\n')}</ol>`;
+		},
+	};
+}
+
+/**
+ * @param {object} fullText
+ * @param {object} [options]
+ * @param {(value: string) => string} [options.escape]  makes text safe to place in the page
+ * @param {(file: string) => string|null} [options.fileAddress]  where a figure's picture is
+ * @returns {string} the HTML of the article's body; '' if there is no sound full text
+ */
+export function articleBody(fullText, {escape = escapeText, fileAddress} = {}) {
+	if (!fullText || validateFullText(fullText).length) return '';
+	const made = renderer(fullText, {escape, fileAddress});
+	const sections = fullText.sections.map((s) => made.section(s)).join('\n');
+	return `<div class="fulltext">
+${sections}
+${made.acknowledgements()}
+${made.references()}
+</div>`;
+}
+
+/** The words of the full text, counted */
+export const wordCount = (fullText) => plainText(fullText).split(/\s+/).filter(Boolean).length;
+
+// Added to the site's style sheet. Uses the variables of app/site-style.js.
+export const ARTICLE_CSS = `
+.fulltext{margin-block-start:2.5rem;overflow-wrap:break-word}
+.fulltext h3{font-size:1.2rem;margin-block:2rem .6rem}
+.fulltext h4{font-size:1.05rem;font-style:italic;margin-block:1.5rem .4rem}
+.fulltext :is(h2,h3,h4,figure,li,.ft-cite){scroll-margin-top:1rem}
+.fulltext sup,.fulltext sub{font-size:.72em;line-height:0}
+.fulltext li{margin-block-end:.35rem}
+.ft-range{white-space:nowrap}
+.fulltext li::marker{font-variant-numeric:lining-nums}
+.ft-cite a,.ft-back a{text-decoration:none}
+.ft-cite a:hover,.ft-back a:hover{text-decoration:underline}
+.ft-figure,.ft-tablefig{margin:2rem 0;padding-block-start:.9rem;border-block-start:2px solid var(--ink)}
+.ft-figure img{display:block;max-width:100%;height:auto;margin-inline:auto;background:#fff}
+.fulltext figcaption{font:.93rem/1.5 var(--sans);margin-block:.75rem}
+.ft-tablefig figcaption{margin-block:0 .6rem}
+.ft-scroll{overflow-x:auto}
+.fulltext table{width:100%;border-collapse:collapse;font:.88rem/1.4 var(--sans);font-variant-numeric:tabular-nums lining-nums;border-block-end:2px solid var(--ink)}
+.fulltext th,.fulltext td{text-align:start;vertical-align:top;padding:.45rem .9rem .45rem 0;border:0;border-block-end:1px solid var(--rule)}
+.fulltext thead th{font-weight:650;vertical-align:bottom;border-block-end:1px solid var(--ink)}
+.fulltext thead tr:first-child th{border-block-start:1px solid var(--ink)}
+.fulltext thead tr:not(:last-child) th[colspan]{border-block-end-color:var(--rule)}
+.ft-notes{font:.83rem/1.5 var(--sans);color:var(--soft);margin-block:.5rem 0}
+.ft-missing{background:var(--mist);padding:1.25rem;font:.9rem/1.5 var(--sans)}
+.ft-references{font-size:.98rem;line-height:1.55;padding-inline-start:2rem}
+.ft-references li{padding-inline-start:.25rem;margin-block-end:.65rem}
+.fulltext li:target,.fulltext .ft-cite:target{background:var(--mist);outline:2px solid var(--bright)}
+.ft-links,.ft-back{font:.82rem/1.5 var(--sans);margin-inline-start:.25rem}
+.ft-links{white-space:nowrap}
+.ft-links a,.ft-back a{margin-inline-end:.35rem}
+@media (max-width:40rem){.fulltext table{font-size:.82rem}.ft-references{padding-inline-start:1.6rem}}
+@media print{.ft-back{display:none}.ft-scroll{overflow:visible}.fulltext figure{break-inside:avoid}}
+`;
