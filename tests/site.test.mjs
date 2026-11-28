@@ -2,6 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {buildSite, zip, missingForIndexing} from '../app/site.js';
+import {licenceAddress} from '../app/discover.js';
 import {csv} from '../app/report.js';
 import {readExport} from '../app/ojs-import.js';
 import {tarball} from '../scripts/tar.mjs';
@@ -30,7 +31,8 @@ test('article pages carry the tags Google Scholar reads, escaped', () => {
 	}
 	assert.ok(files.has('articles/abc/article.pdf'));
 	for (const [name, content] of files) {
-		if (name.endsWith('.html')) assert.doesNotMatch(content, /<script|<b>/, name);
+		// The only script block allowed is the data for search engines, which does not run
+		if (name.endsWith('.html')) assert.doesNotMatch(content, /<script(?! type="application\/ld\+json">)|<b>/, name);
 	}
 	assert.match(files.get('sitemap.xml'), /https:\/\/j\.example\.org\/articles\/abc\//);
 	assert.match(files.get('index.html'), /href="articles\/abc\/index.html"/);
@@ -134,10 +136,45 @@ test('full text appears on the article page, with its pictures beside it', () =>
 	assert.match(html, /Thanks &lt;all&gt;/);
 	assert.match(html, /href="#ft-s1"/);
 	assert.match(html, /<img[^>]+src="g001\.png"/);
-	assert.doesNotMatch(html, /<script|<all>|<ref>/);
+	assert.doesNotMatch(html, /<script(?! type="application\/ld\+json">)|<all>|<ref>|Methods <1>/);
 	assert.ok(files.has('articles/abc/g001.png'));
 	assert.throws(() => build({articles: [withText]}), /picture/);
 	// A text that is not sound is left out rather than half shown
 	const broken = build({articles: [{...article, full_text: {version: 1, sections: 'x'}}]}).get('articles/abc/index.html');
 	assert.doesNotMatch(broken, /href="#ft-/);
+});
+
+test('search engines, Scholar and reference tools find what they read', () => {
+	const hostile = {...article, title: 'A </script><script>alert(1)</script> title', doi: '10.5555/x', licence: 'CC BY 4.0',
+		author_details: [{name: 'Ada Author', family_name: 'Author', given_names: 'Ada', orcid: '0000-0002-1825-0097'}, {name: 'B {Two} 50%'}]};
+	const files = build({articles: [hostile]});
+	const html = files.get('articles/abc/index.html');
+	for (const tag of ['citation_abstract_html_url" content="https://j.example.org/articles/abc/"', 'citation_online_date" content="2026/03/04"',
+		'rel="cite-as" href="https://doi.org/10.5555/x"', 'rel="type" href="https://schema.org/ScholarlyArticle"',
+		'rel="item" href="https://j.example.org/articles/abc/article.pdf" type="application/pdf"',
+		'rel="author" href="https://orcid.org/0000-0002-1825-0097"', 'rel="license" href="https://spdx.org/licenses/CC-BY-4.0"',
+		'property="og:title"']) assert.ok(html.includes(tag), tag);
+	// One data block, which the hostile title cannot break out of
+	assert.equal(html.match(/<script/g).length, 1);
+	assert.equal(html.match(/<\/script>/g).length, 1);
+	const data = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)[1]);
+	assert.equal(data['@type'], 'ScholarlyArticle');
+	assert.equal(data.headline, hostile.title);
+	assert.equal(data.author[0].familyName, 'Author');
+	assert.equal(data.author[1].familyName, undefined);
+	// The abstract comes before the history, so that it is on the first screen
+	assert.ok(html.indexOf('class="abstract"') < html.indexOf('class="route"'));
+	const bib = files.get('articles/abc/citation.bib');
+	assert.ok(bib.includes('author = {Author, Ada and {B  Two  50\\%}}'), bib);
+	const [csl] = JSON.parse(files.get('articles/abc/citation.json'));
+	assert.deepEqual([csl.type, csl.author[0].family, csl.author[1].literal], ['article-journal', 'Author', 'B {Two} 50%']);
+	assert.match(files.get('all.html'), /href="articles\/abc\/index.html"/);
+	assert.match(files.get('index.html'), /href="all.html"/);
+	assert.match(files.get('sitemap.xml'), /articles\/abc\/<\/loc><lastmod>2026-03-04<\/lastmod>/);
+});
+
+test('a licence gets a standard address only when its words name one', () => {
+	assert.equal(licenceAddress('CC BY-NC-ND 4.0'), 'https://spdx.org/licenses/CC-BY-NC-ND-4.0');
+	assert.equal(licenceAddress('Free to read'), '');
+	assert.equal(licenceAddress(null), '');
 });

@@ -105,6 +105,9 @@ p{margin-block:0 1rem}
 @media (prefers-reduced-motion:reduce){.shelf .cover{transition:none}}
 @media (max-width:40rem){.current,.issue-head{grid-template-columns:minmax(0,1fr)}.current-cover,.issue-head>.cover{max-width:18rem}.pager{grid-template-columns:minmax(0,1fr)}.pager>span{display:none}}
 
+.every{list-style:none;margin:0;padding:0}
+.every li{padding-block:.7rem;border-block-end:1px solid var(--rule)}
+.every span{display:block;font:.9rem/1.5 var(--sans);color:var(--soft)}
 /* Policies and the editorial board */
 .policy h3{margin-block:1.75rem .5rem;font-size:1.15rem}
 .policy{scroll-margin-top:1rem}

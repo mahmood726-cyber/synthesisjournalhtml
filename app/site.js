@@ -7,6 +7,7 @@ import {STYLE} from './site-style.js';
 import {colourRules, cover} from './site-theme.js';
 import {POLICIES, policiesOf, adoptedOn, boardOf} from './policies.js';
 import {articleBody, contentsOf, ARTICLE_CSS} from './fulltext/html.js';
+import {headLinks, structuredData, bibtex, cslJson} from './discover.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all; one of them would break the news feed
@@ -147,7 +148,9 @@ function articlePage(journal, article, notices, base, links, place) {
 		// Scholar wants a full address in the same folder as this page, and reads PDF
 		+ (article.file_extension === 'pdf'
 			? meta('citation_pdf_url', `${base}${articlePath(article)}${file}`) : '')
-		+ `<link rel="canonical" href="${escape(base + articlePath(article))}">\n`;
+		+ `<link rel="canonical" href="${escape(base + articlePath(article))}">\n`
+		+ headLinks(journal, article, title, base + articlePath(article), escape)
+		+ structuredData(journal, article, title, base + articlePath(article));
 	const where = volumeLine(article);
 	const statements = [['Competing interests', article.competing_interests], ['Funding', article.funding]]
 		.filter(([, text]) => text);
@@ -156,7 +159,7 @@ function articlePage(journal, article, notices, base, links, place) {
 		...contentsOf(article.full_text),
 		['declarations', 'Declarations'], ['cite', 'How to cite']];
 	const body = `<main id="content" class="article">
-<nav class="contents" aria-label="In this article"><ol>${contents.map(([id, label]) => `<li><a href="#${id}">${label}</a></li>`).join('')}</ol></nav>
+<nav class="contents" aria-label="In this article"><ol>${contents.map(([id, label]) => `<li><a href="#${escape(id)}">${escape(label)}</a></li>`).join('')}</ol></nav>
 <article>
 ${place.issue ? `<p class="trail"><a href="../../archive.html">Issues</a> <span aria-hidden="true">/</span> <a href="../../issues/${issueSlug(place.issue)}.html">${escape(issueName(place.issue))}</a></p>` : ''}
 <p class="kind">${article.section ? `${escape(article.section)}, open access` : 'Open access'}</p>
@@ -164,9 +167,9 @@ ${place.issue ? `<p class="trail"><a href="../../archive.html">Issues</a> <span 
 ${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${n.kind === 'retraction' ? 'Retraction' : 'Correction'}, ${date(n.published_at)}</h2><p class="text" dir="auto">${escape(n.body)}</p></div>`).join('\n')}
 ${byline(authors)}
 ${where || article.doi ? `<p class="meta where">${where ? `${escape(where)}. ` : ''}${article.doi ? `<a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}</p>` : ''}
-<p class="actions">${file ? `<a class="button" href="${file}">Download the article (${escape(article.file_extension.toUpperCase())})</a>` : ''}<a href="#cite">Cite this article</a><a href="citation.ris">Download the citation (RIS)</a></p>
-${route(article)}
+<p class="actions">${file ? `<a class="button" href="${file}">Download the article (${escape(article.file_extension.toUpperCase())})</a>` : ''}<a href="#cite">Cite this article</a><a href="citation.ris">Download the citation (RIS)</a><a href="citation.bib">BibTeX</a></p>
 ${article.abstract ? `<section class="abstract"><h2 id="abstract">Abstract</h2>\n${paragraphs(article.abstract)}</section>` : ''}
+${route(article)}
 ${article.keywords?.length ? `<h2 id="keywords">Keywords</h2><ul class="keywords">${article.keywords.map((word) => `<li dir="auto">${escape(word)}</li>`).join('')}</ul>` : ''}
 ${articleBody(article.full_text, {escape,
 	fileAddress: (name) => (article.figure_places?.[name] ? name : null)})}
@@ -270,6 +273,8 @@ ${a.abstract ? `<p class="summary" dir="auto">${escape(summary(a.abstract))}</p>
 		out.set(`${articlePath(article)}index.html`, articlePage(journal, article, own, base, links,
 			{issue, before: issue?.articles[at - 1], after: issue?.articles[at + 1]}));
 		out.set(`${articlePath(article)}citation.ris`, ris(journal, article, base + articlePath(article)));
+		out.set(`${articlePath(article)}citation.bib`, bibtex(journal, article, base + articlePath(article)));
+		out.set(`${articlePath(article)}citation.json`, cslJson(journal, article, base + articlePath(article)));
 		if (article.file_extension) {
 			const bytes = files.get(article.submission_id);
 			if (!bytes) throw new Error(`the file for "${article.title}" is missing`);
@@ -314,7 +319,8 @@ ${inIssue(sectionsOf(current.articles), addressOf(current))}
 ${currentPanel}
 <div class="front-grid">
 <div><h2>${ordered.length ? 'Latest articles' : 'Articles'}</h2>
-${ordered.length ? list(ordered.slice(0, issues.length ? 8 : ordered.length), '', true) : '<p>Nothing has been published yet.</p>'}</div>
+${ordered.length ? list(ordered.slice(0, issues.length ? 8 : ordered.length), '', true) : '<p>Nothing has been published yet.</p>'}
+${ordered.length ? `<p><a href="all.html">All ${count(ordered.length)}</a></p>` : ''}</div>
 ${facts ? `<aside class="facts" aria-label="About publishing here">${facts}</aside>` : ''}
 </div>
 ${issues.length > 1 ? `<h2>Browse the issues</h2>\n${shelf(issues, '')}` : ''}
@@ -351,6 +357,13 @@ ${volumes.map((volume) => `<h2 dir="auto">${volume ? `Volume ${escape(volume)}` 
 ${shelf(issues.filter((issue) => issue.volume === volume), '')}`).join('\n')}
 </main>`}));
 	}
+	// Every article within two links of the front page, newest first
+	const years = [...new Set(ordered.map((a) => iso(a.published_at).slice(0, 4)))];
+	out.set('all.html', page({title: `All articles | ${journal.name}`, journal, links,
+		body: `<main id="content" class="narrow"><h1>All articles</h1>
+${years.map((year) => `<h2>${year}</h2>\n<ul class="every">${ordered.filter((a) => iso(a.published_at).startsWith(year))
+		.map((a) => `<li dir="auto"><a href="${articlePath(a)}index.html">${retracted.has(a.submission_id) ? 'Retracted: ' : ''}${escape(a.title)}</a><span>${escape(a.authors.join(', '))}. ${date(a.published_at)}</span></li>`).join('\n')}</ul>`).join('\n') || '<p>Nothing has been published yet.</p>'}
+</main>`}));
 	out.set('about.html', page({title: `About | ${journal.name}`, journal, links, here: 'about.html',
 		body: `<main id="content" class="narrow"><h1>About ${escape(journal.name)}</h1>
 ${journal.issn ? `<p>ISSN ${escape(journal.issn)}</p>` : ''}
@@ -382,11 +395,14 @@ ${groups.map((group) => `<h2>${escape(group)}</h2>\n${policies.filter((p) => p.g
 <p class="text" dir="auto">${escape(journal.about.guidelines)}</p></main>`}));
 	}
 	out.set('feed.xml', feed(journal, ordered, base));
-	const urls = ['', 'about.html', 'policies.html', ...(board.length ? ['editorial.html'] : []), ...(journal.about?.guidelines ? ['guidelines.html'] : []),
+	const urls = ['', 'all.html', 'about.html', 'policies.html', ...(board.length ? ['editorial.html'] : []), ...(journal.about?.guidelines ? ['guidelines.html'] : []),
 		...(issues.length ? ['archive.html'] : []), ...addresses.map(([a]) => a), ...ordered.map(articlePath)];
+	// When each article last changed: its publication, or a later notice
+	const changed = new Map(ordered.map((a) => [articlePath(a), iso(Math.max(new Date(a.published_at).getTime(),
+		...notices.filter((n) => n.submission_id === a.submission_id).map((n) => new Date(n.published_at).getTime())))]));
 	out.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((u) => `<url><loc>${escape(base + u)}</loc></url>`).join('\n')}
+${urls.map((u) => `<url><loc>${escape(base + u)}</loc>${changed.has(u) ? `<lastmod>${changed.get(u)}</lastmod>` : ''}</url>`).join('\n')}
 </urlset>
 `);
 	out.set('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${base}sitemap.xml\n`);

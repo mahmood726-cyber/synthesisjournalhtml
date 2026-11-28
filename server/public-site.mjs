@@ -7,7 +7,9 @@ import {TYPES as FILE_TYPES, IMAGE_TYPES} from '../app/filetype.js';
 import {makeVerbs} from '../app/sql-verbs.js';
 
 const PAGE_TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
-	'.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8'};
+	'.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
+	'.bib': 'application/x-bibtex; charset=utf-8',
+	'.json': 'application/vnd.citationstyles.csl+json; charset=utf-8'};
 // Its own styles only, and no scripts at all
 const POLICY = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
 

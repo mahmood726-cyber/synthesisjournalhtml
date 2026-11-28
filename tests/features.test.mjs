@@ -262,7 +262,8 @@ describe('issues and the plain website', () => {
 			issues: [{volume: '1', number: '1', title: '<First>', description: ''}]}, 'https://j.example.net/');
 		for (const name of ['archive.html', 'issues/v1-n1.html', 'guidelines.html', 'feed.xml',
 			`articles/${one.submission_id}/citation.ris`]) assert.ok(pages.has(name), name);
-		const all = [...pages].filter(([name]) => !name.endsWith('.ris')).map(([, text]) => text).join('');
+		// Citation downloads are data, not pages: they carry names as they are
+		const all = [...pages].filter(([name]) => !/\.(ris|bib|json)$/.test(name)).map(([, text]) => text).join('');
 		assert.doesNotMatch(all, /<brief>|<First>|<search>|The <Journal>|content="a"b"/);
 		assert.match(pages.get('index.html'), /Call for papers &amp; more/);
 		assert.match(pages.get(`articles/${one.submission_id}/index.html`), /citation_keywords" content="a&quot;b"/);
