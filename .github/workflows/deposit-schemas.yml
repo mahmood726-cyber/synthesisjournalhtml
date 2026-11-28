@@ -1,9 +1,10 @@
 name: deposit-schemas
-# Checks the DOAJ and Crossref files against the formats those services publish
+# Checks the DOAJ, Crossref, JATS and PubMed files against the formats those
+# services publish
 on:
   push:
-    paths: ['app/deposit.js', 'server/oai.mjs', 'tests/deposit.test.mjs', 'tests/features.test.mjs',
-      '.github/workflows/deposit-schemas.yml']
+    paths: ['app/deposit.js', 'app/xml/**', 'server/oai.mjs', 'tests/deposit.test.mjs', 'tests/features.test.mjs',
+      'tests/xml.test.mjs', '.github/workflows/deposit-schemas.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +22,7 @@ jobs:
         run: |
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/deposit.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/features.test.mjs
+          XML_OUT="$RUNNER_TEMP/xml" node --test tests/xml.test.mjs
       - name: Fetch the official schemas
         run: |
           cd "$RUNNER_TEMP"
@@ -53,3 +55,33 @@ jobs:
           </schema>
           END
           xmllint --noout --schema both.xsd xml/oai-identify.xml xml/oai-records.xml xml/oai-error.xml
+
+      # Article XML: JATS Journal Publishing 1.3 (the version with MathML 2, whose
+      # public identifier the files name) and PubMed's ArticleSet
+      - name: Fetch the JATS and PubMed DTDs
+        run: |
+          mkdir -p "$RUNNER_TEMP/jats" "$RUNNER_TEMP/pubmed"
+          cd "$RUNNER_TEMP/jats"
+          curl -sSfL -o jats.zip https://public.nlm.nih.gov/projects/jats/publishing/1.3/JATS-Publishing-1-3-MathML2-DTD.zip
+          echo '7f0a960cf33f0d37849c298f39c778f49f9d9d4f6d8226ea415aef7a845c7cc2  jats.zip' | sha256sum -c -
+          unzip -q jats.zip
+          test -f JATS-Publishing-1-3-MathML2-DTD/JATS-journalpublishing1-3.dtd
+          cd "$RUNNER_TEMP/pubmed"
+          base=https://dtd.nlm.nih.gov/ncbi/pubmed/in
+          # The DTD and every file it refers to
+          files=(PubMed.dtd mathml-in-pubmed.mod pubmedchars/ISOchars.ent mathml3-qname1.mod mathml3.dtd
+            mathml/mmlextra.ent mathml/mmlalias.ent
+            iso8879/{isobox,isocyr1,isocyr2,isodia,isolat1,isolat2,isonum,isopub}.ent
+            iso9573-13/{isoamsa,isoamsb,isoamsc,isoamsn,isoamso,isoamsr,isogrk3,isomfrk,isomopf,isomscr,isotech}.ent)
+          for f in "${files[@]}"; do
+            curl -sSfL --create-dirs -o "$f" "$base/$f"
+          done
+      - name: Validate article XML
+        run: |
+          cd "$RUNNER_TEMP"
+          jats=(xml/jats-*.xml)
+          pubmed=(xml/pubmed-*.xml)
+          # Full text, none, a correction and a retraction must all be among them
+          for f in jats-full jats-nofulltext jats-correction jats-retraction pubmed-full; do test -s "xml/$f.xml"; done
+          xmllint --noout --nonet --dtdvalid jats/JATS-Publishing-1-3-MathML2-DTD/JATS-journalpublishing1-3.dtd "${jats[@]}"
+          xmllint --noout --nonet --dtdvalid pubmed/PubMed.dtd "${pubmed[@]}"

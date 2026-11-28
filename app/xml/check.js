@@ -1,0 +1,276 @@
+// Checks one article file against what PubMed Central states it needs
+// (docs/pmc-requirements.md: "must") and encourages ("should"), and packs the
+// files the way it asks for them. This is not validation against the DTD, and
+// passing it does not mean PubMed Central will accept anything.
+import {zip} from '../site.js';
+import {PUBLIC_ID} from './jats.js';
+import {packageName, SAY} from './common.js';
+
+export {packageName};
+
+const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', apos: '\''};
+const decode = (text) => text.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-z]+);|&/g, (whole, name) => {
+	if (name?.startsWith('#x')) return String.fromCodePoint(parseInt(name.slice(2), 16));
+	if (name?.startsWith('#')) return String.fromCodePoint(Number(name.slice(1)));
+	if (!Object.hasOwn(ENTITIES, name ?? '')) throw new Error('a stray “&” or an unknown entity');
+	return ENTITIES[name];
+});
+
+const TOKEN = new RegExp([
+	/<!--[\s\S]*?-->/, /<\?[\s\S]*?\?>/, /<!\[CDATA\[([\s\S]*?)\]\]>/, /<!DOCTYPE([^<>[]*)>/,
+	/<\/([A-Za-z_][\w.:-]*)\s*>/,
+	/<([A-Za-z_][\w.:-]*)((?:\s+[A-Za-z_][\w.:-]*\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/,
+	/([^<]+)/,
+].map((r) => r.source).join('|'), 'y');
+
+/** A small reader of well-formed XML: enough to look inside the files made here */
+export function readXml(xml) {
+	const top = {name: '', attributes: {}, children: []};
+	const open = [top];
+	let doctype = '';
+	TOKEN.lastIndex = xml.charCodeAt(0) === 0xfeff ? 1 : 0;
+	while (TOKEN.lastIndex < xml.length) {
+		const found = TOKEN.exec(xml);
+		if (!found) throw new Error('it holds something that is not XML');
+		const [, cdata, declared, closing, name, attributes, empty, text] = found;
+		const parent = open.at(-1);
+		if (cdata !== undefined) parent.children.push(cdata);
+		else if (declared !== undefined) doctype = declared.trim();
+		else if (closing) {
+			if (open.length < 2 || parent.name !== closing) throw new Error(`</${closing}> closes nothing open`);
+			open.pop();
+		} else if (name) {
+			const node = {name, attributes: {}, children: []};
+			for (const [, key, double, single] of attributes.matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+				if (Object.hasOwn(node.attributes, key)) throw new Error(`<${name}> repeats ${key}`);
+				node.attributes[key] = decode(double ?? single);
+			}
+			parent.children.push(node);
+			if (!empty) open.push(node);
+		} else if (text !== undefined) {
+			if (open.length > 1) parent.children.push(decode(text));
+			else if (text.trim()) throw new Error('there are words outside the article');
+		}
+	}
+	const roots = top.children.filter((c) => typeof c !== 'string');
+	if (open.length > 1 || roots.length !== 1) throw new Error('it is incomplete');
+	return {doctype, root: roots[0]};
+}
+
+const elements = (node) => (node?.children ?? []).filter((c) => typeof c !== 'string');
+/** Children along a path such as "front/article-meta" */
+const at = (node, path) => path.split('/').reduce(
+	(found, name) => found.flatMap((n) => elements(n).filter((c) => c.name === name)), node ? [node] : []);
+const every = (node, name, found = []) => {
+	for (const child of elements(node)) {
+		if (child.name === name) found.push(child);
+		every(child, name, found);
+	}
+	return found;
+};
+const words = (node) => (typeof node === 'string' ? node
+	: (node?.children ?? []).map(words).join(''));
+const has = (node, path) => at(node, path).some((n) => words(n).trim());
+
+const starts = (bytes, ...marks) => marks.some((mark) => mark.every((b, i) => bytes[i] === b));
+const isTiff = (b) => starts(b, [0x49, 0x49, 0x2a, 0], [0x4d, 0x4d, 0, 0x2a]);
+// Plain EPS, or one with a binary preview in front
+const isEps = (b) => starts(b, [0x25, 0x21, 0x50, 0x53], [0xc5, 0xd0, 0xd3, 0xc6]);
+const isPdf = (b) => starts(b, [0x25, 0x50, 0x44, 0x46, 0x2d]);
+
+/** Dots per inch as a TIFF file states them, or null */
+export function tiffResolution(bytes) {
+	if (!isTiff(bytes) || bytes.length < 8) return null;
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const little = bytes[0] === 0x49;
+	const short = (o) => view.getUint16(o, little);
+	const long = (o) => view.getUint32(o, little);
+	const directory = long(4);
+	if (directory + 2 > bytes.length) return null;
+	let across = null;
+	let unit = 2;
+	for (let i = 0; i < short(directory); i++) {
+		const entry = directory + 2 + i * 12;
+		if (entry + 12 > bytes.length) return null;
+		const tag = short(entry);
+		if (tag === 296) unit = short(entry + 8);
+		if (tag === 282) {
+			const value = long(entry + 8);
+			if (value + 8 <= bytes.length && long(value + 4)) across = long(value) / long(value + 4);
+		}
+	}
+	if (across === null || unit === 1) return null;
+	return Math.round(unit === 3 ? across * 2.54 : across);
+}
+
+const SAFE_NAME = /^[^\s?%#/:\\]+$/;
+const NOTICE = {correction: 'corrected-article', retraction: 'retracted-article'};
+
+/**
+ * @param {string} xml  one article file
+ * @param {object} [facts]  what is known beyond the file
+ * @param {Uint8Array|boolean|null} [facts.pdf]  the matching PDF, or whether there is one
+ * @param {Map<string, Uint8Array>} [facts.figures]  image files by the name the XML calls them
+ * @returns {{level: 'must'|'should', message: string}[]}
+ */
+export function pmcCheck(xml, facts = {}) {
+	const found = [];
+	const must = (ok, message) => ok || found.push({level: 'must', message});
+	const should = (ok, message) => ok || found.push({level: 'should', message});
+	let parsed;
+	try {
+		parsed = readXml(String(xml));
+	} catch (error) {
+		return [{level: 'must', message: `The file is not well-formed XML: ${error.message}.`}];
+	}
+	const {root, doctype} = parsed;
+	if (root.name !== 'article') return [{level: 'must', message: 'The file is not a JATS article.'}];
+	const type = root.attributes['article-type'];
+	const notice = Object.hasOwn(NOTICE, type ?? '');
+	must(doctype.includes(`"${PUBLIC_ID}"`), 'The file does not name the JATS 1.3 publishing DTD.');
+	must(type, 'The kind of article is not stated.');
+
+	const [journal] = at(root, 'front/journal-meta');
+	must(has(journal, 'journal-id'), SAY.noJournalId);
+	must(has(journal, 'journal-title-group/journal-title'), SAY.noJournalName);
+	must(has(journal, 'issn'), SAY.noIssn);
+	must(has(journal, 'publisher/publisher-name'), SAY.noPublisher);
+
+	const [meta] = at(root, 'front/article-meta');
+	const headings = at(meta, 'article-categories/subj-group')
+		.filter((g) => g.attributes['subj-group-type'] === 'heading');
+	must(headings.length === 1 && has(headings[0], 'subject'),
+		headings.length > 1 ? 'There is more than one subject heading.' : SAY.noHeading);
+	if (!notice) should(type !== 'other', SAY.unknownKind);
+	must(has(meta, 'title-group/article-title'), SAY.noTitle);
+
+	const authors = at(meta, 'contrib-group/contrib');
+	if (notice) should(authors.length, SAY.noNoticeAuthors);
+	else must(authors.length, SAY.noAuthors);
+	for (const author of authors) {
+		if (has(author, 'collab') || has(author, 'name/surname')) continue;
+		const [given] = at(author, 'name/given-names');
+		const name = words(at(author, 'string-name')[0] ?? given).trim();
+		must(false, SAY.unsplit(name || 'an author'));
+	}
+	if (authors.length) {
+		should(authors.some((a) => has(a, 'contrib-id')), SAY.noOrcid);
+		should(at(meta, 'contrib-group/aff').length || at(meta, 'aff').length, 'No affiliation is recorded.');
+	}
+
+	const published = at(meta, 'pub-date').find((d) => d.attributes['date-type']
+		&& d.attributes['publication-format']);
+	must(published && ['year', 'month', 'day'].every((name) => has(published, name)), SAY.noDate);
+	must(has(meta, 'volume'), SAY.noVolume);
+	should(has(meta, 'issue'), SAY.noIssue);
+	must(has(meta, 'fpage') || has(meta, 'elocation-id'), SAY.noPages);
+	should(at(meta, 'article-id').some((i) => i.attributes['pub-id-type'] === 'doi'), SAY.noDoi);
+
+	const [rights] = at(meta, 'permissions');
+	must(has(rights, 'copyright-statement'), SAY.noCopyright);
+	must(has(rights, 'copyright-year'), SAY.noCopyrightYear);
+	const [licence] = at(rights, 'license');
+	must(licence, SAY.noLicence);
+	if (licence) must(licence.attributes['xlink:href'] || has(licence, 'license_ref')
+		|| has(licence, 'ali:license_ref'), SAY.noLicenceAddress);
+
+	if (notice) {
+		const link = every(meta, 'related-article').concat(every(at(root, 'body')[0], 'related-article'))
+			.find((r) => r.attributes['related-article-type'] === NOTICE[type]);
+		must(link, 'The notice is not linked to the article it is about.');
+		if (link) {
+			const a = link.attributes;
+			must(a['xlink:href'] || (a.vol && (a.page || a['elocation-id'])),
+				'The link to the article it is about has no DOI and no volume and page.');
+		}
+	} else {
+		const dates = at(meta, 'history/date').map((d) => d.attributes['date-type']);
+		should(dates.includes('received'), SAY.noReceived);
+		should(dates.includes('accepted'), SAY.noAccepted);
+		should(has(meta, 'abstract'), SAY.noAbstract);
+		should(has(meta, 'kwd-group/kwd'), SAY.noKeywords);
+		should(every(at(root, 'back')[0], 'fn').some((f) => f.attributes['fn-type'] === 'coi-statement'),
+			SAY.noCompeting);
+		should(has(meta, 'funding-group'), SAY.noFunding);
+	}
+
+	const [body] = at(root, 'body');
+	must(body && words(body).trim(), SAY.noText);
+	if (!notice && body) should(every(at(root, 'back')[0], 'ref').length, SAY.noReferences);
+
+	// Every pointer must lead somewhere, and no name be used twice
+	const ids = new Set();
+	const pointers = [];
+	const walk = (node) => {
+		const {id, rid} = node.attributes;
+		if (id !== undefined) {
+			must(!ids.has(id), `The identifier “${id}” is used twice.`);
+			ids.add(id);
+		}
+		if (rid !== undefined) pointers.push(...rid.split(/\s+/));
+		elements(node).forEach(walk);
+	};
+	walk(root);
+	for (const rid of new Set(pointers)) must(ids.has(rid), `Something points to “${rid}”, which is not there.`);
+
+	for (const figure of every(root, 'fig')) {
+		const label = words(at(figure, 'label')[0]).trim() || 'A figure';
+		should(has(figure, 'alt-text'), `${label} has no description for people who cannot see it.`);
+		must(every(figure, 'graphic').length, `${label} has no image file.`);
+	}
+	for (const graphic of every(root, 'graphic').concat(every(root, 'inline-graphic'))) {
+		const name = graphic.attributes['xlink:href'] ?? '';
+		must(SAFE_NAME.test(name), `The image name “${name}” has a space or one of ? % # / : in it, or is empty.`);
+		const extension = name.split('.').pop().toLowerCase();
+		const wanted = ['tif', 'tiff', 'eps'].includes(extension);
+		must(wanted, `${name}: PubMed Central asks for figures as high-resolution TIFF or EPS.`);
+		const bytes = facts.figures?.get(name);
+		if (!bytes?.length) must(false, `The image file ${name} has not been supplied.`);
+		else if (wanted) {
+			const eps = extension === 'eps';
+			must(eps ? isEps(bytes) : isTiff(bytes), `${name} is not really ${eps ? 'an EPS' : 'a TIFF'} file.`);
+			const resolution = eps ? null : tiffResolution(bytes);
+			// 300 dots per inch is the least accepted for photographs; drawings need more
+			if (resolution !== null) {
+				should(resolution >= 300,
+					`${name} states ${resolution} dots per inch; PubMed Central asks for at least 300, and more for line drawings.`);
+			}
+		}
+	}
+
+	const {pdf} = facts;
+	if (!pdf) should(false, 'There is no matching PDF.');
+	else if (pdf !== true) {
+		must(isPdf(pdf), 'The matching file is not a PDF.');
+		if (isPdf(pdf)) {
+			should(new TextDecoder('latin1').decode(pdf).includes('pdfaid'),
+				'The PDF does not say that it is PDF/A, which PubMed Central prefers.');
+		}
+	}
+	return found.filter((f, i) => found.findIndex((g) => g.message === f.message) === i);
+}
+
+/**
+ * One zip for one article: no folders, the XML and PDF sharing a name, and the
+ * image files under the names the XML calls them.
+ * @param {object} data journal, article, notice (for a notice's package), xml,
+ *   pdf (bytes, or null), figures (Map of name in the XML to bytes)
+ * @returns {{name: string, bytes: Uint8Array, files: string[],
+ *   problems: {level: 'must'|'should', message: string}[]}}
+ */
+export function pmcPackage({journal, article, notice, xml, pdf = null, figures = new Map()}) {
+	const base = packageName(journal, article, notice);
+	const files = new Map([[`${base}.xml`, xml]]);
+	// Only a real PDF is put under a PDF's name
+	if (pdf && isPdf(pdf)) files.set(`${base}.pdf`, pdf);
+	const {root} = readXml(xml);
+	for (const graphic of every(root, 'graphic').concat(every(root, 'inline-graphic'))) {
+		const name = graphic.attributes['xlink:href'] ?? '';
+		const bytes = figures.get(name);
+		if (!bytes?.length) continue;
+		if (!SAFE_NAME.test(name) || files.has(name)) throw new Error(`“${name}” cannot be used as a file name`);
+		files.set(name, bytes);
+	}
+	return {name: `${base}.zip`, bytes: zip(files), files: [...files.keys()],
+		problems: pmcCheck(xml, {pdf, figures})};
+}

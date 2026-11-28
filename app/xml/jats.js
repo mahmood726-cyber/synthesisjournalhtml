@@ -1,0 +1,460 @@
+// JATS Journal Publishing 1.3, the article XML that PubMed Central and many
+// indexes read. One file per article; a correction or retraction is a citable
+// article of its own. Built from the public record only: what is missing is
+// left out and listed in `problems`.
+import {escape, tidy, element, holding, dateParts, paragraphsOf, abstractParts, keywordsOf, authorsOf,
+	nameParts, doiOf, orcidOf, issnOf, publisherOf, kindOf, licenceOf, packageName, SAY} from './common.js';
+
+export const PUBLIC_ID = '-//NLM//DTD JATS (Z39.96) Journal Publishing DTD v1.3 20210610//EN';
+const DOCTYPE = `<!DOCTYPE article PUBLIC "${PUBLIC_ID}" "JATS-journalpublishing1-3.dtd">`;
+const ID = /^[a-z][a-z0-9]{0,15}$/;
+const LINK = /^(https?:\/\/|mailto:)[^\s"<>]+$/i;
+const EXTENSION = /^[a-z0-9]{1,5}$/;
+
+/** Elements one to a line */
+const lines = (...parts) => parts.flat(Infinity).filter(Boolean).join('\n');
+const block = (name, parts, attributes) => {
+	const inner = lines(parts);
+	return inner ? element(name, `\n${inner}\n`, attributes) : '';
+};
+const paragraphs = (text) => paragraphsOf(text).map((p) => element('p', escape(p)));
+
+function journalMeta(journal, say) {
+	const {name, address} = publisherOf(journal);
+	if (!tidy(journal.slug)) say(SAY.noJournalId);
+	if (!tidy(journal.name)) say(SAY.noJournalName);
+	if (!issnOf(journal.issn)) say(SAY.noIssn);
+	if (!name) say(SAY.noPublisher);
+	return block('journal-meta', [
+		holding('journal-id', journal.slug, {'journal-id-type': 'publisher-id'}),
+		block('journal-title-group', [holding('journal-title', journal.name)]),
+		// The journal is published here, on line
+		holding('issn', issnOf(journal.issn), {'publication-format': 'electronic'}),
+		name && block('publisher', [holding('publisher-name', name), holding('publisher-loc', address)]),
+	]);
+}
+
+function nameXml(parts, say) {
+	const {kind, name, family, given} = parts;
+	if (kind === 'both' || kind === 'single') {
+		if (!name.toLocaleLowerCase().includes(family.toLocaleLowerCase())) {
+			say(`The family name recorded for ${name} does not appear in the name; check it.`);
+		}
+		return element('name', holding('surname', family) + holding('given-names', given));
+	}
+	if (kind === 'given-only') return element('name', holding('given-names', given), {'name-style': 'given-only'});
+	say(kind === 'no-given' ? SAY.noGiven(name) : SAY.unsplit(name));
+	return holding('string-name', name);
+}
+
+function contributors(article, say) {
+	const authors = authorsOf(article).filter((a) => tidy(a.name));
+	if (!authors.length) {
+		say(SAY.noAuthors);
+		return '';
+	}
+	const places = [...new Set(authors.map((a) => tidy(a.affiliation)).filter(Boolean))];
+	const numbered = places.length > 1;
+	if (!authors.some((a) => orcidOf(a.orcid))) say(SAY.noOrcid);
+	return block('contrib-group', [
+		authors.map((a) => {
+			const at = places.indexOf(tidy(a.affiliation)) + 1;
+			return element('contrib', [
+				orcidOf(a.orcid) ? element('contrib-id', `https://orcid.org/${orcidOf(a.orcid)}`, {'contrib-id-type': 'orcid'}) : '',
+				nameXml(nameParts(a), say),
+				at ? element('xref', numbered ? String(at) : '', {'ref-type': 'aff', rid: `aff-${at}`}) : '',
+			].join(''), {'contrib-type': 'author'});
+		}),
+		// As the author wrote it; it is not taken apart into institution and country
+		places.map((place, i) => element('aff', (numbered ? element('label', String(i + 1)) : '') + escape(place),
+			{id: `aff-${i + 1}`})),
+	]);
+}
+
+function dated(name, date, attributes) {
+	return element(name, element('day', date.day) + element('month', date.month) + element('year', date.year),
+		{...attributes, 'iso-8601-date': date.iso});
+}
+
+function publicationDate(value, say) {
+	const date = dateParts(value);
+	if (!date) {
+		say(SAY.noDate);
+		return '';
+	}
+	return dated('pub-date', date, {'date-type': 'pub', 'publication-format': 'electronic'});
+}
+
+/** Volume, issue and pages, or the article number (written e0123) */
+function place(record, say) {
+	const first = tidy(record.first_page);
+	const last = tidy(record.last_page);
+	if (!tidy(record.volume)) say(SAY.noVolume);
+	if (!tidy(record.issue)) say(SAY.noIssue);
+	const number = tidy(record.elocation_id) || (!last && /^e\d{3,}$/i.test(first) ? first : '');
+	if (!number && !first) say(SAY.noPages);
+	if (tidy(record.volume) && /\bvol/i.test(record.volume)) {
+		say('The volume holds a word such as “vol”; PubMed Central asks for the number alone.');
+	}
+	return [holding('volume', record.volume), holding('issue', record.issue),
+		number ? holding('elocation-id', number)
+			: first ? holding('fpage', first) + holding('lpage', last) : ''];
+}
+
+/**
+ * @param {object} p licence (as recorded), holder (who holds copyright, as the
+ *   journal states it), statement (a whole copyright statement), date
+ */
+function permissions({licence, holder, statement, date}, say) {
+	const year = dateParts(date)?.year;
+	const written = tidy(statement) || (tidy(holder) && year ? `© ${year} ${tidy(holder)}` : '');
+	if (!written) say(SAY.noCopyright);
+	const found = licenceOf(licence);
+	if (!found.text) say(SAY.noLicence);
+	else if (found.unversioned) say(SAY.noLicenceVersion);
+	else if (!found.url) say(SAY.noLicenceAddress);
+	let words = '';
+	if (found.url) {
+		const link = element('ext-link', escape(found.url), {'ext-link-type': 'uri', 'xlink:href': found.url});
+		words = found.text.startsWith('http') ? `This article is published under the licence at ${link}.`
+			: `This article is published under the licence ${escape(found.text)}, ${link}.`;
+	} else if (found.text) {
+		words = `Licence: ${escape(found.text)}`;
+	}
+	return block('permissions', [
+		holding('copyright-statement', written),
+		written && year ? element('copyright-year', year) : '',
+		written ? holding('copyright-holder', holder) : '',
+		found.text && block('license', [
+			found.url ? element('ali:license_ref', escape(found.url)) : '',
+			element('license-p', words),
+		], {'license-type': found.creative ? 'open-access' : null, 'xlink:href': found.url}),
+	]);
+}
+
+function abstractXml(text, say) {
+	const parts = abstractParts(text);
+	if (!parts.length) {
+		say(SAY.noAbstract);
+		return '';
+	}
+	return block('abstract', parts.map((p) => (p.label
+		? element('sec', element('title', escape(p.label)) + element('p', escape(p.text)))
+		: element('p', escape(p.text)))));
+}
+
+/** Turns the full text into the body and reference list; anything unsound is reported */
+function fullTextXml(fullText, {base, graphics, say}) {
+	const list = (value) => (Array.isArray(value) ? value.filter((x) => x && typeof x === 'object') : []);
+	const sections = list(fullText?.sections);
+	const references = list(fullText?.references).filter((r) => tidy(r.text));
+	if (references.length < list(fullText?.references).length) say('A reference without any text was left out.');
+
+	// Everything that can be pointed at, found first so that mentions can be checked
+	const used = new Set();
+	const idOf = new Map();
+	const claim = (thing, what) => {
+		if (!ID.test(thing.id ?? '') || used.has(thing.id)) {
+			say(`${what} has an unusable or repeated identifier, so nothing can point to it.`);
+			return;
+		}
+		used.add(thing.id);
+		idOf.set(thing, thing.id);
+	};
+	const targets = new Map();
+	for (const section of sections) {
+		claim(section, 'A section');
+		for (const b of list(section.blocks)) {
+			if (b.type !== 'table' && b.type !== 'figure') continue;
+			claim(b, tidy(b.label) || `A ${b.type}`);
+			if (idOf.has(b)) targets.set(b.id, {type: b.type === 'table' ? 'table' : 'fig', label: tidy(b.label)});
+		}
+	}
+	const numbers = new Map();
+	references.forEach((r, i) => {
+		claim(r, `Reference ${i + 1}`);
+		if (idOf.has(r)) numbers.set(r.id, i + 1);
+	});
+
+	const inline = (content) => list(content).map((item) => {
+		if (Array.isArray(item.cite)) {
+			const cited = item.cite.filter((id) => numbers.has(id));
+			if (cited.length < item.cite.length) say('The text cites a reference that is not in the list.');
+			return cited.length ? `[${cited.map((id) => element('xref', String(numbers.get(id)),
+				{'ref-type': 'bibr', rid: id})).join(', ')}]` : '';
+		}
+		if (item.ref !== undefined) {
+			const target = targets.get(item.ref);
+			if (!target) {
+				say('The text mentions a table or figure that is not there.');
+				return '';
+			}
+			return element('xref', escape(target.label || item.ref), {'ref-type': target.type, rid: item.ref});
+		}
+		let out = escape(item.text);
+		if (!out) return '';
+		for (const [mark, name] of [['sub', 'sub'], ['sup', 'sup'], ['italic', 'italic'], ['bold', 'bold']]) {
+			if (item[mark]) out = element(name, out);
+		}
+		if (item.link !== undefined) {
+			if (!LINK.test(item.link)) say('A link that is not a web or e-mail address was left as plain words.');
+			else {
+				out = element('ext-link', out, {'ext-link-type': /^mailto:/i.test(item.link) ? 'email' : 'uri',
+					'xlink:href': item.link});
+			}
+		}
+		return out;
+	}).join('');
+
+	const paragraph = (content) => {
+		const inner = inline(content);
+		return inner.trim() ? element('p', inner) : '';
+	};
+	const caption = (content) => block('caption', [paragraph(content)]);
+
+	const table = (b) => {
+		const rows = (group, cell) => (Array.isArray(group) ? group : []).map((row) => {
+			const cells = list(row).map((c) => {
+				const span = (n) => (Number.isInteger(n) && n > 1 && n <= 1000 ? n : null);
+				return element(cell, inline(c.content), {colspan: span(c.colspan), rowspan: span(c.rowspan)});
+			});
+			return cells.length ? element('tr', cells.join('')) : '';
+		}).filter(Boolean);
+		const head = rows(b.head, 'th');
+		const body = rows(b.body, 'td');
+		if (!head.length && !body.length) say(`${tidy(b.label) || 'A table'} has no rows.`);
+		return block('table-wrap', [
+			holding('label', b.label),
+			caption(b.caption),
+			// A table needs a body, so rows given only as headings become one
+			body.length ? block('table', [block('thead', head), block('tbody', body)])
+				: head.length ? block('table', [block('tbody', head)]) : '',
+			block('table-wrap-foot', [paragraph(b.notes)]),
+		], {id: idOf.get(b)});
+	};
+
+	const figure = (b) => {
+		const label = tidy(b.label) || 'A figure';
+		const given = idOf.has(b) ? graphics.get(b.id) : null;
+		const kept = /\.([A-Za-z0-9]{1,5})$/.exec(b.file ?? '')?.[1];
+		const extension = String(given ?? kept ?? '').toLowerCase();
+		const file = idOf.has(b) && EXTENSION.test(extension) ? `${base}-${b.id}.${extension}` : null;
+		if (!file) say(`${label} has no image file.`);
+		else if (!['tif', 'tiff', 'eps'].includes(extension)) {
+			say(`${label} is a ${extension.toUpperCase()} file; PubMed Central asks for high-resolution TIFF or EPS.`);
+		}
+		if (!tidy(b.alt)) say(`${label} has no description for people who cannot see it.`);
+		return block('fig', [
+			holding('label', b.label),
+			caption(b.caption),
+			holding('alt-text', b.alt),
+			file ? element('graphic', '', {'xlink:href': file}) : '',
+		], {id: idOf.get(b)});
+	};
+
+	let written = 0;
+	const blockXml = (b) => {
+		let out = '';
+		if (b.type === 'paragraph') out = paragraph(b.content);
+		else if (b.type === 'list') {
+			out = block('list', (Array.isArray(b.items) ? b.items : []).map((item) => {
+				const p = paragraph(item);
+				return p ? element('list-item', p) : '';
+			}), {'list-type': b.ordered ? 'order' : 'bullet'});
+		} else if (b.type === 'table') out = table(b);
+		else if (b.type === 'figure') out = figure(b);
+		else say('A part of the text of an unknown kind was left out.');
+		if (out) written += 1;
+		return out;
+	};
+
+	// Sections of lower levels sit inside the one above them
+	const roots = [];
+	const open = [];
+	for (const section of sections) {
+		const level = [1, 2, 3].includes(section.level) ? section.level : 1;
+		while (open.length && open.at(-1).level >= level) open.pop();
+		const node = {section, level, inner: []};
+		(open.length ? open.at(-1).inner : roots).push(node);
+		open.push(node);
+	}
+	const sectionXml = ({section, inner}) => {
+		const parts = lines(list(section.blocks).map(blockXml), inner.map(sectionXml));
+		const title = holding('title', section.title);
+		if (!title && !parts) return '';
+		// The format asks every section for a heading, even an empty one
+		if (!title) say('A section of the text has no heading.');
+		return block('sec', [title || element('title'), parts], {id: idOf.get(section)});
+	};
+	// Opening words under no heading need no section around them
+	let first = 0;
+	while (first < roots.length && !tidy(roots[first].section.title) && !roots[first].inner.length) first += 1;
+	const body = block('body', [roots.slice(0, first).map((n) => list(n.section.blocks).map(blockXml)),
+		roots.slice(first).map(sectionXml)]);
+
+	const citation = (r) => {
+		let text = escape(tidy(r.text));
+		const mark = (type, value) => {
+			if (!value) return;
+			const tagged = element('pub-id', escape(value), {'pub-id-type': type});
+			// Where the words already hold the identifier it is marked there, not repeated
+			const at = text.indexOf(escape(value));
+			text = at >= 0 && !text.slice(0, at).includes('<pub-id')
+				? text.slice(0, at) + tagged + text.slice(at + escape(value).length) : `${text} ${tagged}`;
+		};
+		mark('doi', doiOf(r.doi));
+		mark('pmid', /^\d{1,9}$/.test(r.pmid ?? '') ? r.pmid : null);
+		return element('mixed-citation', text);
+	};
+
+	const refList = references.length ? block('ref-list', [
+		element('title', 'References'),
+		references.map((r, i) => element('ref', element('label', String(i + 1)) + citation(r), {id: idOf.get(r)})),
+	]) : '';
+
+	return {body: written ? body : '', refList, acknowledgements: fullText?.acknowledgements};
+}
+
+function whole({type, front, body, back, language}) {
+	const lang = /^[a-z]{2,3}$/.test(language ?? '') ? language : null;
+	const root = block('article', [front, body, back], {
+		'xmlns:xlink': 'http://www.w3.org/1999/xlink', 'xmlns:ali': 'http://www.niso.org/schemas/ali/1.0/',
+		'article-type': type, 'dtd-version': '1.3', 'xml:lang': lang});
+	return `<?xml version="1.0" encoding="UTF-8"?>\n${DOCTYPE}\n${root}\n`;
+}
+
+/** The tables and figures of a full text that need image files */
+export const figuresOf = (fullText) => (fullText?.sections ?? [])
+	.flatMap((s) => s.blocks ?? []).filter((b) => b.type === 'figure' && ID.test(b.id ?? ''));
+
+/**
+ * @param {object} data
+ * @param {object} data.journal  the journal record; `copyright_holder` and
+ *   `language` are used if given
+ * @param {object} data.article  the public record
+ * @param {object} [data.fullText]  see docs/fulltext-model.md
+ * @param {object[]} [data.notices]  the article's corrections and retractions
+ * @param {Map<string, string>} [data.graphics]  figure id to the extension of the
+ *   image file that will be sent with it
+ * @returns {{xml: string, problems: string[]}}
+ */
+export function jatsArticle({journal, article, fullText = article.full_text, notices = [], graphics = new Map()}) {
+	const problems = new Set();
+	const say = (message) => problems.add(message);
+	const base = packageName(journal, article);
+
+	const kind = kindOf(article);
+	if (!tidy(article.section)) say(SAY.noHeading);
+	else if (!kind.known) say(SAY.unknownKind);
+	if (!tidy(article.title)) say(SAY.noTitle);
+	if (!doiOf(article.doi)) say(SAY.noDoi);
+	if (!dateParts(article.received_on)) say(SAY.noReceived);
+	if (!dateParts(article.accepted_on)) say(SAY.noAccepted);
+	const keywords = keywordsOf(article);
+	if (!keywords.length) say(SAY.noKeywords);
+	const competing = paragraphs(article.competing_interests);
+	if (!competing.length) say(SAY.noCompeting);
+	const funding = paragraphsOf(article.funding).join(' ');
+	if (!funding) say(SAY.noFunding);
+
+	const journalXml = journalMeta(journal, say);
+	const history = [['received', article.received_on], ['accepted', article.accepted_on]]
+		.map(([type, value]) => [type, dateParts(value)]).filter(([, date]) => date)
+		.map(([type, date]) => dated('date', date, {'date-type': type}));
+	const meta = block('article-meta', [
+		holding('article-id', article.submission_id, {'pub-id-type': 'publisher-id'}),
+		holding('article-id', doiOf(article.doi), {'pub-id-type': 'doi'}),
+		tidy(article.section) && block('article-categories', [
+			block('subj-group', [holding('subject', article.section)], {'subj-group-type': 'heading'})]),
+		block('title-group', [element('article-title', escape(tidy(article.title)))]),
+		contributors(article, say),
+		publicationDate(article.published_at, say),
+		place(article, say),
+		block('history', history),
+		permissions({licence: article.licence, holder: article.copyright_holder ?? journal.copyright_holder,
+			statement: article.copyright_statement, date: article.published_at}, say),
+		abstractXml(article.abstract, say),
+		keywords.length && block('kwd-group', keywords.map((word) => holding('kwd', word)), {'kwd-group-type': 'author'}),
+		funding && block('funding-group', [element('funding-statement', escape(funding))]),
+	]);
+
+	const text = fullText ? fullTextXml(fullText, {base, graphics, say}) : {body: '', refList: ''};
+	if (!text.body) say(SAY.noText);
+	else if (!text.refList) say(SAY.noReferences);
+	const back = block('back', [
+		block('ack', paragraphsOf(text.acknowledgements).length
+			? [element('title', 'Acknowledgements'), paragraphs(text.acknowledgements)] : []),
+		competing.length && block('fn-group', [block('fn', competing, {'fn-type': 'coi-statement', id: 'fn-coi'})]),
+		text.refList,
+	]);
+
+	for (const notice of notices.filter((n) => n.submission_id === article.submission_id)) {
+		say(`This article has a ${notice.kind} notice dated ${dateParts(notice.published_at)?.iso ?? '(no date)'}: `
+			+ 'send the notice’s own file as well.');
+	}
+
+	return {
+		xml: whole({type: kind.jats, front: block('front', [journalXml, meta]), body: text.body, back,
+			language: journal.language}),
+		problems: [...problems],
+	};
+}
+
+const NOTICES = {correction: ['Correction', 'corrected-article', 'Corrected article'],
+	retraction: ['Retraction', 'retracted-article', 'Retracted article']};
+
+/**
+ * A correction or retraction as an article of its own, linked to the article it
+ * is about. Its authors, DOI, volume and pages are not recorded by the system.
+ * @param {object} data
+ * @param {string} [data.licence]  the licence the journal publishes notices under
+ * @returns {{xml: string, problems: string[]}}
+ */
+export function jatsNotice({journal, article, notice, licence = null}) {
+	if (!Object.hasOwn(NOTICES, notice.kind)) throw new Error('a notice is a correction or a retraction');
+	if (notice.submission_id !== article.submission_id) throw new Error('that notice is about another article');
+	const [heading, relation, about] = NOTICES[notice.kind];
+	const problems = new Set();
+	const say = (message) => problems.add(message);
+	say(SAY.noNoticeAuthors);
+	if (!doiOf(notice.doi)) say(SAY.noDoi);
+	const doi = doiOf(article.doi);
+	const first = tidy(article.first_page);
+	if (!doi && !(tidy(article.volume) && first)) {
+		say('The article it is about has no DOI and no volume and page, so the link to it may not be followed.');
+	}
+	const title = `${heading}: ${tidy(article.title)}`;
+	const journalXml = journalMeta(journal, say);
+	const meta = block('article-meta', [
+		holding('article-id', notice.id, {'pub-id-type': 'publisher-id'}),
+		holding('article-id', doiOf(notice.doi), {'pub-id-type': 'doi'}),
+		block('article-categories', [
+			block('subj-group', [element('subject', heading)], {'subj-group-type': 'heading'})]),
+		block('title-group', [element('article-title', escape(title))]),
+		publicationDate(notice.published_at, say),
+		place(notice, say),
+		permissions({licence: notice.licence ?? licence, holder: journal.copyright_holder,
+			date: notice.published_at}, say),
+		element('related-article', '', {id: 'ra-1', 'related-article-type': relation,
+			'ext-link-type': doi ? 'doi' : null, 'xlink:href': doi,
+			vol: tidy(article.volume), issue: tidy(article.issue), page: first}),
+	]);
+
+	// The article it is about, written out for a reader
+	const year = dateParts(article.published_at)?.year;
+	const where = [year, [tidy(article.volume), tidy(article.issue) && `(${tidy(article.issue)})`].filter(Boolean).join('')]
+		.filter(Boolean).join(';') + (first ? `:${first}${tidy(article.last_page) ? `–${tidy(article.last_page)}` : ''}` : '');
+	const stop = (value) => (/[.?!]$/.test(value) ? value : `${value}.`);
+	const cited = [authorsOf(article).map((a) => tidy(a.name)).join(', '), tidy(article.title), tidy(journal.name), where]
+		.filter(Boolean).map(stop).join(' ');
+	const words = paragraphs(notice.body);
+	if (!words.length) say('The notice has no text.');
+	const body = block('body', [words,
+		element('p', `${about}: ${escape(cited)}${doi ? ` ${element('ext-link', escape(`https://doi.org/${doi}`),
+			{'ext-link-type': 'uri', 'xlink:href': `https://doi.org/${doi}`})}` : ''}`)]);
+	return {
+		xml: whole({type: notice.kind, front: block('front', [journalXml, meta]), body, back: '',
+			language: journal.language}),
+		problems: [...problems],
+	};
+}
