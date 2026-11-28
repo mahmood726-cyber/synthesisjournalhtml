@@ -23,10 +23,11 @@ const email = (name) => `${name.toLowerCase()}@example.org`;
 export const JOURNAL = id(100);
 export const OTHER_JOURNAL = id(101);
 
-async function schemaSql() {
-	const names = (await readdir(migrations)).filter((n) => n.endsWith('.sql')).sort();
+const wanted = async (test) => (await readdir(migrations)).filter((n) => n.endsWith('.sql') && test(n)).sort();
+const read = (name) => readFile(new URL(name, migrations), 'utf8');
+async function schemaSql(test = () => true) {
 	const parts = [await readFile(new URL('../db/local/hosted-shim.sql', here), 'utf8')];
-	for (const name of names) parts.push(await readFile(new URL(name, migrations), 'utf8'));
+	for (const name of await wanted(test)) parts.push(await read(name));
 	return parts;
 }
 
@@ -46,7 +47,25 @@ export async function freshSite({model = 'double_anonymous'} = {}) {
 	template ??= prepare();
 	const db = new PGlite({loadDataDir: await template});
 	await db.waitReady;
+	return peopled(db, model);
+}
 
+/**
+ * A journal made by the rules as they were before the file named `before`;
+ * update() then applies the rest, as updating an installed journal does.
+ */
+export async function oldSite(before) {
+	const db = new PGlite();
+	for (const sql of await schemaSql((n) => n < before)) await db.exec(sql);
+	const site = await peopled(db, 'double_anonymous');
+	site.update = async () => {
+		for (const name of await wanted((n) => n >= before)) await db.exec(await read(name));
+	};
+	return site;
+}
+
+/** Made-up people, two journals, and ways to act as each person */
+async function peopled(db, model) {
 	for (const [name, userId] of Object.entries(people)) {
 		await db.query('insert into auth.users (id, email) values ($1, $2)', [userId, email(name)]);
 	}
@@ -95,7 +114,51 @@ export async function freshSite({model = 'double_anonymous'} = {}) {
 		await upload(who, path, contents ?? `${kind} of ${paper}`);
 		return path;
 	};
-	return {db, run, call, count, email, upload, addFile, close: () => db.close()};
+	const site = {db, run, call, count, email, upload, addFile, close: () => db.close()};
+	/** Fills in what an author must before a version can be sent */
+	site.ready = async (who, paper) => {
+		// Anyone not yet named in parts is recorded as having only one name
+		await db.query(`update public.submission_authors set family_name = full_name
+			where submission_id = $1 and given_names is null and family_name is null`, [paper]);
+		await declare(site, who, paper);
+	};
+	/** States what an author must, then sends the manuscript */
+	site.send = async (who, paper) => {
+		await site.ready(who, paper);
+		return call(who, 'submit_submission', paper);
+	};
+	return site;
+}
+
+/** Complete, made-up statements for these authors */
+export const statements = (emails, changes = {}) => ({
+	ethics: {choice: 'not_required', text: 'No people or animals were studied.'},
+	data: {choice: 'no_data'}, ai: {choice: 'none'}, trial: {choice: 'not_a_trial'}, funding: {choice: 'none'},
+	acknowledgements: '', corresponding: emails[0],
+	contributions: Object.fromEntries(emails.map((e) => [e, ['writing-original-draft']])),
+	checklist: ['original', 'approved', 'anonymised'], ...changes,
+});
+
+export async function declare(site, who, paper, changes) {
+	const {rows} = await site.db.query(
+		`select email from public.submission_authors
+		 where submission_id = $1 and email is not null order by position`, [paper]);
+	await site.call(who, 'declare_statements', paper,
+		JSON.stringify(statements(rows.map((r) => r.email), changes)));
+}
+
+/** The same through a store, as the screens do it */
+export async function statementsVia(store, paper, changes) {
+	const authors = await store.select('submission_authors', {submission_id: paper});
+	if (authors.some((a) => !a.given_names && !a.family_name)) {
+		const [kept] = await store.select('statements', {submission_id: paper});
+		await store.rpc('describe_submission', {p_submission: paper,
+			p_competing: kept?.competing_interests ?? '', p_funding: kept?.funding ?? '',
+			p_authors: JSON.stringify(authors.map((a) => ({email: a.email, affiliation: a.affiliation, orcid: a.orcid,
+				...(a.given_names || a.family_name ? {} : {family_name: a.full_name})})))});
+	}
+	await store.rpc('declare_statements', {p_submission: paper, p_statements: JSON.stringify(
+		statements(authors.sort((a, b) => a.position - b.position).map((a) => a.email), changes))});
 }
 
 export const tomorrow = () => new Date(Date.now() + 86400000).toISOString().slice(0, 10);
@@ -113,7 +176,7 @@ export async function submitted(site) {
 	);
 	await site.addFile('author', paper, 'manuscript');
 	await site.addFile('author', paper, 'anonymised_manuscript');
-	await call('author', 'submit_submission', paper);
+	await site.send('author', paper);
 	return paper;
 }
 

@@ -15,7 +15,8 @@ part, so nothing here shows it is faster or easier.
 |---|---|---|---|---|
 | Install | PHP, database, web server | Python/Django, database, web server | Partly | One folder on Windows (double-click) or one command on a Linux server with HTTPS; tested by machine, not yet by an outside user or a real domain |
 | Sign-in | Yes | Yes | Partly | Passwords and one-time links (e-mailed links or codes on Supabase); no second factor |
-| Submission with metadata | Yes | Yes | Yes | Fixed fields; no custom metadata |
+| Submission with metadata | Yes | Yes | Yes | Fixed fields; no custom metadata. Statements (ethics, data, AI use, trial, funders and grants, CRediT), cover letter, suggested and opposed reviewers |
+| Finding reviewers | Interests listed | Not seen in the page read | Partly | Ranked by own expertise keywords, work in hand and timeliness, with reasons; no outside reviewer database |
 | Revision rounds | Yes | Yes | Yes | |
 | Anonymity models | Three | Four | Partly | Three kinds, fixed when the journal is set up; no screen changes it |
 | Reviewer joins by one-click link | Yes (optional) | Yes (default) | Partly | An invitation link makes the account and lists the reviewer; accepting a review is a further step |
@@ -23,6 +24,7 @@ part, so nothing here shows it is faster or easier.
 | Custom review forms | Yes | Yes | Partly | Added questions (text, yes/no, score), one form per journal |
 | Conflicts of interest | Partly (statements) | Partly (statements) | Yes | Statements, plus enforced recusal of editors and reviewers. Editor recusal handling was not found in the other two |
 | Handling editor | Yes, with auto-assign | Yes, with auto-assign | Partly | Manual only |
+| Desk check, decision letter wording, manuscript number | Not compared | Not compared | Yes | Four recorded questions; one letter per decision; number by year |
 | Copyediting and production stages | Yes | Yes | No | Not added: small journals can do this outside and upload the final file |
 | Published formats | PDF, HTML, XML, others | PDF, HTML, JATS | Partly | One file per article; no HTML full text or JATS |
 | Issues | Yes | Yes | Partly | Issue pages made from volume and issue numbers, with title and description; no scheduling of future issues |
@@ -32,7 +34,7 @@ part, so nothing here shows it is faster or easier.
 | OAI-PMH | Yes | Yes | Partly | Dublin Core only, no sets; passes the protocol’s schema; never harvested by a real index. Self-contained server only |
 | DOAJ export | Yes | Plugin | Partly | Builds an article file to upload by hand; passes DOAJ’s schema; never uploaded to DOAJ |
 | ORCID | Verified sign-in | Verified sign-in | Partly | Typed in, not verified |
-| ROR, CRediT, funding | Mostly yes | Yes | Partly | Free-text affiliation and funding |
+| ROR, CRediT, funding | Mostly yes | Yes | Partly | CRediT roles, funder names and grant numbers; affiliation is free text and no ROR or funder identifiers |
 | Multilingual and right-to-left | Yes | Partly | **No** | Right-to-left layout preview only; English text |
 | Usage statistics | Yes | Yes | Partly | Page views and downloads per article, self-contained server only; not COUNTER |
 | Import from another system | Yes | Includes an OJS importer | Partly | Published articles from OJS 3.3–3.5 export files, with old article links redirected. Not reviews, users or unpublished work |

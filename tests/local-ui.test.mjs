@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
 import {start} from '../server/main.mjs';
+import {fillStatements} from './ui-statements.mjs';
 
 const PASSWORD = 'a long made-up password';
 let folder;
@@ -115,6 +116,7 @@ test('the author submits a manuscript', async () => {
 	await page.getByLabel('Competing interests').fill('None');
 	await page.locator('input[name="manuscript"]').setInputFiles(path.join(folder, 'full.txt'));
 	await page.locator('input[name="anonymised"]').setInputFiles(path.join(folder, 'blind.txt'));
+	await fillStatements(page);
 	await page.getByRole('button', {name: 'Check and submit'}).click();
 	await page.locator('#yes').click();
 	await message(page, 'Submitted.');

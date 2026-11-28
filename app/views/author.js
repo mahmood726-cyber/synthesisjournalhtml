@@ -2,6 +2,9 @@ import {h, field, track, statusMark, empty, day, NEXT, turn, goTo, step} from '.
 import {fileList, addFile, readFile, KIND, ACCEPT} from './files.js';
 import {classFields} from './classify.js';
 import {discussion} from './discussion.js';
+import {noteFields, latestNotes, notesView} from './notes.js';
+import {statementFields, authorStatementFields, readAuthor, authorsPart, checklistFields, statementList,
+	statementsFor} from './statements.js';
 
 async function myPapers({store, journal}) {
 	const mine = await store.select('submission_authors', {user_id: store.userId});
@@ -29,7 +32,7 @@ export async function authorHome(ctx) {
 				statusMark(s.shown),
 				turn(WHOSE[s.shown]),
 				s.shown !== 'draft' && track(s.shown),
-				h('p', {class: 'muted'}, NEXT[s.shown])))),
+				h('p', {class: 'muted'}, s.manuscript_number && `Manuscript ${s.manuscript_number}. `, NEXT[s.shown])))),
 	];
 }
 
@@ -39,13 +42,34 @@ const BLIND_HINT = 'Reviewers see only this copy. Remove names from the text, th
 
 const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
-const PARTS_HINT = 'Indexes such as PubMed ask for a name in two parts. A person with only one name puts it as the family name.';
+const PARTS_HINT = 'Indexes such as PubMed ask for a name in two parts, and we never guess them. Tick the box for a person who has only one name.';
 /** The boxes for a name in parts; `whose` names the person where several are listed */
-const nameBoxes = (prefix, whose = '', values = {}) => [
-	field(`Given names${whose} (optional)`, h('input', {name: `${prefix}Given`, maxlength: 200, dir: 'auto',
-		value: values.given_names ?? ''})),
-	field(`Family name${whose} (optional)`, h('input', {name: `${prefix}Family`, maxlength: 200, dir: 'auto',
-		value: values.family_name ?? ''}))];
+function nameBoxes(prefix, whose = '', values = {}) {
+	const given = h('input', {name: `${prefix}Given`, maxlength: 200, dir: 'auto', value: values.given_names ?? ''});
+	const family = h('input', {name: `${prefix}Family`, maxlength: 200, dir: 'auto', value: values.family_name ?? ''});
+	const whole = String(values.full_name ?? '').trim();
+	const only = h('input', {type: 'checkbox', name: `${prefix}Single`, checked: Boolean(whole)
+		&& [values.family_name, values.given_names].includes(whole) && !(values.family_name && values.given_names)});
+	const parts = [field(`Given names${whose}`, given), field(`Family name${whose}`, family)];
+	// Kept on the box so that text put back by the browser can show the same
+	only.update = () => {
+		for (const [i, control] of [given, family].entries()) {
+			parts[i].hidden = only.checked;
+			control.required = !only.checked;
+		}
+	};
+	only.addEventListener('change', only.update);
+	only.update();
+	return [parts, h('label', {class: 'check'}, only, `Only one name${whose}`)];
+}
+const refreshNames = (form) => form.querySelectorAll('input[name$="Single"]').forEach((box) => box.update());
+
+/** The parts as the boxes of one person hold them; a single name is kept whole */
+function partsOf(box, fullName) {
+	const get = (end) => box.querySelector(`input[name$="${end}"]`);
+	return get('Single').checked ? {given_names: '', family_name: fullName.trim()}
+		: {given_names: get('Given').value, family_name: get('Family').value};
+}
 
 const part = (title, ...fields) => h('div', {class: 'group'}, h('h2', {}, title), fields);
 
@@ -64,6 +88,7 @@ export async function newPaper(ctx) {
 			nameBoxes('co'),
 			field('Affiliation (optional)', h('input', {name: 'coAffiliation', maxlength: 300, dir: 'auto'})),
 			field('ORCID (optional)', h('input', {name: 'coOrcid'})),
+			authorStatementFields('this co-author'),
 			h('button', {type: 'button', class: 'quiet', onclick: () => {
 				row.remove();
 				renumber();
@@ -76,6 +101,19 @@ export async function newPaper(ctx) {
 	};
 	const add = h('button', {type: 'button', class: 'quiet', onclick: () => addRow({focus: true})},
 		'Add a co-author');
+	const me = h('div', {class: 'me'},
+		field('Your name as it should appear', h('input', {name: 'myName', required: true, maxlength: 200, dir: 'auto', value: ctx.person.name}),
+			'You are listed first. Any writing system is fine.'),
+		h('div', {class: 'pair'}, nameBoxes('my', ' of yours')),
+		h('p', {class: 'muted'}, PARTS_HINT),
+		h('div', {class: 'pair'},
+			field('Your affiliation (optional)', h('input', {name: 'myAffiliation', maxlength: 300, dir: 'auto'})),
+			field('Your ORCID (optional)', h('input', {name: 'myOrcid', placeholder: '0000-0000-0000-0000'}))),
+		authorStatementFields('you', {corresponding: true}));
+	const stated = statementFields(null, {funders: ctx.savedDraft('new-submission').funderName?.length,
+		interests: [competingField(), fundingField()]});
+	const checklist = checklistFields(ctx.journal.review_model);
+	const notes = noteFields(null, '', ctx.savedDraft('new-submission'));
 
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
@@ -94,6 +132,15 @@ export async function newPaper(ctx) {
 			if (same(full.bytes, blind.bytes)) {
 				throw new Error('the two files are identical; the second must have all names removed');
 			}
+			const boxes = [me, ...rows.children];
+			const people = boxes.map((box, i) => ({
+				email: i ? coauthors[i - 1].email : ctx.person.email,
+				name: i ? coauthors[i - 1].name : myName, ...readAuthor(box)}));
+			const names = boxes.map((box, i) => partsOf(box, people[i].name));
+			requireRoles(people);
+			const statements = JSON.stringify({...stated.read(form), ...authorsPart(people),
+				checklist: checklist.read(form)});
+			const toEditor = notes.empty() ? null : notes.read();
 			const summary = [`Send “${data.get('title')}” to the journal?`,
 				`Authors: ${[myName, ...coauthors.map((c) => c.name)].join(', ')}.`,
 				`Manuscript: ${files[0].name}. Copy without names: ${files[1].name}.`,
@@ -106,11 +153,11 @@ export async function newPaper(ctx) {
 					await ctx.store.rpc('describe_submission', {p_submission: id,
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
 						p_authors: JSON.stringify([{email: ctx.person.email,
-							affiliation: data.get('myAffiliation'), orcid: data.get('myOrcid'),
-							given_names: data.get('myGiven'), family_name: data.get('myFamily')},
-						...coauthors.map((c, i) => ({email: c.email,
-							affiliation: data.getAll('coAffiliation')[i], orcid: data.getAll('coOrcid')[i],
-							given_names: data.getAll('coGiven')[i], family_name: data.getAll('coFamily')[i]}))])});
+							affiliation: data.get('myAffiliation'), orcid: data.get('myOrcid'), ...names[0]},
+						...coauthors.map((c, i) => ({email: c.email, affiliation: data.getAll('coAffiliation')[i],
+							orcid: data.getAll('coOrcid')[i], ...names[i + 1]}))])});
+					await ctx.store.rpc('declare_statements', {p_submission: id, p_statements: statements});
+					if (toEditor) await ctx.store.rpc('save_editor_notes', {p_submission: id, ...toEditor});
 				} catch (error) {
 					error.lead = 'Saved as a draft but not sent.';
 					location.hash = `#/author/${id}`;
@@ -141,73 +188,100 @@ export async function newPaper(ctx) {
 		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto'})),
 		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto'})),
 		kind.view),
-		part('Authors',
-		field('Your name as it should appear', h('input', {name: 'myName', required: true, maxlength: 200, dir: 'auto', value: ctx.person.name}),
-			'You are listed first. Any writing system is fine.'),
-		h('div', {class: 'pair'}, nameBoxes('my', ' of yours')),
-		h('p', {class: 'muted'}, PARTS_HINT),
-		h('div', {class: 'pair'},
-			field('Your affiliation (optional)', h('input', {name: 'myAffiliation', maxlength: 300, dir: 'auto'})),
-			field('Your ORCID (optional)', h('input', {name: 'myOrcid', placeholder: '0000-0000-0000-0000'}))),
-		rows,
-		add),
+		part('Authors', me, rows, add),
 		part('Statements',
-		field('Competing interests', h('textarea', {name: 'competing', rows: 2, required: true, maxlength: 5000, dir: 'auto'}),
-			'Published with the article. If there are none, write "None".'),
-		field('Funding (optional)', h('textarea', {name: 'funding', rows: 2, maxlength: 5000, dir: 'auto'}))),
+			h('p', {class: 'muted'}, 'These are published with the article. Reviewers do not see them.'),
+			stated.view),
 		part('Files',
 		field('Manuscript', fileInput('manuscript'), FILE_HINT),
 		field('Manuscript with names removed', fileInput('anonymised'), BLIND_HINT)),
+		part('For the editor (optional)', notes.view),
+		part('Before you send', checklist.view),
 		h('button', {type: 'submit'}, 'Check and submit'));
 	const earlier = ctx.savedDraft('new-submission').coName?.length ?? 0;
 	for (let i = 0; i < earlier; i++) addRow();
 	draft = ctx.keepDraft(form, 'new-submission');
+	stated.refresh();
+	refreshNames(form);
 	return [h('h1', {}, 'New submission'), form];
 }
 
-/** Affiliation and ORCID boxes for people already listed, plus the statements */
-function detailFields(authors, statement) {
-	return [
-		h('p', {class: 'muted'}, PARTS_HINT),
-		authors.map((a) => h('fieldset', {class: 'pair'}, h('legend', {dir: 'auto'}, a.full_name),
-			nameBoxes('author', ` of ${a.full_name}`, a),
-			field(`Affiliation of ${a.full_name} (optional)`,
-				h('input', {name: 'affiliation', maxlength: 300, dir: 'auto', value: a.affiliation ?? ''})),
-			field(`ORCID of ${a.full_name} (optional)`,
-				h('input', {name: 'orcid', value: a.orcid ?? '', placeholder: '0000-0000-0000-0000'})))),
-		field('Competing interests', h('textarea', {name: 'competing', rows: 2, required: true, maxlength: 5000, dir: 'auto',
-			value: statement?.competing_interests ?? ''}), 'Published with the article. If there are none, write "None".'),
-		field('Funding (optional)', h('textarea', {name: 'funding', rows: 2, maxlength: 5000, dir: 'auto',
-			value: statement?.funding ?? ''}), 'Published with the article.'),
-	];
+const competingField = (value) => field('Competing interests', h('textarea', {name: 'competing', rows: 2, required: true,
+	maxlength: 5000, dir: 'auto', value: value ?? ''}), 'Published with the article. If there are none, write "None".');
+const fundingField = (value) => field('Anything else about funding (optional)', h('textarea', {name: 'funding', rows: 2,
+	maxlength: 5000, dir: 'auto', value: value ?? ''}), 'For example, what the funders did. Published with the article.');
+
+function requireRoles(people) {
+	const idle = people.find((p) => !p.roles.length);
+	if (idle) throw new Error(`choose at least one contribution for ${idle.name}`);
 }
 
-const detailsOf = (data, authors) => JSON.stringify(authors.map((a, i) => ({email: a.email,
-	affiliation: data.getAll('affiliation')[i], orcid: data.getAll('orcid')[i],
-	given_names: data.getAll('authorGiven')[i], family_name: data.getAll('authorFamily')[i]})));
+/**
+ * Boxes for the people already listed, plus the statements.
+ * @param {object} [current]  the statements saved before
+ */
+function detailFields(ctx, authors, statement, current, key) {
+	const boxes = authors.map((a) => h('fieldset', {class: 'pair'}, h('legend', {dir: 'auto'}, a.full_name),
+		nameBoxes('author', ` of ${a.full_name}`, a),
+		field(`Affiliation of ${a.full_name} (optional)`,
+			h('input', {name: 'affiliation', maxlength: 300, dir: 'auto', value: a.affiliation ?? ''})),
+		field(`ORCID of ${a.full_name} (optional)`,
+			h('input', {name: 'orcid', value: a.orcid ?? '', placeholder: '0000-0000-0000-0000'})),
+		authorStatementFields(a.full_name, {roles: current?.contributions?.[a.email],
+			corresponding: current?.corresponding ? current.corresponding === a.email : a.position === 1})));
+	const stated = statementFields(current, {funders: ctx.savedDraft(key).funderName?.length,
+		interests: [competingField(statement?.competing_interests), fundingField(statement?.funding)]});
+	const people = () => authors.map((a, i) => ({email: a.email, name: a.full_name, ...readAuthor(boxes[i])}));
+	return {
+		view: [h('p', {class: 'muted'}, PARTS_HINT), boxes, stated.view],
+		refresh: (form) => {
+			stated.refresh();
+			refreshNames(form);
+		},
+		/** The authors' names, affiliations and ORCIDs, as the database takes them */
+		details: (data) => JSON.stringify(authors.map((a, i) => ({email: a.email,
+			affiliation: data.getAll('affiliation')[i], orcid: data.getAll('orcid')[i],
+			...partsOf(boxes[i], a.full_name)}))),
+		people,
+		/** The statements as the boxes now hold them */
+		statements: (form, more = {}) => JSON.stringify({...stated.read(form), ...authorsPart(people()), ...more}),
+	};
+}
 
 /** Keeps typed details through redraws; a change of authors starts them afresh */
 const detailsKey = (form, paper, authors) => `${form}.${paper.id}.${authors.map((a) => a.email).join(',')}`;
 
-function detailsForm(ctx, paper, authors, statement) {
+function detailsForm(ctx, paper, authors, statement, current, kept) {
 	let draft;
-	const save = () => {
+	const key = detailsKey('details', paper, authors);
+	const details = detailFields(ctx, authors, statement, current, key);
+	const saved = latestNotes(kept);
+	const notes = noteFields(saved, saved?.cover_letter, ctx.savedDraft(key));
+	const checklist = checklistFields(ctx.journal.review_model, current?.checklist);
+	const save = async () => {
 		const data = new FormData(form);
-		return ctx.store.rpc('describe_submission', {p_submission: paper.id,
-			p_authors: detailsOf(data, authors), p_competing: data.get('competing'),
+		await ctx.store.rpc('describe_submission', {p_submission: paper.id,
+			p_authors: details.details(data), p_competing: data.get('competing'),
 			p_funding: data.get('funding')});
+		await ctx.store.rpc('declare_statements', {p_submission: paper.id,
+			p_statements: details.statements(form, {checklist: checklist.read(form)})});
+		await ctx.store.rpc('save_editor_notes', {p_submission: paper.id, ...notes.read()});
 	};
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		ctx.attempt(save, {done: 'Details saved.', draft});
 	}},
-		detailFields(authors, statement),
-		h('button', {type: 'submit', class: 'quiet'}, 'Save author details'));
-	draft = ctx.keepDraft(form, detailsKey('details', paper, authors));
+		details.view,
+		notes.view,
+		checklist.view,
+		// Saved as far as it is filled in; sending asks for the rest
+		h('button', {type: 'submit', class: 'quiet', formnovalidate: true}, 'Save author details and statements'));
+	draft = ctx.keepDraft(form, key);
+	details.refresh(form);
 	return {form, save, draft: () => draft, view: [h('h2', {}, 'Author details and statements'), form]};
 }
 
-function draftEditor(ctx, paper, authors, files, statement, sections) {
+function draftEditor(ctx, paper, authors, files, statement, sections, current, kept) {
 	const id = paper.id;
 	const upload = (kind, hint) => {
 		const current = files.find((f) => f.kind === kind);
@@ -228,7 +302,7 @@ function draftEditor(ctx, paper, authors, files, statement, sections) {
 		field('Co-author name', h('input', {name: 'name', required: true, maxlength: 200, dir: 'auto'})),
 		field('Co-author e-mail', h('input', {name: 'email', type: 'email', required: true})),
 		h('button', {type: 'submit', class: 'quiet'}, 'Add co-author'));
-	const details = detailsForm(ctx, paper, authors, statement);
+	const details = detailsForm(ctx, paper, authors, statement, current, kept);
 	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
 	const classForm = h('form', {onsubmit: (event) => {
 		event.preventDefault();
@@ -267,9 +341,14 @@ function draftEditor(ctx, paper, authors, files, statement, sections) {
 		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }
 
-function revisionForm(ctx, paper, authors, statement, sections) {
+function revisionForm(ctx, paper, authors, statement, sections, current, kept) {
 	const id = paper.id;
 	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
+	const key = detailsKey('revision', paper, authors);
+	const details = detailFields(ctx, authors, statement, current, key);
+	// Who is suggested and opposed stays; a cover letter belongs to one version
+	const notes = noteFields(latestNotes(kept),
+		kept.find((n) => n.round === paper.round + 1)?.cover_letter, ctx.savedDraft(key));
 	let draft;
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
@@ -281,15 +360,21 @@ function revisionForm(ctx, paper, authors, statement, sections) {
 			if (same(full.bytes, blind.bytes)) {
 				throw new Error('the two files are identical; the second must have all names removed');
 			}
+			requireRoles(details.people());
+			const statements = details.statements(form);
+			const listed = details.details(data);
+			const toEditor = notes.read();
 			ctx.confirm(`Send the revised version of \u201c${data.get('title')}\u201d with ${files[0].name} and ${files[1].name}? You cannot change it after sending.`,
 				'Send revised version',
 				() => ctx.attempt(async () => {
 					await addFile(ctx.store, id, 'manuscript', files[0]);
 					await addFile(ctx.store, id, 'anonymised_manuscript', files[1]);
+					await ctx.store.rpc('declare_statements', {p_submission: id, p_statements: statements});
+					await ctx.store.rpc('save_editor_notes', {p_submission: id, ...toEditor});
 					await ctx.store.rpc('submit_revision', {p_submission: id, p_title: data.get('title'),
 						p_abstract: data.get('abstract'), p_response: data.get('response'),
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
-						p_authors: detailsOf(data, authors), ...chosen});
+						p_authors: listed, ...chosen});
 				}, {done: 'Revised version sent.', draft}));
 		}, {stay: true});
 	}},
@@ -298,11 +383,13 @@ function revisionForm(ctx, paper, authors, statement, sections) {
 		field('Your reply to the editor and reviewers', h('textarea', {name: 'response', rows: 8, required: true, maxlength: 50000, dir: 'auto'}),
 			'Reviewers read this too, so leave out your names. Say what you changed.'),
 		kind.view,
-		detailFields(authors, statement),
+		details.view,
 		field('Revised manuscript', fileInput('manuscript'), FILE_HINT),
 		field('Revised manuscript with names removed', fileInput('anonymised'), BLIND_HINT),
+		notes.view,
 		h('button', {type: 'submit'}, 'Check and send revision'));
-	draft = ctx.keepDraft(form, detailsKey('revision', paper, authors));
+	draft = ctx.keepDraft(form, key);
+	details.refresh(form);
 	return [h('h2', {}, 'Send your revised version'), form];
 }
 
@@ -315,10 +402,12 @@ export async function authorPaper(ctx, id) {
 	if (!paper) return [h('h1', {}, 'Manuscript not found'), h('a', {href: '#/author'}, 'Back to your manuscripts')];
 	const [statement] = await ctx.store.select('statements', {submission_id: id});
 	const replies = await ctx.store.select('revisions', {submission_id: id});
-	const [authors, files, feedback] = await Promise.all([
+	const [authors, files, feedback, declared, kept] = await Promise.all([
 		ctx.store.select('submission_authors', {submission_id: id}),
 		ctx.store.select('files', {submission_id: id}),
 		ctx.store.rpc('author_feedback', {p_submission: id}),
+		ctx.store.select('declarations', {submission_id: id}),
+		ctx.store.select('editor_notes', {submission_id: id}),
 	]);
 	authors.sort((a, b) => a.position - b.position);
 	const draft = paper.status === 'draft';
@@ -336,15 +425,22 @@ export async function authorPaper(ctx, id) {
 				: draft && h('button', {type: 'button', onclick: () => goTo('send')}, 'Go to the end'),
 		}),
 	];
-	const reference = h('p', {class: 'muted'}, `Started ${day(paper.created_at)}. Reference ${paper.id.slice(0, 8)}.`);
+	const reference = h('p', {class: 'muted'}, `Started ${day(paper.created_at)}. ${paper.manuscript_number
+		? `Manuscript ${paper.manuscript_number}` : `Reference ${paper.id.slice(0, 8)}`}.`);
 	if (draft) {
 		return [top, reference, h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
 			draftEditor(ctx, paper, authors, files, statement,
-				await ctx.store.select('sections', {journal_id: ctx.journal.id}))];
+				await ctx.store.select('sections', {journal_id: ctx.journal.id}),
+				statementsFor(declared, paper.round), kept)];
 	}
 	const work = [
 		h('p', {class: 'by', dir: 'auto'}, authors.map((a) => a.full_name).join(', ')),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
+		h('details', {}, h('summary', {}, 'The statements you sent'),
+			statementList(statementsFor(declared, paper.round), authors)),
+		notesView(kept.filter((n) => n.round <= paper.round))
+			&& h('details', {}, h('summary', {}, 'What you told the editor'),
+				notesView(kept.filter((n) => n.round <= paper.round))),
 		h('h2', {}, 'Decision and reviewer comments'),
 		feedback.length === 0
 			? empty('Nothing to show yet. Comments appear here when the editor decides.')
@@ -353,8 +449,9 @@ export async function authorPaper(ctx, id) {
 					? `Decision: ${DECISION[f.source.slice(10)]}` : f.source),
 				h('p', {class: 'prose', dir: 'auto'}, f.body))),
 		// What to change comes first; the form to send it follows
+		// Starts from what was saved for the new version, or what went with the last
 		revising && h('div', {id: 'revise'}, revisionForm(ctx, paper, authors, statement,
-			await ctx.store.select('sections', {journal_id: ctx.journal.id}))),
+			await ctx.store.select('sections', {journal_id: ctx.journal.id}), statementsFor(declared), kept)),
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),

@@ -361,7 +361,7 @@ describe('security review of 2026-11-28: queued messages', () => {
 			{name: 'R', email: site.email('reviewer2')}]));
 		await site.addFile('stranger', paper, 'manuscript');
 		await site.addFile('stranger', paper, 'anonymised_manuscript');
-		await site.call('stranger', 'submit_submission', paper);
+		await site.send('stranger', paper);
 		const check = async () => {
 			const {rows} = await site.db.query('select to_email, subject, body from public.messages');
 			const text = (address) => rows.filter((m) => m.to_email === address)

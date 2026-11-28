@@ -4,6 +4,7 @@
 // left out and listed in `problems`.
 import {escape, tidy, element, holding, dateParts, paragraphsOf, abstractParts, keywordsOf, authorsOf,
 	nameParts, doiOf, orcidOf, issnOf, publisherOf, kindOf, licenceOf, packageName, SAY} from './common.js';
+import {rolesOf, creditAddress, CREDIT_VOCABULARY, trialAddress} from '../statements.js';
 
 export const PUBLIC_ID = '-//NLM//DTD JATS (Z39.96) Journal Publishing DTD v1.3 20210610//EN';
 const DOCTYPE = `<!DOCTYPE article PUBLIC "${PUBLIC_ID}" "JATS-journalpublishing1-3.dtd">`;
@@ -56,19 +57,59 @@ function contributors(article, say) {
 	const places = [...new Set(authors.map((a) => tidy(a.affiliation)).filter(Boolean))];
 	const numbered = places.length > 1;
 	if (!authors.some((a) => orcidOf(a.orcid))) say(SAY.noOrcid);
-	return block('contrib-group', [
+	// Who readers write to, where the record says so
+	const writer = tidy(article.corresponding?.name) ? article.corresponding : null;
+	const writes = (a) => Boolean(writer) && a.corresponding === true;
+	const group = block('contrib-group', [
 		authors.map((a) => {
 			const at = places.indexOf(tidy(a.affiliation)) + 1;
 			return element('contrib', [
 				orcidOf(a.orcid) ? element('contrib-id', `https://orcid.org/${orcidOf(a.orcid)}`, {'contrib-id-type': 'orcid'}) : '',
 				nameXml(nameParts(a), say),
 				at ? element('xref', numbered ? String(at) : '', {'ref-type': 'aff', rid: `aff-${at}`}) : '',
-			].join(''), {'contrib-type': 'author'});
+				writes(a) ? element('xref', '', {'ref-type': 'corresp', rid: 'cor-1'}) : '',
+				// What this author did, in the words of the CRediT vocabulary
+				...rolesOf(a.roles).map(([key, term]) => element('role', escape(term), {vocab: 'credit',
+					'vocab-identifier': CREDIT_VOCABULARY, 'vocab-term': term,
+					'vocab-term-identifier': creditAddress(key)})),
+			].join(''), {'contrib-type': 'author', corresp: writes(a) ? 'yes' : null});
 		}),
 		// As the author wrote it; it is not taken apart into institution and country
 		places.map((place, i) => element('aff', (numbered ? element('label', String(i + 1)) : '') + escape(place),
 			{id: `aff-${i + 1}`})),
 	]);
+	const address = tidy(writer?.email);
+	const notes = writer && authors.some(writes) ? block('author-notes', [element('corresp',
+		`Corresponding author: ${escape(tidy(writer.name))}${address
+			? `, ${element('email', escape(address))}` : ''}`, {id: 'cor-1'})]) : '';
+	return [group, notes];
+}
+
+/** Funders and their grant numbers, then the statement in words */
+function fundingXml(article, statement) {
+	const funders = (Array.isArray(article.funders) ? article.funders : []).filter((f) => tidy(f?.name));
+	return block('funding-group', [
+		funders.map((f, i) => element('award-group', element('funding-source',
+			element('institution-wrap', element('institution', escape(tidy(f.name)))))
+			+ (f.grants ?? []).map((grant) => holding('award-id', grant)).join(''), {id: `award-${i + 1}`})),
+		statement ? element('funding-statement', escape(statement)) : '',
+	]);
+}
+
+/** A trial's registration, as the JATS reuse recommendations (JATS4R) tag it */
+function trialXml(trial) {
+	const registry = tidy(trial?.registry);
+	const number = tidy(trial?.number);
+	if (!registry || !number) return '';
+	return element('related-object', escape(`${registry}: ${number}`), {id: 'trial-1',
+		'source-type': 'clinical-trials-registry', 'source-id': registry, 'source-id-type': 'registry-name',
+		'document-id': number, 'document-id-type': 'clinical-trial-number', 'xlink:href': trialAddress(trial)});
+}
+
+/** A statement as a section of its own at the back */
+function statementXml(type, title, text) {
+	const words = paragraphs(text);
+	return words.length ? block('sec', [element('title', title), words], {'sec-type': type}) : '';
 }
 
 function dated(name, date, attributes) {
@@ -375,17 +416,24 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 		block('history', history),
 		permissions({licence: article.licence, holder: article.copyright_holder ?? journal.copyright_holder,
 			statement: article.copyright_statement, date: article.published_at}, say),
+		trialXml(article.trial),
 		abstractXml(article.abstract, say),
 		keywords.length && block('kwd-group', keywords.map((word) => holding('kwd', word)), {'kwd-group-type': 'author'}),
-		funding && block('funding-group', [element('funding-statement', escape(funding))]),
+		fundingXml(article, funding),
 	]);
 
 	const text = fullText ? fullTextXml(fullText, {base, graphics, say}) : {body: '', refList: ''};
 	if (!text.body) say(SAY.noText);
 	else if (!text.refList) say(SAY.noReferences);
+	// The full text's thanks, which an editor checked, before those on the record
+	const thanks = paragraphsOf(text.acknowledgements).length ? text.acknowledgements : article.acknowledgements;
 	const back = block('back', [
-		block('ack', paragraphsOf(text.acknowledgements).length
-			? [element('title', 'Acknowledgements'), paragraphs(text.acknowledgements)] : []),
+		block('ack', paragraphsOf(thanks).length
+			? [element('title', 'Acknowledgements'), paragraphs(thanks)] : []),
+		statementXml('data-availability', 'Data availability', article.data_availability),
+		statementXml('ethics-statement', 'Ethics approval and consent', article.ethics_statement),
+		statementXml('ai-statement', 'Use of artificial intelligence', article.ai_use),
+		statementXml('trial-registration', 'Trial registration', article.trial?.statement),
 		competing.length && block('fn-group', [block('fn', competing, {'fn-type': 'coi-statement', id: 'fn-coi'})]),
 		text.refList,
 	]);

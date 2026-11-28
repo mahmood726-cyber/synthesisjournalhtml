@@ -1,0 +1,146 @@
+// What an article states about itself: the words of the choices authors make, and
+// how the published statements are shown. No browser needed.
+
+/** The fourteen CRediT roles; the database keeps the same list */
+export const CREDIT = [
+	['conceptualization', 'Conceptualization'], ['data-curation', 'Data curation'],
+	['formal-analysis', 'Formal analysis'], ['funding-acquisition', 'Funding acquisition'],
+	['investigation', 'Investigation'], ['methodology', 'Methodology'],
+	['project-administration', 'Project administration'], ['resources', 'Resources'], ['software', 'Software'],
+	['supervision', 'Supervision'], ['validation', 'Validation'], ['visualization', 'Visualization'],
+	['writing-original-draft', 'Writing – original draft'],
+	['writing-review-editing', 'Writing – review & editing'],
+];
+export const CREDIT_VOCABULARY = 'https://credit.niso.org/';
+export const creditAddress = (role) => `${CREDIT_VOCABULARY}contributor-roles/${role}/`;
+/** The roles a record lists, in the standard order, as [key, term] */
+export const rolesOf = (roles) => (Array.isArray(roles) ? CREDIT.filter(([key]) => roles.includes(key)) : []);
+
+/** The choices offered for each statement */
+export const CHOICES = {
+	ethics: [['approved', 'An ethics committee approved the work'], ['not_required', 'Not applicable: approval was not needed']],
+	data: [['in_article', 'All data are in the article and its supplementary files'],
+		['repository', 'The data are in a repository'], ['on_request', 'The data are available on request'],
+		['not_shared', 'The data cannot be shared'], ['no_data', 'Not applicable: no new data were created or analysed']],
+	ai: [['none', 'No AI tools were used'], ['used', 'AI tools were used']],
+	trial: [['not_a_trial', 'Not applicable: this is not a clinical trial'], ['registered', 'A registered clinical trial'],
+		['not_registered', 'A clinical trial that was not registered']],
+	funding: [['none', 'No specific funding'], ['funded', 'The work was funded']],
+};
+
+/** Registries offered while typing; any other can be written */
+export const REGISTRIES = ['ClinicalTrials.gov', 'ISRCTN', 'EU Clinical Trials Register',
+	'Pan African Clinical Trials Registry', 'Clinical Trials Registry – India', 'Chinese Clinical Trial Registry',
+	'Australian New Zealand Clinical Trials Registry', 'Iranian Registry of Clinical Trials',
+	'Brazilian Clinical Trials Registry', 'UMIN Clinical Trials Registry'];
+
+export const CHECKLIST = {
+	original: 'This work has not been published and is not being considered elsewhere.',
+	approved: 'Every author has read this version, approves it and agrees to be listed.',
+	anonymised: 'The second file has no names, affiliations or other details that identify the authors, in its text or its properties.',
+};
+export const checklistFor = (model) => (model === 'double_anonymous' ? ['original', 'approved', 'anonymised']
+	: ['original', 'approved']);
+
+const tidy = (value) => String(value ?? '').trim();
+const wordsOf = (kind, choice) => CHOICES[kind].find(([key]) => key === choice)?.[1] ?? '';
+
+/** The web page of a registration, only where the registry and number settle it */
+export function trialAddress(trial) {
+	const number = tidy(trial?.number);
+	return /^(www\.)?clinicaltrials\.gov$/i.test(tidy(trial?.registry)) && /^NCT\d{8}$/i.test(number)
+		? `https://clinicaltrials.gov/study/${number.toUpperCase()}` : null;
+}
+
+/** "grant A" or "grants A, B", or nothing */
+const grantsOf = (grants) => {
+	const list = (grants ?? []).map(tidy).filter(Boolean);
+	return list.length ? ` (${list.length === 1 ? 'grant' : 'grants'} ${list.join(', ')})` : '';
+};
+
+const contributionLines = (authors) => authors.map((a) => [a.name, rolesOf(a.roles).map(([, term]) => term)])
+	.filter(([, terms]) => terms.length).map(([name, terms]) => `${name}: ${terms.join(', ')}.`);
+
+/**
+ * The declarations of a published article, in the order they are shown. Only
+ * what the record holds: nothing is made up for what was never stated.
+ * @param {object} article  the public record
+ * @returns {{id: string, title: string, lines: string[], link?: {address: string, text: string},
+ *   email?: string}[]}
+ */
+export function declarationsOf(article) {
+	const out = [];
+	const add = (id, title, text, more = {}) => {
+		const lines = [text].flat().map(tidy).filter(Boolean);
+		if (lines.length || more.link || more.email) out.push({id, title, lines, ...more});
+	};
+	add('ethics', 'Ethics approval and consent', article.ethics_statement);
+	const trial = article.trial;
+	if (trial) {
+		const address = trialAddress(trial);
+		if (trial.statement) add('trial', 'Trial registration', trial.statement);
+		else if (address) add('trial', 'Trial registration', [], {link: {address, text: `${trial.registry} ${trial.number}`}});
+		else add('trial', 'Trial registration', [tidy(trial.registry), tidy(trial.number)].filter(Boolean).join(': '));
+	}
+	add('data', 'Data availability', article.data_availability);
+	add('contributions', 'Author contributions', contributionLines(article.author_details ?? []));
+	add('funding', 'Funding', article.funding);
+	add('interests', 'Competing interests', article.competing_interests);
+	add('ai', 'Use of artificial intelligence', article.ai_use);
+	// Those in the full text are already shown at the end of the article
+	if (!tidy(article.full_text?.acknowledgements)) add('thanks', 'Acknowledgements', article.acknowledgements);
+	if (article.corresponding?.name) {
+		add('corresponding', 'Corresponding author', article.corresponding.name,
+			{email: tidy(article.corresponding.email)});
+	}
+	const year = article.published_at ? new Date(article.published_at).getUTCFullYear() : null;
+	if (article.copyright_holder) {
+		add('copyright', 'Copyright', `© ${year ? `${year} ` : ''}${article.copyright_holder}`);
+	}
+	return out;
+}
+
+const escape = (value) => String(value ?? '').replace(/[&<>"']/g,
+	(c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
+
+/**
+ * The same as safe HTML: pairs of <dt> and <dd> for a <dl>. Everything from the
+ * record is escaped here, and the only links are to a trial registry and to the
+ * corresponding author's address.
+ */
+export function declarationsHtml(article) {
+	return declarationsOf(article).map(({title, lines, link, email}) => {
+		const parts = lines.flatMap((line) => line.split('\n')).filter((line) => line.trim()).map(escape);
+		if (link) parts.push(`<a href="${escape(link.address)}">${escape(link.text)}</a>`);
+		if (email) parts.push(`<a href="mailto:${encodeURIComponent(email).replace('%40', '@')}">${escape(email)}</a>`);
+		return `<dt>${escape(title)}</dt><dd dir="auto">${parts.join('<br>')}</dd>`;
+	}).join('');
+}
+
+/**
+ * What the authors stated for one version, in words, for the authors and editors.
+ * @param {object} body  as saved (public.declarations.body)
+ * @param {object[]} authors  the manuscript's authors, with full_name and email
+ */
+export function statementsSummary(body, authors) {
+	if (!body) return [];
+	const answer = (kind, value, extra = []) => [wordsOf(kind, value?.choice), ...extra, tidy(value?.text)]
+		.filter(Boolean).join('. ').replace(/([.:;])\. /g, '$1 ');
+	const trial = body.trial ?? {};
+	const funders = (body.funding?.funders ?? []).filter((f) => tidy(f.name))
+		.map((f) => `${tidy(f.name)}${grantsOf(f.grants)}`);
+	const writer = authors.find((a) => a.email === body.corresponding);
+	return [
+		['Ethics approval and consent', answer('ethics', body.ethics)],
+		['Data availability', answer('data', body.data)],
+		['Use of AI tools', answer('ai', body.ai)],
+		['Trial registration', answer('trial', trial, trial.choice === 'registered'
+			? [[tidy(trial.registry), tidy(trial.number)].filter(Boolean).join(' ')] : [])],
+		['Funders', body.funding?.choice === 'funded' ? funders.join('; ') : wordsOf('funding', body.funding?.choice)],
+		['Acknowledgements', tidy(body.acknowledgements) || 'None'],
+		['Corresponding author', writer ? `${writer.full_name} (${writer.email}). The address is ${
+			body.publish_email ? '' : 'not '}printed with the article` : ''],
+		['Contributions', authors.map((a) => `${a.full_name}: ${
+			rolesOf(body.contributions?.[a.email]).map(([, term]) => term).join(', ') || 'not stated'}`).join('. ')],
+	].map(([title, text]) => ({title, text: text || 'Not stated'}));
+}

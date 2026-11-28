@@ -416,6 +416,8 @@ describe('names recorded in parts', () => {
 			{email: site.email('author'), given_names: ' Ada ', family_name: 'Lovelace', affiliation: 'Uni'},
 			{email: 'one@example.org', given_names: '', family_name: ''}]);
 		assert.deepEqual(await parts(site, paper), [['Ada', 'Lovelace'], [null, null]]);
+		// One person has only one name, and says so
+		await describeAuthors(site, 'author', paper, [{email: 'one@example.org', family_name: 'Suharto'}]);
 		// A caller that does not send them leaves them as they are
 		await describeAuthors(site, 'author', paper, [{email: site.email('author'), affiliation: 'Uni 2'}]);
 		assert.deepEqual((await parts(site, paper))[0], ['Ada', 'Lovelace']);
@@ -424,13 +426,13 @@ describe('names recorded in parts', () => {
 				[{email: site.email('author'), family_name: bad}]), /check/, JSON.stringify(bad.slice(0, 9)));
 		}
 		await denied(describeAuthors(site, 'stranger', paper, []));
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await decide(site, 'editor', paper, 'accept', 'Yes');
 		await publishPaper(site, 'editor', paper);
 		const [row] = await site.run(null, 'select authors, author_details from public.articles');
 		assert.deepEqual(row.authors, ['Ada Lovelace', 'Suharto']);
 		assert.deepEqual(row.author_details.map((a) => [a.name, a.given_names, a.family_name, a.affiliation]),
-			[['Ada Lovelace', 'Ada', 'Lovelace', 'Uni 2'], ['Suharto', null, null, null]]);
+			[['Ada Lovelace', 'Ada', 'Lovelace', 'Uni 2'], ['Suharto', null, 'Suharto', null]]);
 	}));
 
 	test('removing a co-author does not move names to the wrong person', withSite(async (site) => {
@@ -438,12 +440,13 @@ describe('names recorded in parts', () => {
 		await site.call('author', 'add_coauthor', paper, 'Bo Last', 'two@example.org');
 		await describeAuthors(site, 'author', paper, [{email: 'two@example.org', given_names: 'Bo', family_name: 'Last'}]);
 		await site.call('author', 'remove_coauthor', paper, 'one@example.org');
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await decide(site, 'editor', paper, 'accept', 'Yes');
 		await publishPaper(site, 'editor', paper);
 		const [row] = await site.run(null, 'select author_details from public.articles');
 		assert.deepEqual(row.author_details.map((a) => [a.name, a.family_name]),
-			[['Ada Lovelace', null], ['Bo Last', 'Last']]);
+			// The first was given no parts here; the harness records a single name
+			[['Ada Lovelace', 'Ada Lovelace'], ['Bo Last', 'Last']]);
 	}));
 
 	test('a revision may change them', withSite(async (site) => {

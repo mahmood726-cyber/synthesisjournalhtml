@@ -3,6 +3,7 @@ import {h, field, day, empty} from '../ui.js';
 import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
 import {COLOURS, COVERS, colourOf, coverOf} from '../site-theme.js';
 import {doajXml, crossrefXml} from '../deposit.js';
+import {expertiseForm} from './finding.js';
 
 const GROUPS = [
 	['Daily work', [['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
@@ -155,6 +156,14 @@ export async function peoplePage(ctx) {
 	const manager = ctx.roles.includes('manager');
 	const staff = people.filter((p) => p.role !== 'reviewer');
 	const reviewers = people.filter((p) => p.role === 'reviewer');
+	const expertise = new Map((await ctx.store.select('reviewer_expertise', {journal_id: ctx.journal.id}))
+		.map((e) => [e.user_id, e.keywords]));
+	const knows = (p) => {
+		const words = expertise.get(p.user_id) ?? [];
+		return h('details', {class: 'expertise'},
+			h('summary', {dir: 'auto'}, words.length ? `Expertise: ${words.join(', ')}` : 'Add expertise'),
+			expertiseForm(ctx, p.user_id, words, `Expertise of ${p.name}`));
+	};
 
 	const reviewer = h('form', {class: 'inline', onsubmit: (event) => {
 		event.preventDefault();
@@ -199,7 +208,8 @@ export async function peoplePage(ctx) {
 			manager && h('button', {type: 'button', class: 'quiet', 'aria-label': `Remove reviewer ${p.name}`,
 				onclick: () => ctx.confirm(`Remove ${p.name} from the reviewer list? Existing review requests stay.`, 'Remove reviewer',
 					() => ctx.attempt(() => ctx.store.rpc('remove_reviewer',
-						{p_journal: ctx.journal.id, p_user: p.user_id}), {done: 'Reviewer removed.'}))}, 'Remove')))),
+						{p_journal: ctx.journal.id, p_user: p.user_id}), {done: 'Reviewer removed.'}))}, 'Remove'),
+			knows(p)))),
 	];
 }
 
@@ -216,12 +226,19 @@ export async function journalPage(ctx) {
 			p_contact: data.get('contact'),
 			// What other screens keep here, such as adopted policies, stays
 			p_about: JSON.stringify(Object.fromEntries(Object.entries({...journal.about,
-				...Object.fromEntries([...ABOUT, ['colour'], ['cover']].map(([key]) => [key, data.get(key).trim()]))})
+				...Object.fromEntries([...ABOUT, ['colour'], ['cover'], ['copyright_holder'], ['abbreviation']]
+					.map(([key]) => [key, data.get(key).trim()]))})
 				.filter(([, value]) => value)))}), {done: 'Journal details saved.', draft});
 	}},
 		field('Journal name', h('input', {name: 'name', required: true, maxlength: 200, value: journal.name})),
 		field('ISSN', h('input', {name: 'issn', value: journal.issn ?? '', placeholder: '1234-5678'}), 'Leave empty until one is issued.'),
 		field('Contact e-mail', h('input', {name: 'contact', type: 'email', value: journal.contact_email ?? ''})),
+		field('Abbreviation for manuscript numbers', h('input', {name: 'abbreviation', maxlength: 12,
+			value: journal.about?.abbreviation ?? '', placeholder: journal.slug.toUpperCase()}),
+			'Letters and figures. It starts the number given to each manuscript sent in from now on, such as JIM-2026-0007.'),
+		field('Copyright holder', h('input', {name: 'copyright_holder', maxlength: 300, dir: 'auto',
+			value: journal.about?.copyright_holder ?? '', placeholder: '{authors}'}),
+			'Recorded on each article published from now on, as “© year holder”. Write {authors} to name each article’s authors, or the name of the publisher or society. Say the same in your licence terms.'),
 		field('Colour of the public website', h('select', {name: 'colour'},
 			Object.entries(COLOURS).map(([value, c]) => h('option', {value, selected: value === colourOf(journal)}, c.name))),
 			'Used for the banner and headings, and for classic covers.'),

@@ -19,7 +19,8 @@ export async function trailPage(ctx) {
 		ctx.store.rpc('journal_people', {p_journal: ctx.journal.id}),
 	]);
 	entries.sort((a, b) => b.at - a.at);
-	const titles = new Map(submissions.map((s) => [s.id, s.title]));
+	const titles = new Map(submissions.map((s) => [s.id,
+		[s.manuscript_number, s.title].filter(Boolean).join(' ')]));
 	const names = new Map(people.map((p) => [p.user_id, p.name ?? p.email]));
 	const who = (id) => names.get(id) ?? (id === ctx.person.id ? 'You' : `Account ${String(id).slice(0, 8)}`);
 	const about = (e) => (e.submission_id ? titles.get(e.submission_id) ?? e.submission_id.slice(0, 8) : '');

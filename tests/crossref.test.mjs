@@ -16,7 +16,7 @@ import {start, readSettings} from '../server/main.mjs';
 import {createServerSite} from '../app/server-store.js';
 import {browserStorage} from '../app/hosted-auth.js';
 import {readFunders} from '../app/views/crossref.js';
-import {freshSite, submitted, decide, publishPaper, denied, people, JOURNAL} from './harness.mjs';
+import {freshSite, submitted, decide, publishPaper, denied, people, JOURNAL, statementsVia} from './harness.mjs';
 
 const save = async (name, xml) => {
 	if (!process.env.XML_OUT) return;
@@ -544,6 +544,7 @@ describe('sending from a running journal, to stand-ins only', () => {
 			const place = await author.store.rpc('add_file', {p_submission: paper, p_kind: kind, p_extension: 'pdf'});
 			await author.store.upload(place, new TextEncoder().encode(`%PDF-1.7 ${kind}`));
 		}
+		await statementsVia(author.store, paper);
 		await author.store.rpc('submit_submission', {p_submission: paper});
 		const version = async () => (await manager.store.select('submissions', {id: paper}))[0].version;
 		await manager.store.rpc('record_decision', {p_submission: paper, p_expected_version: await version(),

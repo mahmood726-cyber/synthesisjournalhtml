@@ -8,6 +8,7 @@ import {colourRules, cover} from './site-theme.js';
 import {POLICIES, policiesOf, adoptedOn, boardOf} from './policies.js';
 import {articleBody, contentsOf, ARTICLE_CSS} from './fulltext/html.js';
 import {headLinks, structuredData, bibtex, cslJson} from './discover.js';
+import {declarationsHtml} from './statements.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all; one of them would break the news feed
@@ -152,8 +153,6 @@ function articlePage(journal, article, notices, base, links, place) {
 		+ headLinks(journal, article, title, base + articlePath(article), escape)
 		+ structuredData(journal, article, title, base + articlePath(article));
 	const where = volumeLine(article);
-	const statements = [['Competing interests', article.competing_interests], ['Funding', article.funding]]
-		.filter(([, text]) => text);
 	const contents = [...(article.abstract ? [['abstract', 'Abstract']] : []),
 		...(article.keywords?.length ? [['keywords', 'Keywords']] : []),
 		...contentsOf(article.full_text),
@@ -174,7 +173,7 @@ ${article.keywords?.length ? `<h2 id="keywords">Keywords</h2><ul class="keywords
 ${articleBody(article.full_text, {escape,
 	fileAddress: (name) => (article.figure_places?.[name] ? name : null)})}
 <h2 id="declarations">Declarations</h2>
-<dl class="declarations">${statements.map(([label, text]) => `<dt>${label}</dt><dd dir="auto">${escape(text)}</dd>`).join('')}</dl>
+<dl class="declarations">${declarationsHtml(article)}</dl>
 <p>Licence: ${escape(article.licence ?? 'not stated')}</p>
 ${article.imported ? '<p class="meta">Imported from the journal’s earlier system.</p>' : ''}
 <h2 id="cite">How to cite</h2>

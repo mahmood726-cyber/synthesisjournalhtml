@@ -17,6 +17,7 @@ import * as signing from '../server/accounts.mjs';
 import {mailer, mailSettings, judge} from '../server/mail.mjs';
 import {createServerSite} from '../app/server-store.js';
 import {browserStorage} from '../app/hosted-auth.js';
+import {statements, statementsVia} from './harness.mjs';
 
 const {accounts, limiter, hashPassword, matches} = signing;
 const PASSWORD = 'a long made-up password';
@@ -56,6 +57,7 @@ async function submit(author, journal, title) {
 		paths[kind] = await author.store.rpc('add_file', {p_submission: paper, p_kind: kind, p_extension: 'pdf'});
 		await author.store.upload(paths[kind], pdf(`${kind} of ${title}`));
 	}
+	await statementsVia(author.store, paper);
 	await author.store.rpc('submit_submission', {p_submission: paper});
 	return {paper, paths};
 }
@@ -1015,6 +1017,11 @@ describe('using up what the server has', () => {
 			const where = await rpc(writer, 'add_file', {p_submission: paper, p_kind: kind, p_extension: 'pdf'});
 			assert.equal(await on.put(where, pdf(kind), writer), 200);
 		}
+		const [me] = (await on.send('select', {table: 'submission_authors', where: {submission_id: paper}}, writer)).rows;
+		await rpc(writer, 'describe_submission', {p_submission: paper, p_competing: 'None', p_funding: '',
+			p_authors: JSON.stringify([{email: me.email, family_name: 'Ada'}])});
+		await rpc(writer, 'declare_statements',
+			{p_submission: paper, p_statements: JSON.stringify(statements([me.email]))});
 		await rpc(writer, 'submit_submission', {p_submission: paper});
 		const version = async () => (await on.send('select', {table: 'submissions', where: {id: paper}}, staff)).rows[0].version;
 		await rpc(staff, 'record_decision', {p_submission: paper, p_expected_version: await version(),

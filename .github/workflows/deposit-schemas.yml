@@ -3,8 +3,9 @@ name: deposit-schemas
 # services publish
 on:
   push:
-    paths: ['app/deposit.js', 'app/xml/**', 'server/oai.mjs', 'tests/deposit.test.mjs', 'tests/features.test.mjs',
-      'tests/xml.test.mjs', 'tests/crossref.test.mjs', '.github/workflows/deposit-schemas.yml']
+    paths: ['app/deposit.js', 'app/xml/**', 'app/statements.js', 'server/oai.mjs', 'tests/deposit.test.mjs',
+      'tests/features.test.mjs', 'tests/xml.test.mjs', 'tests/crossref.test.mjs', 'tests/editorial.test.mjs',
+      '.github/workflows/deposit-schemas.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +25,7 @@ jobs:
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/features.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/xml.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/crossref.test.mjs
+          XML_OUT="$RUNNER_TEMP/xml" node --test tests/editorial.test.mjs
       - name: Fetch the official schemas
         run: |
           cd "$RUNNER_TEMP"

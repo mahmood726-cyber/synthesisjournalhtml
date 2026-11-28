@@ -8,9 +8,12 @@ export const TABLES = {
 	audit_log: ['id'],
 	conflicts: ['submission_id', 'user_id'],
 	crossref_deposits: ['id'],
+	decision_templates: ['journal_id', 'decision'],
 	decisions: ['id'],
+	declarations: ['submission_id', 'round'],
 	deposit_funders: ['submission_id'],
 	doi_settings: ['journal_id'],
+	editor_notes: ['submission_id', 'round'],
 	files: ['id'],
 	full_text_figures: ['submission_id', 'name'],
 	full_texts: ['submission_id'],
@@ -23,9 +26,11 @@ export const TABLES = {
 	reference_dois: ['submission_id', 'reference_id'],
 	review_assignments: ['id'],
 	review_questions: ['id'],
+	reviewer_expertise: ['journal_id', 'user_id'],
 	reviews: ['assignment_id'],
 	revisions: ['submission_id', 'round'],
 	rounds: ['submission_id', 'round'],
+	screenings: ['id'],
 	sections: ['id'],
 	statements: ['submission_id'],
 	submission_authors: ['submission_id', 'position'],
@@ -41,7 +46,7 @@ export const DATE_COLUMNS = new Set([
 
 /** Function arguments the database takes as JSON */
 export const JSON_ARGUMENTS = new Set(['p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_details',
-	'p_full_text', 'p_funders', 'p_settings']);
+	'p_full_text', 'p_funders', 'p_settings', 'p_statements', 'p_suggested', 'p_opposed']);
 
 /** Functions that return rows; every other function returns one value */
 export const TABLE_FUNCTIONS = new Set([

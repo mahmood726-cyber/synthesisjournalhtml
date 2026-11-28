@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp, rm, writeFile, mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {freshSite, submitted, decide, publishPaper, denied, people, tomorrow, JOURNAL, OTHER_JOURNAL} from './harness.mjs';
+import {freshSite, submitted, decide, publishPaper, denied, people, tomorrow, JOURNAL, OTHER_JOURNAL, statementsVia} from './harness.mjs';
 import {buildSite, missingForIndexing} from '../app/site.js';
 import {issuesOf, issueName, issueSlug} from '../app/issues.js';
 import {ris} from '../app/cite.js';
@@ -52,7 +52,7 @@ describe('sections and keywords', () => {
 		const closed = await section(site, 'Old', {open: false});
 		await assert.rejects(classify(site, 'author', paper, closed), /takes no submissions/);
 		await classify(site, 'author', paper, research);
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await assert.rejects(site.call('manager', 'delete_section', research), /close it instead/);
 		await site.call('manager', 'delete_section', closed);
 	}));
@@ -359,6 +359,7 @@ describe('the server’s public side', () => {
 		assert.match(await (await get('journal/')).text(), /Public &amp; Journal/);
 		const place = await author.store.rpc('add_file', {p_submission: paper, p_kind: 'manuscript', p_extension: 'pdf'});
 		await author.store.upload(place, new TextEncoder().encode('%PDF-1.7 m'));
+		await statementsVia(author.store, paper);
 		await author.store.rpc('submit_submission', {p_submission: paper});
 		const version = async () => (await manager.store.select('submissions', {id: paper}))[0].version;
 		await manager.store.rpc('record_decision', {p_submission: paper, p_expected_version: await version(),
@@ -495,7 +496,7 @@ describe('security review of 2026-11-28: section and keywords', () => {
 		const closed = await section(site, 'Old', {open: false});
 		const paper = await draft(site);
 		await classify(site, 'author', paper, research, ['first']);
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await revise(site, paper);
 		for (const who of ['author', 'editor']) await denied(classify(site, who, paper, reports, ['swapped']));
 		const before = await kept(site, paper);
@@ -529,7 +530,7 @@ describe('security review of 2026-11-28: section and keywords', () => {
 		assert.deepEqual([row.section_id, row.keywords], [null, ['x']]);
 		await assert.rejects(site.call('author', 'submit_submission', paper), /choose a section/);
 		await classify(site, 'author', paper, research, ['x']);
-		await site.call('author', 'submit_submission', paper);
+		await site.send('author', paper);
 		await assert.rejects(site.call('manager', 'delete_section', research), /close it instead/);
 	}));
 });

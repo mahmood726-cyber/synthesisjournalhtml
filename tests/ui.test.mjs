@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
 import {serve} from '../scripts/serve.mjs';
+import {fillStatements} from './ui-statements.mjs';
 
 let server;
 let browser;
@@ -69,6 +70,11 @@ test('an author submits a manuscript', async () => {
 	await writeFile(blind, 'names removed');
 	await page.locator('input[name="manuscript"]').setInputFiles(full);
 	await page.locator('input[name="anonymised"]').setInputFiles(blind);
+	await fillStatements(page);
+	await page.getByText('Cover letter, and reviewers to suggest or oppose').click();
+	await page.getByLabel('Cover letter to the editor (optional)').fill('COVER-LETTER for the editor only.');
+	await page.getByRole('button', {name: 'Add an opposed reviewer'}).click();
+	await page.getByLabel('Opposed reviewer’s name').fill('Li Reviewer');
 	await page.getByRole('button', {name: 'Check and submit'}).click();
 	await page.locator('#confirm[open]').waitFor();
 	// The safe choice has the focus, so a stray Enter does nothing
@@ -90,7 +96,25 @@ test('an editor invites a reviewer from the desk', async () => {
 	await page.getByRole('link', {name: 'Show open manuscripts'}).click();
 	await page.getByRole('link', {name: TITLE}).click();
 	const reviewer = page.getByLabel('Reviewer', {exact: true});
-	await reviewer.selectOption({label: 'Rui Reviewer'});
+	// The desk check, with what the authors stated beside it
+	await page.getByText('The authors state: Not applicable', {exact: false}).first().waitFor();
+	await page.getByLabel('Is it within the journal’s scope?').selectOption('yes');
+	await page.getByLabel('Is a fitting ethics statement present?').selectOption('yes');
+	await page.getByLabel('Is the copy for reviewers free of names?').selectOption('yes');
+	await page.getByLabel('If it is a trial, is it registered?').selectOption('not_applicable');
+	await page.getByRole('button', {name: 'Record desk check'}).click();
+	await message('Desk check recorded.');
+	await page.getByText(/^Desk check, recorded/).waitFor();
+	// The editor reads the cover letter and is told whom the authors oppose
+	await page.getByText('COVER-LETTER for the editor only.').waitFor();
+	await reviewer.selectOption({label: 'Li Reviewer (the authors ask that they do not review)'});
+	await page.getByRole('button', {name: 'Invite reviewer'}).click();
+	await page.locator('#confirm[open]', {hasText: 'Invite anyway?'}).waitFor();
+	await page.getByRole('button', {name: 'Go back'}).click();
+	// Reviewers are suggested with their reasons; the opposed one is set apart
+	await page.getByText('Look twice before asking: 1').waitFor();
+	await page.getByRole('button', {name: 'Choose Rui Reviewer'}).click();
+	assert.equal(await reviewer.locator('option:checked').innerText(), 'Rui Reviewer');
 	await page.getByRole('button', {name: 'Invite reviewer'}).click();
 	await message('Invitation recorded.');
 	assert.match(await mainText(), /Invited, no answer yet/);
@@ -108,7 +132,7 @@ test('the reviewer sees no author names and sends a review', async () => {
 	await heading('Your reviews').waitFor();
 	await page.getByRole('link', {name: TITLE}).click();
 	await heading(TITLE).waitFor();
-	assert.doesNotMatch(await mainText(), /Ada/);
+	assert.doesNotMatch(await mainText(), /Ada|COVER-LETTER|Li Reviewer/);
 	await page.getByRole('button', {name: `Accept: ${TITLE}`}).click();
 	await message('Accepted.');
 	const download = page.waitForEvent('download');
@@ -132,8 +156,21 @@ test('the reviewer sees no author names and sends a review', async () => {
 test('the editor accepts and publishes', async () => {
 	await viewAs('Omar Editor');
 	await page.getByRole('link', {name: TITLE}).click();
+	await page.getByText(/^Manuscript DEMO-\d{4}-\d{4}$/).waitFor();
+	// The journal's letter is offered, filled in, and gaps must be closed
+	await page.getByLabel('Decision', {exact: true}).selectOption('reject');
+	const offered = await page.getByLabel('Letter to the authors').inputValue();
+	assert.match(offered, /your manuscript DEMO-\d{4}-\d{4} to Journal of Imagined Medicine/);
+	assert.ok(!offered.includes(TITLE));
+	await page.getByRole('button', {name: 'Record decision'}).click();
+	await message('still says [Main reasons]');
 	await page.getByLabel('Decision', {exact: true}).selectOption('accept');
+	assert.match(await page.getByLabel('Letter to the authors').inputValue(), /pleased to accept/);
 	await page.getByLabel('Letter to the authors').fill('Accepted with thanks.');
+	// The editor's own words are never replaced
+	await page.getByLabel('Decision', {exact: true}).selectOption('revisions');
+	assert.equal(await page.getByLabel('Letter to the authors').inputValue(), 'Accepted with thanks.');
+	await page.getByLabel('Decision', {exact: true}).selectOption('accept');
 	await shot('4-editor-decide');
 	await page.getByRole('button', {name: 'Record decision'}).click();
 	await confirmYes();
@@ -218,6 +255,9 @@ test('a refused form keeps everything that was typed', async () => {
 	await page.getByLabel('Competing interests').fill('None');
 	await page.locator('input[name="manuscript"]').setInputFiles(path.join(work, 'full.txt'));
 	await page.locator('input[name="anonymised"]').setInputFiles(path.join(work, 'blind.txt'));
+	await fillStatements(page);
+	await page.getByLabel('Funding', {exact: true}).selectOption('funded');
+	await page.getByLabel('Funder name').fill('Kept Funder');
 	await page.getByRole('button', {name: 'Check and submit'}).click();
 	await message('listed twice');
 	// The box at fault is marked and has the focus
@@ -227,6 +267,12 @@ test('a refused form keeps everything that was typed', async () => {
 	await page.getByLabel('Abstract').waitFor({timeout: 60000});
 	assert.equal(await page.getByLabel('Abstract').inputValue(), 'Kept abstract');
 	assert.equal(await page.getByLabel('Name', {exact: true}).inputValue(), 'Me again');
+	// Choices and ticks are kept too, and a funder's row
+	assert.equal(await page.getByLabel('Ethics approval and consent', {exact: true}).inputValue(), 'not_required');
+	assert.equal(await page.getByLabel('Funder name').inputValue(), 'Kept Funder');
+	assert.equal(await page.getByLabel('Writing – original draft').first().isChecked(), true);
+	assert.equal(await page.getByLabel('Software').first().isChecked(), false);
+	assert.equal(await page.getByLabel('Corresponding author: you').isChecked(), true);
 	await page.getByRole('button', {name: 'Remove co-author'}).click();
 	assert.equal(await page.getByLabel('Name', {exact: true}).count(), 0);
 });
@@ -248,6 +294,7 @@ test('a draft can be corrected and then sent', async () => {
 		await page.getByLabel(label.replace('Add', 'Replace'), {exact: true}).waitFor();
 	}
 	// Sending saves whatever is in the boxes, without a separate "save" step
+	await fillStatements(page);
 	await page.getByLabel('Competing interests').fill('None, said at the last moment.');
 	await page.getByRole('button', {name: 'Submit manuscript'}).click();
 	await confirmYes();
@@ -437,7 +484,8 @@ test('a manager downloads the files indexes take, and sees what is missing', asy
 	assert.equal(pubmed.name, 'pubmed.xml');
 	assert.match(pubmed.bytes.toString(), /<LastName>Example<\/LastName>/);
 	await page.getByText('in the PubMed file.').waitFor();
-	await page.getByText('Left out:').waitFor();
+	// An article reviewed here has its authors' names in parts, so it goes too
+	assert.match(pubmed.bytes.toString(), /<FirstName>Mina<\/FirstName><LastName>Teacher<\/LastName>/);
 });
 
 test('an author sends a revision and the reviewer sees the new version', async () => {
