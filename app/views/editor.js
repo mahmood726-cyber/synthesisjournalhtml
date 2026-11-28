@@ -7,6 +7,7 @@ import {statementList, statementsFor} from './statements.js';
 import {notesView, latestNotes} from './notes.js';
 import {namedIn, suggestReviewers} from '../reviewer-finding.js';
 import {suggestionList} from './finding.js';
+import {fillLetter, wordingFor, unfinished} from '../letters.js';
 import {tabs} from './manage.js';
 
 const PAGE = 50;
@@ -77,14 +78,15 @@ export async function editorHome(ctx, filter) {
 		const round = p.reviews.filter((a) => a.round === p.round);
 		const sent = round.filter((a) => a.status === 'submitted').length;
 		const waiting = LIVE.includes(p.status) ? round.filter((a) => OPEN.includes(a.status)).length : 0;
-		return h('li', {hidden: index >= PAGE, 'data-find': `${p.title} ${p.names.join(' ')}`.toLocaleLowerCase(),
+		return h('li', {hidden: index >= PAGE,
+			'data-find': `${p.title} ${p.names.join(' ')} ${p.manuscript_number ?? ''}`.toLocaleLowerCase(),
 			'data-mine': handled.get(p.id) === ctx.person.id ? 'yes' : null},
 			h('a', {class: 'title', dir: 'auto', href: `#/editor/${p.id}`}, p.title),
 			statusMark(p.shown),
 			turn(whose(p)),
 			p.need && h('span', {class: p.need.late ? 'need late' : 'need'}, p.need.text),
 			h('p', {class: 'muted', dir: 'auto'},
-				`${p.names.join(', ')}. Started ${day(p.created_at)}. ${sent} ${sent === 1 ? 'review' : 'reviews'} in, ${waiting} awaited.`));
+				`${p.manuscript_number ? `${p.manuscript_number}. ` : ''}${p.names.join(', ')}. Started ${day(p.created_at)}. ${sent} ${sent === 1 ? 'review' : 'reviews'} in, ${waiting} awaited.`));
 	}));
 	const none = h('p', {class: 'empty', hidden: shown.length > 0});
 	let limit = PAGE;
@@ -124,7 +126,7 @@ export async function editorHome(ctx, filter) {
 			`${withheld.length} open ${withheld.length === 1 ? 'manuscript is' : 'manuscripts are'} withheld from some staff because of conflicts of interest.`,
 			withheld.some((w) => w.staff_available === 0)
 				&& ' At least one has nobody who can handle it: a manager without a conflict must add an editor.'),
-		h('div', {class: 'find'}, field('Find by title or author', search),
+		h('div', {class: 'find'}, field('Find by title or author', search, 'A manuscript number works too.'),
 			h('label', {class: 'check'}, mine, 'Only those I handle'),
 			h('p', {}, filter
 				? h('a', {href: '#/editor'}, 'Show open manuscripts')
@@ -197,14 +199,23 @@ function reviewerRow(ctx, paper, a, review, name, declared) {
 
 const OUTCOME = {accept: 'Accept', revisions: 'Ask for revisions', reject: 'Do not accept'};
 
-function decisionForm(ctx, paper, received) {
+function decisionForm(ctx, paper, received, templates) {
 	const now = new Set(paper.reviews.filter((a) => a.round === paper.round).map((a) => a.id));
 	const choices = paper.status === 'revisions_requested' ? ['reject'] : Object.keys(OUTCOME);
+	const prepared = (choice) => fillLetter(wordingFor(templates, choice),
+		{title: paper.title, number: paper.manuscript_number, journal: ctx.journal.name});
 	let draft;
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(form);
 		const choice = data.get('decision');
+		const left = unfinished(data.get('letter'));
+		if (left) {
+			ctx.attempt(async () => {
+				throw new Error(`the letter to the authors still says ${left}; write your words there, or take it out`);
+			}, {stay: true});
+			return;
+		}
 		const waiting = paper.reviews.filter((a) => OPEN.includes(a.status)).length;
 		ctx.confirm(`Record “${OUTCOME[choice]}” for “${paper.title}”? The authors will see your letter and the reviewers’ comments.${waiting
 			? ` ${waiting} unfinished review ${waiting === 1 ? 'request' : 'requests'} will be closed.` : ''}`,
@@ -217,12 +228,19 @@ function decisionForm(ctx, paper, received) {
 				p_requests_seen: paper.reviews.filter((a) => OPEN.includes(a.status)).map((a) => a.id)}),
 			{done: 'Decision recorded.', draft}));
 	}},
-		field('Decision', h('select', {name: 'decision', required: true},
+		field('Decision', h('select', {name: 'decision', required: true, onchange: () => {
+			const choice = form.elements.decision.value;
+			const letter = form.elements.letter;
+			// Never over the editor's own words: only an empty box or an untouched draft
+			if (!choice || (letter.value.trim() && !choices.some((c) => letter.value === prepared(c)))) return;
+			letter.value = prepared(choice);
+			draft.save();
+		}},
 			h('option', {value: ''}, 'Choose one'),
 			choices.map((value) => h('option', {value}, OUTCOME[value]))),
 			'Asking for revisions ends this round. The authors can then send a new version.'),
 		field('Letter to the authors', h('textarea', {name: 'letter', rows: 8, required: true, maxlength: 50000, dir: 'auto'}),
-			'Saved in this browser as you type. The authors also see the reviewers’ comments, without names.'),
+			'Choosing a decision fills in the journal’s letter. Saved in this browser as you type. The authors also see the reviewers’ comments, without names.'),
 		h('button', {type: 'submit'}, 'Record decision'));
 	draft = ctx.keepDraft(form, `decision.${paper.id}.${paper.round}`);
 	return form;
@@ -339,6 +357,7 @@ export async function editorPaper(ctx, id) {
 	const [statement] = await ctx.store.select('statements', {submission_id: id});
 	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 	const talk = await discussion(ctx, id, 'editors');
+	const templates = await ctx.store.select('decision_templates', {journal_id: ctx.journal.id});
 	const stated = statementsFor(await ctx.store.select('declarations', {submission_id: id}), paper.round);
 	const kept = await ctx.store.select('editor_notes', {submission_id: id});
 	const [fullText] = await ctx.store.select('full_texts', {submission_id: id});
@@ -437,8 +456,9 @@ export async function editorPaper(ctx, id) {
 			})),
 		current && [heading(`Decision letter, ${day(current.decided_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, current.letter_to_author)],
-		canInvite && h('section', {id: 'decide'}, heading('Decide'), decisionForm(ctx, paper, received)),
-		paper.status === 'revisions_requested' && [heading('Close this manuscript'), decisionForm(ctx, paper, received)],
+		canInvite && h('section', {id: 'decide'}, heading('Decide'), decisionForm(ctx, paper, received, templates)),
+		paper.status === 'revisions_requested'
+			&& [heading('Close this manuscript'), decisionForm(ctx, paper, received, templates)],
 		paper.shown === 'accepted' && h('div', {id: 'publish'}, publishForm(ctx, paper, files, fullText)),
 		paper.shown === 'published' && noticeForm(ctx, paper, notices),
 		paper.shown === 'published' && fullText
@@ -485,6 +505,7 @@ export async function editorPaper(ctx, id) {
 		h('p', {}, h('a', {href: ctx.memory.desk}, 'Editorial desk')),
 		h('h1', {class: 'title', dir: 'auto'}, paper.title),
 		statusMark(paper.shown),
+		paper.manuscript_number && h('p', {class: 'muted'}, `Manuscript ${paper.manuscript_number}`),
 		track(paper.shown),
 		nextStep(paper),
 		h('div', {class: 'layout'}, h('div', {}, work), h('aside', {class: 'side', 'aria-label': 'Files and details'}, particulars)),

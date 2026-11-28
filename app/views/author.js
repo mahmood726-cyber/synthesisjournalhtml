@@ -32,7 +32,7 @@ export async function authorHome(ctx) {
 				statusMark(s.shown),
 				turn(WHOSE[s.shown]),
 				s.shown !== 'draft' && track(s.shown),
-				h('p', {class: 'muted'}, NEXT[s.shown])))),
+				h('p', {class: 'muted'}, s.manuscript_number && `Manuscript ${s.manuscript_number}. `, NEXT[s.shown])))),
 	];
 }
 
@@ -425,7 +425,8 @@ export async function authorPaper(ctx, id) {
 				: draft && h('button', {type: 'button', onclick: () => goTo('send')}, 'Go to the end'),
 		}),
 	];
-	const reference = h('p', {class: 'muted'}, `Started ${day(paper.created_at)}. Reference ${paper.id.slice(0, 8)}.`);
+	const reference = h('p', {class: 'muted'}, `Started ${day(paper.created_at)}. ${paper.manuscript_number
+		? `Manuscript ${paper.manuscript_number}` : `Reference ${paper.id.slice(0, 8)}`}.`);
 	if (draft) {
 		return [top, reference, h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
 			draftEditor(ctx, paper, authors, files, statement,

@@ -147,8 +147,19 @@ test('the reviewer sees no author names and sends a review', async () => {
 test('the editor accepts and publishes', async () => {
 	await viewAs('Omar Editor');
 	await page.getByRole('link', {name: TITLE}).click();
+	await page.getByText(/^Manuscript DEMO-\d{4}-\d{4}$/).waitFor();
+	// The journal's letter is offered, filled in, and gaps must be closed
+	await page.getByLabel('Decision', {exact: true}).selectOption('reject');
+	assert.match(await page.getByLabel('Letter to the authors').inputValue(), new RegExp(`“${TITLE}” \\(manuscript DEMO-`));
+	await page.getByRole('button', {name: 'Record decision'}).click();
+	await message('still says [Main reasons]');
 	await page.getByLabel('Decision', {exact: true}).selectOption('accept');
+	assert.match(await page.getByLabel('Letter to the authors').inputValue(), /pleased to accept/);
 	await page.getByLabel('Letter to the authors').fill('Accepted with thanks.');
+	// The editor's own words are never replaced
+	await page.getByLabel('Decision', {exact: true}).selectOption('revisions');
+	assert.equal(await page.getByLabel('Letter to the authors').inputValue(), 'Accepted with thanks.');
+	await page.getByLabel('Decision', {exact: true}).selectOption('accept');
 	await shot('4-editor-decide');
 	await page.getByRole('button', {name: 'Record decision'}).click();
 	await confirmYes();

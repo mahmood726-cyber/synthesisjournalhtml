@@ -7,6 +7,7 @@ export const TABLES = {
 	articles: ['submission_id'],
 	audit_log: ['id'],
 	conflicts: ['submission_id', 'user_id'],
+	decision_templates: ['journal_id', 'decision'],
 	decisions: ['id'],
 	declarations: ['submission_id', 'round'],
 	editor_notes: ['submission_id', 'round'],

@@ -35,8 +35,10 @@ export async function reportsPage(ctx) {
 		const since = period.value ? new Date(Date.now() - Number(period.value) * 86400000) : null;
 		const f = figures({submissions: papers, decisions, assignments, articles}, since);
 		const stat = (value, label) => h('li', {}, h('div', {}, h('strong', {}, String(value)), h('span', {}, label)));
-		const spreadsheet = () => save(csv([['Title', 'Submitted', 'State', 'Days to first decision', 'Days to publication'],
-			...f.rows.map((r) => [r.title, r.submitted, r.status, r.toDecision, r.toPublication])]),
+		const numbers = new Map(papers.map((p) => [p.id, p.manuscript_number]));
+		const spreadsheet = () => save(csv([['Title', 'Submitted', 'State', 'Days to first decision',
+			'Days to publication', 'Number'],
+			...f.rows.map((r) => [r.title, r.submitted, r.status, r.toDecision, r.toPublication, numbers.get(r.id)])]),
 		'text/csv', 'manuscripts.csv');
 		result.replaceChildren(...[
 			h('ul', {class: 'stops figures', 'aria-label': 'Manuscripts'},

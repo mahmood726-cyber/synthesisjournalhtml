@@ -225,13 +225,16 @@ export async function journalPage(ctx) {
 			p_contact: data.get('contact'),
 			// What other screens keep here, such as adopted policies, stays
 			p_about: JSON.stringify(Object.fromEntries(Object.entries({...journal.about,
-				...Object.fromEntries([...ABOUT, ['colour'], ['cover'], ['copyright_holder']]
+				...Object.fromEntries([...ABOUT, ['colour'], ['cover'], ['copyright_holder'], ['abbreviation']]
 					.map(([key]) => [key, data.get(key).trim()]))})
 				.filter(([, value]) => value)))}), {done: 'Journal details saved.', draft});
 	}},
 		field('Journal name', h('input', {name: 'name', required: true, maxlength: 200, value: journal.name})),
 		field('ISSN', h('input', {name: 'issn', value: journal.issn ?? '', placeholder: '1234-5678'}), 'Leave empty until one is issued.'),
 		field('Contact e-mail', h('input', {name: 'contact', type: 'email', value: journal.contact_email ?? ''})),
+		field('Abbreviation for manuscript numbers', h('input', {name: 'abbreviation', maxlength: 12,
+			value: journal.about?.abbreviation ?? '', placeholder: journal.slug.toUpperCase()}),
+			'Letters and figures. It starts the number given to each manuscript sent in from now on, such as JIM-2026-0007.'),
 		field('Copyright holder', h('input', {name: 'copyright_holder', maxlength: 300, dir: 'auto',
 			value: journal.about?.copyright_holder ?? '', placeholder: '{authors}'}),
 			'Recorded on each article published from now on, as “© year holder”. Write {authors} to name each article’s authors, or the name of the publisher or society. Say the same in your licence terms.'),

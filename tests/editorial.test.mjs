@@ -5,10 +5,11 @@ import {test, describe} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {freshSite, oldSite, submitted, decide, publishPaper, denied, statements, declare, people, tomorrow,
-	JOURNAL} from './harness.mjs';
+	JOURNAL, OTHER_JOURNAL} from './harness.mjs';
 import {CREDIT, declarationsOf, declarationsHtml, statementsSummary, trialAddress} from '../app/statements.js';
 import {jatsArticle} from '../app/xml/jats.js';
 import {pmcCheck, readXml} from '../app/xml/check.js';
+import {fillLetter, wordingFor, unfinished, STANDARD_LETTERS} from '../app/letters.js';
 import {isNamed, namedIn, suggestReviewers, sameAddressForm} from '../app/reviewer-finding.js';
 import {TABLES} from '../app/schema.js';
 
@@ -417,6 +418,95 @@ describe('suggesting reviewers', () => {
 	}));
 });
 
+describe('manuscript numbers', () => {
+	const year = new Date().getUTCFullYear();
+	const numberOf = async (site, paper) => (await one(site,
+		'select manuscript_number from public.submissions where id = $1', [paper])).manuscript_number;
+
+	test('given when first sent, counted by journal and year, and kept', withSite(async (site) => {
+		const unsent = await draft(site);
+		assert.equal(await numberOf(site, unsent), null);
+		const first = await submitted(site);
+		assert.equal(await numberOf(site, first), `PILOT-${year}-0001`);
+		await journalSettings(site, {abbreviation: ' j.i-m? '});
+		const second = await submitted(site);
+		assert.equal(await numberOf(site, second), `JIM-${year}-0002`);
+		// A revision keeps it
+		await decide(site, 'editor', first, 'revisions', 'Again.');
+		await site.addFile('author', first, 'manuscript', 'v2');
+		await site.addFile('author', first, 'anonymised_manuscript', 'v2 blind');
+		await site.call('author', 'submit_revision', first, 'T', 'A', 'Done');
+		assert.equal(await numberOf(site, first), `PILOT-${year}-0001`);
+		// Another journal counts for itself
+		const other = await site.call('author', 'create_submission', OTHER_JOURNAL, 'Elsewhere', '', 'Ada Author');
+		await site.addFile('author', other, 'manuscript');
+		await site.addFile('author', other, 'anonymised_manuscript');
+		await site.send('author', other);
+		assert.equal(await numberOf(site, other), `OTHER-${year}-0001`);
+		// A number once used is passed over, even after the counter is behind it
+		await site.db.query('update app.manuscript_counters set last = 0');
+		await journalSettings(site, {});
+		const third = await submitted(site);
+		assert.equal(await numberOf(site, third), `PILOT-${year}-0002`);
+		await denied(site.run('manager', 'select * from app.manuscript_counters'));
+		await denied(site.run('author', `update public.submissions set manuscript_number = 'X-1'`));
+	}));
+
+	test('a refused sending uses no number, and reviewers are not given it', withSite(async (site) => {
+		const paper = await draft(site);
+		await assert.rejects(site.call('author', 'submit_submission', paper), /statements/);
+		await declare(site, 'author', paper);
+		await site.call('author', 'submit_submission', paper);
+		assert.equal(await numberOf(site, paper), `PILOT-${year}-0001`);
+		const assignment = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await site.call('reviewer1', 'respond_to_invitation', assignment, true);
+		assert.doesNotMatch(await everythingSeen(site, 'reviewer1', paper), /PILOT-\d{4}/);
+	}));
+});
+
+describe('decision letters', () => {
+	const keep = (site, who, decision, body) => site.call(who, 'save_decision_template', JOURNAL, decision, body);
+
+	test('a manager words them, staff read them, and empty words bring back the standard', withSite(async (site) => {
+		await keep(site, 'manager', 'accept', 'Yes to {title}.');
+		await keep(site, 'manager', 'accept', 'Yes, {title}.');
+		assert.deepEqual(await site.run('editor', 'select decision, body from public.decision_templates'),
+			[{decision: 'accept', body: 'Yes, {title}.'}]);
+		for (const who of ['author', 'reviewer1', 'stranger', 'otherEditor']) {
+			assert.equal(await site.count(who, 'decision_templates'), 0, who);
+		}
+		await denied(site.count(null, 'decision_templates'));
+		for (const who of ['editor', 'author', 'stranger', 'otherEditor', null]) {
+			await denied(keep(site, who, 'accept', 'x'));
+		}
+		await assert.rejects(keep(site, 'manager', 'maybe', 'x'), /check/);
+		await assert.rejects(keep(site, 'manager', 'reject', 'x'.repeat(20001)), /check/);
+		await keep(site, 'manager', 'accept', '  ');
+		assert.equal(await site.count('editor', 'decision_templates'), 0);
+		// A manager with a paper of their own open leaves the wording to another
+		const own = await site.call('manager', 'create_submission', JOURNAL, 'Own', '', 'Boss');
+		await site.addFile('manager', own, 'manuscript');
+		await site.addFile('manager', own, 'anonymised_manuscript');
+		await site.send('manager', own);
+		await assert.rejects(keep(site, 'manager', 'accept', 'x'), /another manager/);
+	}));
+
+	test('are filled in with the manuscript’s own details', () => {
+		const details = {title: 'A {journal} trial', number: 'J-2026-0001', journal: 'J'};
+		assert.equal(fillLetter('{number}: {title} in {journal}. {other}', details),
+			'J-2026-0001: A {journal} trial in J. {other}');
+		assert.equal(fillLetter('{number}', {title: 'T', journal: 'J'}), 'not numbered');
+		assert.equal(wordingFor([], 'accept'), STANDARD_LETTERS.accept);
+		assert.equal(wordingFor([{decision: 'accept', body: 'Own'}], 'accept'), 'Own');
+		for (const decision of ['accept', 'revisions', 'reject']) {
+			assert.doesNotMatch(fillLetter(STANDARD_LETTERS[decision], details), /\{(title|number)\}/);
+		}
+		assert.equal(unfinished(STANDARD_LETTERS.reject), '[Main reasons]');
+		assert.equal(unfinished(STANDARD_LETTERS.revisions), '[Editor’s points]');
+		assert.equal(unfinished(STANDARD_LETTERS.accept), null);
+	});
+});
+
 /** Every row and answer a person can get from the journal, as one text */
 async function everythingSeen(site, who, paper) {
 	const seen = [];
@@ -649,6 +739,13 @@ describe('updating a journal that is in use', () => {
 			await site.update();
 
 			assert.equal(await site.count(null, 'articles'), 2);
+			// Manuscripts already sent in are numbered in the order they were sent;
+			// drafts and imported articles are not
+			const numbered = (await site.db.query(
+				'select title, manuscript_number as number from public.submissions order by title')).rows;
+			const year = new Date().getUTCFullYear();
+			assert.deepEqual(numbered.map((r) => [r.title, r.number]), [['Accepted', `PILOT-${year}-0002`],
+				['Draft', null], ['Imported', null], ['Printed', `PILOT-${year}-0003`], ['Revising', `PILOT-${year}-0001`]]);
 			const [old] = await site.run(null, `select * from public.articles where title = 'Printed'`);
 			assert.deepEqual([old.ethics_statement, old.funders, old.corresponding], [null, [], null]);
 			// Accepted before the update: published without statements

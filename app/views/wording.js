@@ -1,6 +1,7 @@
 // How reviewing and the journal's e-mails are worded: the manager's settings.
 import {h, field, empty} from '../ui.js';
 import {tabs} from './manage.js';
+import {STANDARD_LETTERS, LETTER_NAMES} from '../letters.js';
 
 const KINDS = {
 	invitation: 'Invitation to review', reminder: 'Reminder to a reviewer', decision: 'Decision to authors',
@@ -52,12 +53,31 @@ function templateForm(ctx, kind, label, saved) {
 	return h('details', {}, h('summary', {}, saved ? `${label} (your wording)` : label), form);
 }
 
+function letterForm(ctx, decision, saved) {
+	const label = LETTER_NAMES[decision];
+	const box = h('textarea', {name: 'letter', rows: 10, maxlength: 20000, required: true, dir: 'auto',
+		value: saved?.body ?? STANDARD_LETTERS[decision]});
+	const keep = (body, done) => ctx.attempt(() => ctx.store.rpc('save_decision_template',
+		{p_journal: ctx.journal.id, p_decision: decision, p_body: body}), {done});
+	const form = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		keep(box.value, 'Letter saved.');
+	}},
+		field(`Text: ${label}`, box),
+		h('div', {class: 'actions'},
+			h('button', {type: 'submit', class: 'quiet'}, `Save: ${label}`),
+			saved && h('button', {type: 'button', class: 'quiet', onclick: () => keep('', 'The standard letter is back.')},
+				`Use the standard: ${label}`)));
+	return h('details', {}, h('summary', {}, saved ? `${label} (your wording)` : label), form);
+}
+
 export async function wordingPage(ctx) {
 	const top = [h('h1', {}, 'Review form and e-mails'), tabs('#/editor/wording')];
 	if (!ctx.roles.includes('manager')) return [...top, empty('Only a manager can change these.')];
-	const [questions, templates] = await Promise.all([
+	const [questions, templates, letters] = await Promise.all([
 		ctx.store.select('review_questions', {journal_id: ctx.journal.id}),
 		ctx.store.select('message_templates', {journal_id: ctx.journal.id}),
+		ctx.store.select('decision_templates', {journal_id: ctx.journal.id}),
 	]);
 	questions.sort((a, b) => a.position - b.position);
 	return [
@@ -66,6 +86,10 @@ export async function wordingPage(ctx) {
 		h('p', {class: 'muted'}, 'Every review already asks for comments to the authors, a private note and a recommendation. Add your own questions here. Their answers go to the editors only.'),
 		questions.map((q) => questionForm(ctx, q, questions.length)),
 		questionForm(ctx, null, questions.length),
+		h('h2', {}, 'Decision letters'),
+		h('p', {class: 'muted'}, 'Offered to the editor when a decision is chosen, to change before sending. Write {title}, {number} or {journal} for the manuscript’s title and number or the journal’s name. The editor is asked to replace [Editor’s points] and [Main reasons].'),
+		Object.keys(STANDARD_LETTERS).map((decision) => letterForm(ctx, decision,
+			letters.find((t) => t.decision === decision))),
 		h('h2', {}, 'Wording of e-mails'),
 		h('p', {class: 'muted'}, 'Leave both boxes empty for the standard wording. Write {journal} or {title} for the journal’s name or the manuscript’s title, and {message} where the standard text belongs, with its dates or decision letter. If you leave {message} out it is added at the end.'),
 		Object.entries(KINDS).map(([kind, label]) => templateForm(ctx, kind, label,
