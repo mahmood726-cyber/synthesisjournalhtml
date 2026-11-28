@@ -63,24 +63,29 @@ p{margin-block:0 1rem}
 .issues .meta{display:block}
 
 /* The current issue, covers and moving between issues */
-.cover{display:block;width:100%;height:auto;border-radius:.2rem;box-shadow:0 18px 40px -22px rgb(0 0 0 / .55),0 0 0 1px rgb(0 0 0 / .08);font-family:var(--serif)}
-.cover .ground{fill:var(--band)}.cover .rule{fill:#fff}.cover text{fill:#fff}.cover .title{font-weight:700}
-.cover .square{fill:#fff;stroke:#fff;stroke-width:2}.cover .s0{opacity:.85}.cover .s1{fill-opacity:0}.cover .s2{opacity:.4}.cover .figure{font-weight:700;opacity:.13}.cover .number{font-weight:700}.cover .month{font-family:var(--sans);opacity:.85}
-.current{display:grid;grid-template-columns:minmax(0,16rem) minmax(0,1fr);gap:1.5rem 3rem;align-items:center;background:var(--mist);margin-block-start:2.5rem;padding:clamp(1.25rem,3.5vw,2.5rem)}
+.cover{display:block;width:100%;height:auto;border-radius:1px 2px 2px 1px;font-family:"Adobe Garamond Pro",Garamond,"EB Garamond","Baskerville Old Face",Baskerville,"Libre Baskerville","Palatino Linotype","Book Antiqua",Georgia,serif;
+  box-shadow:1px 0 0 #e6dcc4,2px 1px 0 #cdc1a4,3px 1px 0 #ece3cd,4px 2px 0 #b9ac8e,0 22px 34px -18px rgb(25 15 5 / .6),0 4px 10px -4px rgb(25 15 5 / .35)}
+.cover .paper{fill:#f2e9d3}.cover .frame{fill:none;stroke:var(--band)}.cover .rule,.cover .hair,.cover .strip{fill:var(--band)}
+.cover text{fill:#241d14}.cover .name{fill:var(--band);font-weight:700;letter-spacing:.04em}.cover .onstrip{fill:#f7f0dd;font-weight:600}
+.cover .head{fill:var(--band);font-weight:700;letter-spacing:.28em}.cover .person{font-style:italic;fill:#5b4e3c}.cover .small{letter-spacing:.12em;fill:#4a3f30}
+.cover .age{fill:#8a5a1c;stroke:#8a5a1c;opacity:.09}.cover .age circle{stroke:none}
+.cover .spine{fill:#3b2a12;opacity:.16}.cover .gleam{fill:#fff;opacity:.35}
+@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
+.current{display:grid;grid-template-columns:minmax(0,19rem) minmax(0,1fr);gap:1.5rem 3rem;align-items:center;background:var(--mist);margin-block-start:2.5rem;padding:clamp(1.25rem,3.5vw,2.5rem)}
 .current h2{margin:0 0 .25rem;font:600 1rem/1.5 var(--sans)}
 .issue-name{font:700 clamp(1.6rem,3.5vw,2.4rem)/1.2 var(--serif);margin:0 0 .25rem;text-wrap:balance}
 .in-issue ul{list-style:none;display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0 0;padding:0;font:.92rem/1.4 var(--sans)}
 .in-issue a{display:inline-flex;gap:.55rem;align-items:center;background:var(--paper);border:1px solid var(--rule);border-radius:2rem;padding:.4rem .5rem .4rem 1rem;text-decoration:none;color:var(--ink)}
 .in-issue a:hover{border-color:var(--deep);color:var(--deep)}
 .in-issue span{min-width:1.6rem;text-align:center;background:var(--mist);color:var(--deep);font-weight:700;border-radius:1rem;padding-inline:.35rem}
-.shelf{list-style:none;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(9.5rem,12rem);justify-content:start;gap:1.75rem;overflow-x:auto;scroll-snap-type:x proximity;margin:0;padding:.5rem .25rem 1.75rem}
+.shelf{list-style:none;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(11rem,13rem);justify-content:start;gap:1.75rem;overflow-x:auto;scroll-snap-type:x proximity;margin:0;padding:.5rem .25rem 1.75rem}
 .shelf li{scroll-snap-align:start}
 .shelf a{display:block;text-decoration:none;color:var(--ink);font:.9rem/1.45 var(--sans)}
 .shelf .cover{margin-block-end:.8rem;transition:transform .18s}
 .shelf a:hover .cover{transform:translateY(-.4rem)}
 .shelf a:hover strong{text-decoration:underline}
 .shelf strong,.shelf span{display:block}.shelf span{color:var(--soft)}
-.issue-head{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:1.5rem 3rem;align-items:start;margin-block-start:1.75rem}
+.issue-head{display:grid;grid-template-columns:minmax(0,19rem) minmax(0,1fr);gap:1.5rem 3rem;align-items:start;margin-block-start:1.75rem}
 .issue-head h1{margin:0 0 .5rem;font-size:clamp(1.9rem,4vw,2.7rem)}
 .issue-head h2{font:600 1rem/1.5 var(--sans);margin-block:1.5rem 0}
 .issue-body{max-width:48rem}
@@ -96,7 +101,7 @@ p{margin-block:0 1rem}
 .pager .prev span::before{content:"\\2190  "}.pager .next span::after{content:"  \\2192"}
 [dir=rtl] .pager .prev span::before{content:"\\2192  "}[dir=rtl] .pager .next span::after{content:"  \\2190"}
 @media (prefers-reduced-motion:reduce){.shelf .cover{transition:none}}
-@media (max-width:40rem){.current,.issue-head{grid-template-columns:minmax(0,1fr)}.current-cover,.issue-head>.cover{max-width:13rem}.pager{grid-template-columns:minmax(0,1fr)}.pager>span{display:none}}
+@media (max-width:40rem){.current,.issue-head{grid-template-columns:minmax(0,1fr)}.current-cover,.issue-head>.cover{max-width:18rem}.pager{grid-template-columns:minmax(0,1fr)}.pager>span{display:none}}
 
 /* An article */
 .article{display:grid;grid-template-columns:minmax(0,44rem);justify-content:center;gap:0 4rem}

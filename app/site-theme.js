@@ -36,32 +36,115 @@ function lines(text, width) {
 	return out;
 }
 
+/** Volume numbers as older journals printed them; anything else is left as it is */
+function roman(value) {
+	let n = Number(value);
+	if (!Number.isInteger(n) || n < 1 || n > 3999) return value;
+	return [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'],
+		[40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].reduce((out, [size, mark]) => {
+		const times = Math.floor(n / size);
+		n -= times * size;
+		return out + mark.repeat(times);
+	}, '');
+}
+
+/** At most so many lines, with a mark where words were left off */
+function fit(text, width, most) {
+	const all = lines(text, width);
+	const kept = all.slice(0, most).map((line) => (line.length > width ? `${line.slice(0, width - 1)}…` : line));
+	if (all.length > most) kept[most - 1] = `${kept[most - 1].slice(0, width - 1).replace(/\s+\S*$/, '')}…`;
+	return kept;
+}
+
 /**
- * A cover for one issue, drawn from what the journal holds: its name, the numbers,
- * the month, and one square for each article. No picture is invented.
+ * A cover for one issue in the manner of an old printed journal, with that
+ * issue's own contents on the front. Everything on it comes from the journal's
+ * records; no picture is invented.
  * @param {(value: string) => string} escape  makes text safe to place in the page
  */
 export function cover(journal, issue, escape) {
 	const newest = new Date(Math.max(...issue.articles.map((a) => new Date(a.published_at).getTime())));
 	const month = newest.toLocaleDateString('en-GB', {month: 'long', year: 'numeric', timeZone: 'UTC'});
-	let words = lines(journal.name, 15);
-	const size = words.length > 3 || words.some((w) => w.length > 15) ? 24 : 32;
-	if (size === 24) words = lines(journal.name, 20).slice(0, 5);
-	const numbers = [issue.volume && `Volume ${issue.volume}`, issue.number && `Issue ${issue.number}`]
-		.filter(Boolean).join(', ');
-	// One square for each article, shaded by its section, so that a cover shows
-	// what its own issue holds
-	const sections = [...new Set(issue.articles.map((x) => x.section ?? ''))];
-	const shown = [...issue.articles].slice(0, 40)
-		.sort((x, y) => sections.indexOf(x.section ?? '') - sections.indexOf(y.section ?? ''));
-	const rows = Math.ceil(shown.length / 8);
-	const squares = shown.map((x, i) => `<rect class="square s${sections.indexOf(x.section ?? '') % 3}" x="${25 + (i % 8) * 32}" y="${296 - rows * 32 + Math.floor(i / 8) * 32}" width="24" height="24"/>`).join('');
-	const figure = issue.number || issue.volume;
-	return `<svg class="cover" viewBox="0 0 300 400" role="img" aria-label="${escape(`Cover: ${numbers || issue.title}, ${month}`)}">
-<rect class="ground" width="300" height="400"/>${figure && figure.length <= 3 ? `<text class="figure" x="290" y="262" text-anchor="end" font-size="${figure.length > 1 ? 170 : 230}">${escape(figure)}</text>` : ''}<rect class="rule" x="24" y="26" width="252" height="4"/>
-${words.map((line, i) => `<text class="title" x="24" y="${68 + i * size * 1.15}" font-size="${size}">${escape(line)}</text>`).join('')}
-${squares}
-<text class="number" x="24" y="350" font-size="21">${escape(numbers || issue.title)}</text>
-<text class="month" x="24" y="376" font-size="16">${escape(month)}</text>
+	const label = [issue.volume && `Volume ${issue.volume}`, issue.number && `issue ${issue.number}`]
+		.filter(Boolean).join(', ') || issue.title;
+	const text = (kind, x, y, size, words, anchor = 'middle') =>
+		`<text class="${kind}" x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}">${escape(words)}</text>`;
+	const rule = (y, kind = 'rule') => `<rect class="${kind}" x="26" y="${y}" width="248" height="${kind === 'rule' ? 2 : 0.7}"/>`;
+	const flourish = (y) => `<path class="rule" d="M88 ${y}h50v.8h-50zM162 ${y}h50v.8h-50zM150 ${y - 4}l5 4.4-5 4.4-5-4.4z"/>`;
+
+	const parts = [];
+	// The name, as large as its length allows
+	let name = String(journal.name).toUpperCase();
+	let y = 36;
+	if (name.startsWith('THE ')) {
+		parts.push(text('small', 150, y, 10, 'THE'));
+		name = name.slice(4);
+		y += 6;
+	}
+	let size = 24;
+	let title = lines(name, 16);
+	if (title.length > 3 || title.some((line) => line.length > 16)) {
+		size = 18;
+		title = fit(name, 22, 4);
+	}
+	for (const line of title) {
+		y += size * 1.08;
+		parts.push(text('name', 150, y, size, line));
+	}
+	y += 14;
+	parts.push(flourish(y));
+	// Volume, month and number between two rules
+	y += 12;
+	parts.push(rule(y), `<rect class="strip" x="26" y="${y + 4}" width="248" height="19"/>`);
+	if (issue.volume) parts.push(text('onstrip', 34, y + 17, 10, `Vol. ${roman(issue.volume)}`, 'start'));
+	parts.push(text('onstrip', 150, y + 17, 10, month));
+	if (issue.number) parts.push(text('onstrip', 266, y + 17, 10, `No. ${issue.number}`, 'end'));
+	parts.push(rule(y + 25));
+	y += 44;
+	parts.push(text('head', 150, y, 11, 'CONTENTS'));
+	y += 8;
+	// As many articles as there is room for, in page order
+	let listed = 0;
+	for (const article of issue.articles) {
+		const words = fit(article.title, 41, 2);
+		const height = words.length * 11.5 + 17;
+		const more = listed < issue.articles.length - 1;
+		if (y + height > (more ? 338 : 351)) break;
+		for (const line of words) {
+			y += 11.5;
+			parts.push(text('entry', 30, y, 9.8, line, 'start'));
+		}
+		y += 10.5;
+		const people = `${article.authors[0] ?? ''}${article.authors.length > 1 ? ' and others' : ''}`;
+		parts.push(text('person', 30, y, 8.4, fit(people, 40, 1)[0] ?? '', 'start'));
+		if (article.first_page) parts.push(text('entry', 270, y, 9, article.first_page, 'end'));
+		y += 6.5;
+		listed += 1;
+	}
+	const left = issue.articles.length - listed;
+	if (left > 0) {
+		parts.push(text('person', 150, y + 11, 8.8,
+			listed ? `and ${left} further ${left === 1 ? 'article' : 'articles'}` : `${left} ${left === 1 ? 'article' : 'articles'}`));
+	}
+	const publisher = String(journal.about?.publisher ?? '').split('\n')[0].trim();
+	parts.push(rule(355, 'hair'));
+	if (publisher) parts.push(text('small', 150, 367, 7.8, fit(publisher.toUpperCase(), 44, 1)[0]));
+	if (journal.issn) parts.push(text('small', 150, publisher ? 377 : 371, 7.2, `ISSN ${journal.issn}`));
+
+	// The freckles and worn edges of old paper, placed differently on each issue
+	let seed = [...label].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 233280, 7);
+	const next = (limit) => {
+		seed = (seed * 9301 + 49297) % 233280;
+		return Math.round((seed / 233280) * limit * 10) / 10;
+	};
+	const freckles = Array.from({length: 26}, () =>
+		`<circle cx="${next(300)}" cy="${next(400)}" r="${0.3 + next(1.1)}"/>`).join('');
+
+	return `<svg class="cover" viewBox="0 0 300 400" role="img" aria-label="${escape(`Cover: ${label}, ${month}`)}">
+<rect class="paper" width="300" height="400"/>
+<g class="age">${freckles}<rect width="300" height="400" fill="none" stroke-width="22"/><rect width="300" height="400" fill="none" stroke-width="9"/></g>
+<rect class="frame" x="14" y="12" width="274" height="376" stroke-width="1.8"/><rect class="frame" x="18.5" y="16.5" width="265" height="367" stroke-width=".6"/>
+${parts.join('\n')}
+<rect class="spine" width="7" height="400"/><rect class="gleam" x="7" width="2.5" height="400"/>
 </svg>`;
 }
