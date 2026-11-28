@@ -15,12 +15,12 @@ only), and no AOSIS page found says how they apply to PMC.
 |---|---|
 | HTML, XML, PDF and EPUB for each article | HTML, XML, PDF in progress; **no EPUB** |
 | Full-text JATS (1.1) per article, article number, ORCID, received and accepted dates | JATS 1.3; article numbers accepted as first page |
-| Compulsory "Ethical considerations" section: committee, number, consent, confidentiality, or why exempt | **Not asked at submission** |
-| Back matter always: acknowledgements, competing interests, CRediT contributions, data availability, disclaimer; funding with grant numbers | Only competing interests and funding are asked |
+| Compulsory "Ethical considerations" section: committee, number, consent, confidentiality, or why exempt | Asked at submission and revision; published and in the XML |
+| Back matter always: acknowledgements, competing interests, CRediT contributions, data availability, disclaimer; funding with grant numbers | All asked and carried to the record and XML, except a disclaimer |
 | Structured abstract with set headings and a word limit per article type | Headings shown if typed; not asked or checked |
 | Double-blind review by two independent reviewers, stated | Standard policy wording |
 | Corrections as separate articles with their own DOI, linked | Notices have **no DOI, pages or authors** |
-| Copyright line naming the authors; CC BY 4.0 | **Copyright holder not recorded** |
+| Copyright line naming the authors; CC BY 4.0 | Journal setting; `{authors}` names each article's authors. Empty until a manager sets it |
 | Memberships: COPE, DOAJ, OASPA, Crossref, Portico, plagiarism checking; LOCKSS | Publisher's applications; the system cannot make them |
 | Editorial board with affiliations and ORCID | Done |
 
@@ -28,7 +28,8 @@ only), and no AOSIS page found says how they apply to PMC.
 
 1. Machine checks on every change: JATS 1.3 DTD, PubMed DTD, **NLM Style
    Checker** (in `deposit-schemas`).
-2. Record at submission: ethics statement, data availability, author
+2. Done 28 November 2026, not yet shown on the static website until
+   `app/site.js` calls `declarationsHtml`. Record at submission: ethics statement, data availability, author
    contributions (CRediT), AI use, trial registration, acknowledgements,
    corresponding author, grant numbers; copyright holder as a journal setting.
    Carry them into the web page, PDF and XML in the places PMC expects.

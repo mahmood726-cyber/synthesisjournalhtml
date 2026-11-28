@@ -132,12 +132,36 @@ const mutations = {
 	'questions read by anyone': 'create policy weak on public.review_questions for select to authenticated using (true)',
 	'unpublished issues read': 'create policy weak on public.issues for select to anon, authenticated using (true)',
 	'drafts hold sections': without('public.delete_section(uuid)', "and s.status <> 'draft') then", ') then'),
+	'statements not asked': 'drop trigger require_statements on public.submissions',
+	'names not asked': 'drop trigger require_whole_names on public.submissions',
+	'statements read by anyone': 'create policy weak on public.declarations for select to authenticated using (true)',
+	'reviewers read statements': `create policy weak on public.declarations for select to authenticated
+		using (app.reviewer_round(submission_id) >= round)`,
+	'unsent statements read': `create policy weak on public.declarations for select to authenticated
+		using (app.can_edit(submission_id))`,
+	'statements not published': 'drop trigger statements_on_article on public.articles',
+	'address printed unasked': without('app.attach_statements()', "when d -> 'publish_email' = 'true'::jsonb",
+		'when true'),
+	'reviewers read notes': `create policy weak on public.editor_notes for select to authenticated
+		using (app.reviewer_round(submission_id) >= round)`,
+	'unsent notes read': `create policy weak on public.editor_notes for select to authenticated
+		using (app.can_edit(submission_id))`,
+	'expertise read by anyone': 'create policy weak on public.reviewer_expertise for select to authenticated using (true)',
+	'conflicted staff set expertise': without('public.set_expertise(uuid,uuid,text[])',
+		'if app.blocks_role_changes(p_journal) then', 'if false then'),
+	'numbers not given': 'drop trigger zz_number_manuscript on public.submissions',
+	'conflicted manager words letters': without('public.save_decision_template(uuid,text,text)',
+		'if app.blocks_role_changes(p_journal) then', 'if false then'),
+	'authors read the desk check': `create policy weak on public.screenings for select to authenticated
+		using (app.is_author(submission_id))`,
+	'unchecked copy accepted': without('public.record_screening(uuid,text,text,text,text,text)',
+		"p_anonymised = 'not_applicable' and", 'false and'),
 };
 
 // Pass names as arguments to run only those
 const only = process.argv.slice(2);
-const FILES = ['tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs', 'tests/hosted.test.mjs',
-	'tests/mail.test.mjs', 'tests/features.test.mjs'];
+const FILES = ['tests/editorial.test.mjs', 'tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs',
+	'tests/hosted.test.mjs', 'tests/mail.test.mjs', 'tests/features.test.mjs'];
 
 /** Runs one test file and stops as soon as the answer is known */
 const run = (file, sql) => new Promise((resolve) => {

@@ -97,6 +97,27 @@ manager.
   review questions and e-mail wording; answers to review questions go to editors.
 - Only a manager imports published articles. Each is marked publicly as
   imported, needs a past publication date, and cannot be imported twice.
+- A version is sent only with its statements (ethics and consent, data, AI use,
+  trial registration, funders, corresponding author, each author's CRediT roles,
+  and at first a short checklist) and with every author's name in parts, or said
+  to be a single name. A revision for which nothing new was saved carries the
+  statements of the version before. Imported and already accepted work is not
+  asked.
+- Statements, cover letters, and suggested and opposed reviewers are read only by
+  the authors and the paper's editors, who see them once that version is sent.
+  Reviewers read none of them under any review model. Notes to the editor are
+  never published or e-mailed; the corresponding author's address is published
+  only if the authors say so.
+- Reviewer expertise is read by staff and its owner. Suggestions are ranked on the
+  editor's screen from records that editor can already read.
+- A manuscript number (abbreviation, year, place in that year) is given when first
+  sent. Reviewers are not given it. Authors and editors can tell from it roughly
+  how many manuscripts arrived, and a gap shows that one exists which they cannot
+  open.
+- Decision letter wording is set by a manager with no conflicting paper open. The
+  title is never filled in, because the letter goes to every listed address.
+- The desk check is recorded by the paper's editors, read only by them, and
+  written into the decision record.
 - Only a manager grants roles; each journal keeps a manager. A manager conflicted
   on a paper that is undecided or awaiting publication cannot change roles, the
   journal's name or contact address, e-mail wording or review questions.
@@ -123,6 +144,12 @@ manager.
 - On Supabase: inviting someone who has no account, the public pages, OAI-PMH and
   usage counts.
 - Hidden author names inside uploaded files, titles, abstracts or replies.
+- The statements are not checked for truth: no registry, funder identifier (ROR
+  or Funder Registry) or ethics approval is looked up. Reviewers see no data or
+  ethics statement unless the authors put it in the anonymised file.
+- Statements are in the public record; those of manuscripts accepted before they
+  were asked stay empty, and published statements change only by a notice.
+- Editors cannot correct statements; they ask the authors through a revision.
 - Linking a co-author's account to a paper (needs a verified e-mail).
 - Sending files to Crossref or DOAJ (they are built for upload by hand),
   JATS, HTML full text, translations, copyediting stages.
