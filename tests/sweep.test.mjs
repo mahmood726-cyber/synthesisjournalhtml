@@ -75,6 +75,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'app.owns_assignment',
 		'app.review_model',
 		'app.reviewer_round',
+		'app.sees_staff_mail',
 		'app.submission_of',
 		'app.verified',
 		'public.add_coauthor',

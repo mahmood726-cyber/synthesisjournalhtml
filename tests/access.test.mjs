@@ -1078,3 +1078,48 @@ describe('found by the fourth review', () => {
 		await denied(site.db.query('select app.record_upload($1, 3, $2)', [path, 'x']));
 	}));
 });
+
+describe('security review of 2026-11-28: authors', () => {
+	const many = (n) => JSON.stringify(Array.from({length: n},
+		(_, i) => ({name: `Co ${i}`, email: `co${i}@example.net`})));
+	const create = (site, coauthors) => site.call('author', 'create_submission', JOURNAL, 'Big study', '', 'Ada',
+		many(coauthors));
+
+	test('a manuscript lists at most 100 authors', withSite(async (site) => {
+		await assert.rejects(create(site, 100), /at most 100 authors/);
+		assert.equal(await site.count('author', 'submissions'), 0);
+		const paper = await create(site, 99);
+		const add = () => site.call('author', 'add_coauthor', paper, 'One more', 'more@example.net');
+		await assert.rejects(add(), /at most 100 authors/);
+		// A place freed by removing someone can be used again
+		await site.call('author', 'remove_coauthor', paper, 'co0@example.net');
+		await add();
+		await site.addFile('author', paper, 'manuscript');
+		await site.addFile('author', paper, 'anonymised_manuscript');
+		await site.call('author', 'submit_submission', paper);
+		await site.call('author', 'withdraw_submission', paper);
+	}));
+
+	test('a longer list made before the limit cannot be sent in', withSite(async (site) => {
+		const paper = await create(site, 99);
+		await site.db.exec('alter table public.submission_authors disable trigger user');
+		await site.db.query(`insert into public.submission_authors (submission_id, position, full_name, email)
+			values ($1, 101, 'Old', 'old@example.net')`, [paper]);
+		await site.db.exec('alter table public.submission_authors enable trigger user');
+		await site.addFile('author', paper, 'manuscript');
+		await site.addFile('author', paper, 'anonymised_manuscript');
+		await assert.rejects(site.call('author', 'submit_submission', paper), /at most 100 authors/);
+		// Its authors can still bring it within the limit
+		await site.call('author', 'remove_coauthor', paper, 'old@example.net');
+		await site.call('author', 'submit_submission', paper);
+	}));
+
+	test('an imported article may have more', withSite(async (site) => {
+		await site.call('manager', 'import_prepare', JOURNAL, 'big', null);
+		const id = await site.call('manager', 'import_article', JOURNAL, 'big', JSON.stringify({
+			title: 'A consortium', published: '2020-01-02',
+			authors: Array.from({length: 150}, (_, i) => ({name: `A ${i}`}))}));
+		const [a] = await site.run(null, 'select authors from public.articles where submission_id = $1', [id]);
+		assert.equal(a.authors.length, 150);
+	}));
+});
