@@ -13,6 +13,18 @@ const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const KIND = {correction: 'Correction', retraction: 'Retraction'};
 
+/**
+ * Who holds copyright in a correction or retraction. An article carries its own
+ * record of this; a notice has none, so the journal's one setting speaks for it,
+ * with "{authors}" standing for those who sign the notice.
+ */
+export function noticeHolder(journal, notice) {
+	const setting = String(journal.about?.copyright_holder ?? '').trim();
+	if (!setting.includes('{authors}')) return setting;
+	const signers = (notice.author_details ?? []).map((a) => String(a?.name ?? '').trim()).filter(Boolean);
+	return signers.length ? setting.replaceAll('{authors}', signers.join(', ')) : '';
+}
+
 /** What is missing, most serious first; `notes` are remarks made while writing the file */
 function report(problems, notes = []) {
 	const of = (level) => problems.filter((p) => p.level === level).map((p) => p.message);
@@ -60,14 +72,11 @@ export async function indexingPage(ctx) {
 			}});
 		return {box, view: field(label, box, hint)};
 	};
-	const holder = option('holder', 'Copyright holder (optional)',
-		'Written into each file as the year and this name, for example The Authors. Fill it in only if it is true of every file you download.');
 	const noticeLicence = option('noticeLicence', 'Licence of corrections and retractions (optional)',
 		'For notices that record no licence of their own: the one the journal publishes them under, for example CC BY 4.0.');
 	const language = option('language', 'Language of the articles (optional)',
 		'Two small letters, such as en. Left empty, the file is read as English.', {maxlength: 3});
-	const described = () => ({...journal, copyright_holder: holder.box.value.trim(),
-		language: language.box.value.trim().toLowerCase()});
+	const described = () => ({...journal, language: language.box.value.trim().toLowerCase()});
 
 	const issues = issuesOf(articles, notes);
 	const loose = articles.filter((a) => !a.volume && !a.issue);
@@ -98,7 +107,8 @@ export async function indexingPage(ctx) {
 	}
 
 	const noticeFiles = (article, notice) => ({
-		...jatsNotice({journal: described(), article, notice, licence: noticeLicence.box.value.trim() || null}),
+		...jatsNotice({journal: {...described(), copyright_holder: noticeHolder(journal, notice)}, article, notice,
+			licence: noticeLicence.box.value.trim() || null}),
 		base: packageName(journal, article, notice), figures: new Map()});
 
 	/** The two downloads for one file, with what is missing shown above them */
@@ -149,6 +159,21 @@ export async function indexingPage(ctx) {
 			`Added: ${[...picked(article)].map(([id, image]) => `${id}.${image.extension}`).join(', ')}.`)];
 	}
 
+	/** For an article that records no holder: its own, once */
+	function holderForm(article) {
+		const box = h('input', {name: 'holder', required: true, maxlength: 300, dir: 'auto'});
+		return h('form', {onsubmit: (event) => {
+			event.preventDefault();
+			const holder = box.value.trim();
+			ctx.confirm(`Record “${holder}” as the copyright holder of “${article.title}”? It is shown on the article and in its files, and cannot be changed afterwards.`,
+				'Record holder', () => ctx.attempt(() => ctx.store.rpc('record_copyright',
+					{p_submission: article.submission_id, p_holder: holder}), {done: 'Copyright holder recorded.'}));
+		}},
+			field(`Copyright holder of ${article.title}`, box,
+				'This article records none. Give only what is true of it; “{authors}” names its authors.'),
+			h('button', {type: 'submit', class: 'quiet'}, 'Record holder'));
+	}
+
 	function row(article) {
 		const own = notices.filter((n) => n.submission_id === article.submission_id);
 		const figures = figuresOf(article.full_text);
@@ -157,6 +182,7 @@ export async function indexingPage(ctx) {
 		return h('li', {},
 			h('h3', {class: 'title', dir: 'auto'}, article.title),
 			h('p', {class: 'muted'}, `${where ? `${where}. ` : ''}Published ${day(article.published_at)}.`),
+			!article.copyright_holder && ctx.roles.includes('manager') && holderForm(article),
 			figures.length > 0 && figureBox(article, figures),
 			offer(article.title, () => articleFiles(article),
 				{pdf: article.file_extension === 'pdf' ? true : null},
@@ -194,6 +220,7 @@ export async function indexingPage(ctx) {
 			made.left.map((l) => h('li', {dir: 'auto'}, `${l.title}: ${l.reason}.`)))] : []);
 	}, {stay: true, done: 'PubMed file checked. Nothing has been sent.'});
 
+	const unrecorded = articles.filter((a) => !a.copyright_holder).length;
 	const top = [h('h1', {}, 'Indexing files'), tabs('#/editor/indexing')];
 	if (!articles.length) return [...top, empty('Files for indexes appear here once an article is published.')];
 	draw();
@@ -202,7 +229,11 @@ export async function indexingPage(ctx) {
 		h('p', {}, 'Download the files that PubMed Central and PubMed take, and see what each still lacks. Nothing is sent from here.'),
 		h('p', {class: 'muted'}, 'These checks cover what PubMed Central states it needs. They are not a validation against the official formats, and an index decides for itself what it accepts. What is not recorded is left out of the files.'),
 		h('div', {class: 'group'}, h('h2', {}, 'Facts to add to the files'),
-			holder.view, noticeLicence.view, language.view),
+			noticeLicence.view, language.view),
+		h('p', {class: 'muted'}, 'Copyright holder: each article’s file uses what its record holds, copied at publication from ',
+			h('a', {href: '#/editor/journal'}, 'the journal’s setting'),
+			'. A notice uses that setting. ',
+			unrecorded > 0 && `${plural(unrecorded, 'published article')} ${unrecorded === 1 ? 'records' : 'record'} no holder; a manager can record one below, article by article.`),
 		h('div', {class: 'controls'}, field('Articles to show', which)),
 		h('h2', {}, 'PubMed'),
 		h('p', {class: 'muted'}, 'One file for the articles chosen above. Only journals the US National Library of Medicine has accepted may send it.'),

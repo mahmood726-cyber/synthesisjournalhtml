@@ -646,7 +646,8 @@ describe('the self-contained server', () => {
 		assert.equal((await fetch(address)).status, 404);
 		const final = await manager.store.rpc('add_file', {p_submission: paper, p_kind: 'published', p_extension: 'pdf'});
 		await manager.store.upload(final, new TextEncoder().encode('%PDF-1.7 final'));
-		await manager.store.rpc('publish', {p_submission: paper, p_expected_version: await version(), p_details: '{}'});
+		await manager.store.rpc('publish', {p_submission: paper, p_expected_version: await version(),
+			p_details: JSON.stringify({proof_reason: 'Made-up test paper; no proof was sent.'})});
 		const answer = await fetch(address);
 		assert.equal(answer.status, 200);
 		assert.equal(answer.headers.get('content-type'), 'image/png');

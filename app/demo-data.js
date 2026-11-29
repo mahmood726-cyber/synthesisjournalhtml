@@ -134,7 +134,8 @@ export async function seed({db, session}) {
 	const printed = await editor.rpc('add_file', {p_submission: posters, p_kind: 'published', p_extension: 'pdf'});
 	await editor.upload(printed, text('%PDF-1.4\n% Invented demonstration file\n%%EOF\n'));
 	await editor.rpc('publish', {p_submission: posters, p_expected_version: await version(posters),
-		p_details: JSON.stringify({volume: '1', issue: '1'})});
+		p_details: JSON.stringify({volume: '1', issue: '1',
+			proof_reason: 'Invented demonstration article; no proof was sent.'})});
 	await session(who.maryam).rpc('update_journal', {p_journal: JOURNAL, p_name: 'Journal of Imagined Medicine',
 		p_issn: '', p_contact: 'desk@example.org', p_about: JSON.stringify({
 			review: 'Double-anonymous peer review. This journal is invented.',

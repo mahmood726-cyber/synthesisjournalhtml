@@ -1,7 +1,9 @@
 # Passing PubMed Central at the first attempt
 
 Written 28 November 2026 from `pmc-requirements.md`, PMC's tagging guidelines and
-tool pages, PMC's journal list, and public pages of AOSIS journals. **No one can
+tool pages, PMC's journal list, and public pages of AOSIS journals; the "Here"
+column and the state of each step were brought up to date on 29 November 2026
+from this program's code, without reading those sources again. **No one can
 guarantee acceptance**: part of it is reviewers' judgement of the science.
 
 ## What AOSIS journals do
@@ -13,30 +15,33 @@ only), and no AOSIS page found says how they apply to PMC.
 
 | Pattern seen | Here |
 |---|---|
-| HTML, XML, PDF and EPUB for each article | HTML, XML, PDF in progress; **no EPUB** |
+| HTML, XML, PDF and EPUB for each article | HTML, XML and EPUB where an editor has saved full text; the PDF is laid out from it and saved by the editor from a browser. The EPUB has **not been run through EPUBCheck** or tried in reading programs |
 | Full-text JATS (1.1) per article, article number, ORCID, received and accepted dates | JATS 1.3; article numbers accepted as first page |
-| Compulsory "Ethical considerations" section: committee, number, consent, confidentiality, or why exempt | Asked at submission and revision; published and in the XML |
-| Back matter always: acknowledgements, competing interests, CRediT contributions, data availability, disclaimer; funding with grant numbers | All asked and carried to the record and XML, except a disclaimer |
+| Compulsory "Ethical considerations" section: committee, number, consent, confidentiality, or why exempt | Asked at submission and revision; on the web page, print layout, EPUB and in the XML |
+| Back matter always: acknowledgements, competing interests, CRediT contributions, data availability, disclaimer; funding with grant numbers | All carried to the web page, print layout, EPUB and XML (acknowledgements are optional), except a disclaimer. The database refuses a new submission or revision without competing interests; older and imported articles may have none |
 | Structured abstract with set headings and a word limit per article type | Headings shown if typed; not asked or checked |
 | Double-blind review by two independent reviewers, stated | Standard policy wording |
 | Corrections as separate articles with their own DOI, linked | Notices take a DOI, pages or article number, authors and licence |
-| Copyright line naming the authors; CC BY 4.0 | Journal setting; `{authors}` names each article's authors. Empty until a manager sets it |
+| Copyright line naming the authors; CC BY 4.0 | One journal setting, copied into each article at publication; `{authors}` names its authors. Where an article records none (imported, or published before the setting), a manager records it once under "Indexing files" |
 | Memberships: COPE, DOAJ, OASPA, Crossref, Portico, plagiarism checking; LOCKSS | Publisher's applications; the system cannot make them |
 | Editorial board with affiliations and ORCID | Done |
 
 ## Order of work
 
-1. Machine checks on every change: JATS 1.3 DTD, PubMed DTD, **NLM Style
-   Checker** (in `deposit-schemas`).
-2. Asked, recorded and in the XML since 28 November 2026. Still to do: show them
-   on the static website (`app/site.js` calls `declarationsHtml`) and in the PDF
-   layout. Record at submission: ethics statement, data availability, author
-   contributions (CRediT), AI use, trial registration, acknowledgements,
-   corresponding author, grant numbers; copyright holder as a journal setting.
-   Carry them into the web page, PDF and XML in the places PMC expects.
-3. Correction and retraction notices with their own DOI, pages and authors.
-4. Full text for every article, checked by an editor.
-5. Print-resolution figures (TIFF or EPS) stored with the article, packaged.
+1. In place: on GitHub, `deposit-schemas` checks sample files against the JATS 1.3
+   and PubMed DTDs and runs the **NLM Style Checker** when the XML code changes.
+   It checks samples, not a journal's own articles.
+2. In place: ethics statement, data availability, author contributions (CRediT),
+   AI use, trial registration, acknowledgements, corresponding author and grant
+   numbers are recorded at submission, and the copyright holder at publication.
+   They are on the web page, the static website, the print layout, the EPUB and
+   in the XML.
+3. In place: correction and retraction notices take their own DOI, pages and
+   authors. An editor has to fill them in.
+4. The system holds and checks full text, and sends the authors a proof of it to
+   approve. Preparing it for every article is the editors' work.
+5. Still to do: print-resolution figures (TIFF or EPS) stored with the article.
+   Today they are chosen from the computer each time a package is made.
 6. Before applying: run a sample of 25 packages through PMC's **Article
    Previewer** (needs a free MyNCBI account) and the online Style Checker, and fix
    every error. This is the closest rehearsal of the technical evaluation.

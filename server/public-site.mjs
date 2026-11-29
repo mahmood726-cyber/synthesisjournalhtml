@@ -6,7 +6,8 @@ import {buildSite, articlePath} from '../app/site.js';
 import {TYPES as FILE_TYPES, IMAGE_TYPES} from '../app/filetype.js';
 import {makeVerbs} from '../app/sql-verbs.js';
 
-const PAGE_TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+const PAGE_TYPES = {'.epub': 'application/epub+zip',
+	'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
 	'.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
 	'.bib': 'application/x-bibtex; charset=utf-8',
 	'.json': 'application/vnd.citationstyles.csl+json; charset=utf-8'};
@@ -42,6 +43,23 @@ export function publicSite({data, store, base}) {
 			[name, typeof content === 'string' ? Buffer.from(content) : content]));
 	}
 
+	/** A book is made when first asked for, from the pictures as stored, and kept */
+	function book(entry) {
+		entry.made ??= (async () => {
+			const files = new Map();
+			for (const [name, {place}] of entry.pictures) {
+				const parts = [];
+				for await (const part of (await store.download(null, place)).open()) parts.push(part);
+				files.set(name, new Uint8Array(Buffer.concat(parts)));
+			}
+			return Buffer.from(entry.make(files));
+		})().catch((error) => {
+			entry.made = null;
+			throw error;
+		});
+		return entry.made;
+	}
+
 	return {
 		changed() {
 			built = null;
@@ -60,6 +78,10 @@ export function publicSite({data, store, base}) {
 			// What to count: an article page seen, or its file taken
 			const article = /^articles\/([0-9a-f-]{36})\/(index\.html|article\.[a-z]+)$/.exec(name);
 			const count = article && {id: article[1], kind: article[2] === 'index.html' ? 'views' : 'downloads'};
+			if (extension === '.epub') {
+				return {count, content: content.make ? await book(content) : content, type: PAGE_TYPES['.epub'],
+					headers: {'Content-Security-Policy': POLICY, 'Content-Disposition': 'attachment'}};
+			}
 			if (content.place) {
 				const picture = IMAGE_TYPES[extension.slice(1)];
 				return {count, content: await store.download(null, content.place),

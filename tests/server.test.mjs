@@ -241,7 +241,8 @@ describe('a running journal', () => {
 		await assert.rejects(manager.store.rpc('publish', {p_submission: first.paper, p_expected_version: -1,
 			p_details: '{}'}), /reload first/);
 		await manager.store.rpc('publish', {p_submission: first.paper, p_expected_version: await version(),
-			p_details: JSON.stringify({volume: '1'})});
+			p_details: JSON.stringify({volume: '1',
+			proof_reason: 'Made-up test paper; no proof was sent.'})});
 		const [article] = await outsider.store.select('articles', {journal_id: journal.id});
 		assert.ok(article.published_at instanceof Date);
 		assert.deepEqual(await outsider.store.download(article.file_path), pdf('the article'));
@@ -1030,7 +1031,8 @@ describe('using up what the server has', () => {
 		const large = Buffer.alloc(20 * 1024 * 1024 - 10, 'A');
 		large.write('%PDF-1.7\n');
 		assert.equal(await on.put(printed, large, staff), 200);
-		await rpc(staff, 'publish', {p_submission: paper, p_expected_version: await version(), p_details: '{}'});
+		await rpc(staff, 'publish', {p_submission: paper, p_expected_version: await version(),
+			p_details: JSON.stringify({proof_reason: 'Made-up test paper; no proof was sent.'})});
 
 		const route = `/journal/articles/${paper}/article.pdf`;
 		const get = (method = 'GET') => new Promise((resolve, reject) => {
