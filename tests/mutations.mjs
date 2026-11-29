@@ -75,6 +75,22 @@ const mutations = {
 		app.deposit_started(uuid, uuid, text, text, jsonb, text) to authenticated`,
 	'reference DOIs saved while switched off': without('public.confirm_reference_doi(uuid,text,text)',
 		`raise exception 'looking up reference DOIs is switched off';`, 'null;'),
+	'anyone releases preprints': without('public.release_preprint(uuid,integer,uuid,uuid,text[],text[],text)',
+		`if app.can_edit(s.id) is not true then perform app.deny(); end if;`),
+	'preprint screening not needed': without('public.release_preprint(uuid,integer,uuid,uuid,text[],text[],text)',
+		`raise exception 'confirm every screening item before releasing';`, 'null;'),
+	'preprint posted without every author’s agreement': without('public.request_preprint(uuid,jsonb)',
+		`raise exception 'confirm that every author agrees to the preprint';`, 'null;'),
+	'program statements without support': without('app.preprint_badges(jsonb,public.check_reports,text[])',
+		`raise exception 'the kept report does not support the statement "%"', one;`, 'null;'),
+	'refused preprints released anyway': `create or replace function app.preprint_open(p_submission uuid,
+		p_round integer) returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp
+		as 'select true'`,
+	'preprint requests readable': 'create policy weak on public.preprint_requests for select to authenticated using (true)',
+	'authors see who refused a preprint': `create policy weak on public.preprint_decisions for select to authenticated
+		using (app.is_author(submission_id))`,
+	'withdrawn preprint files stay public': without('public.withdraw_preprint(uuid,text)',
+		'file_path = null, file_extension = null, file_sha256 = null,'),
 	'anyone switches mail on': `create or replace function public.set_automatic_mail(p_journal uuid, p_on boolean)
 		returns void language sql security definer set search_path = pg_catalog, pg_temp
 		as 'update public.journals set mail_since = case when p_on then clock_timestamp() end where id = p_journal'`,
@@ -202,7 +218,8 @@ const mutations = {
 const only = process.argv.slice(2);
 const FILES = ['tests/editorial.test.mjs', 'tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs',
 	'tests/hosted.test.mjs', 'tests/mail.test.mjs', 'tests/features.test.mjs', 'tests/crossref.test.mjs',
-	'tests/languages.test.mjs', 'tests/production.test.mjs', 'tests/presence.test.mjs', 'tests/merged.test.mjs'];
+	'tests/languages.test.mjs', 'tests/production.test.mjs', 'tests/presence.test.mjs', 'tests/merged.test.mjs',
+	'tests/preprints.test.mjs'];
 
 /** Runs one test file and stops as soon as the answer is known */
 const run = (file, sql) => new Promise((resolve) => {

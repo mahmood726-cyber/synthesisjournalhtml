@@ -389,3 +389,25 @@ figure:has(> .cover) { margin: 0; min-width: 0; }
 .assistant .evidence li { margin-block-end: 0.25rem; }
 .assistant .evidence .where { font-weight: 600; }
 .assistant .suggestion { background: var(--wash); border-radius: 0.5rem; padding: 0.5rem 1rem; max-width: 68ch; }
+
+/* Preprints: marked apart from the journal's articles */
+.preprint-warning { padding: 0.75rem 1.1rem; margin-block: 0.75rem 1rem; border: 2px solid var(--late); border-radius: 0.75rem; background: var(--late-wash); }
+.preprint-warning p { margin: 0; }
+.preprint-warning strong { color: var(--late); }
+.preprint-gone { border: 2px solid var(--late); }
+.preprint-gone h2 { margin-block-start: 0; }
+.preprint-panel h3 { margin-block-start: 1.25rem; }
+.preprint-panel .check.consent, .preprint-choice .check.consent { display: flex; align-items: flex-start; gap: 0.5rem; min-height: 0; margin-block: 0.45rem; overflow-wrap: anywhere; }
+.preprint-panel .check.consent input, .preprint-choice .check.consent input { margin-block-start: 0.3rem; }
+.preprint-consent, .preprint-appeal, .release, .decline { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; justify-items: start; width: 100%; }
+.preprint-choice { width: 100%; }
+.preprint-panel fieldset { width: 100%; }
+.badges { margin: 0; }
+.badge-group { padding-block: 0.6rem; border-block-start: 1px solid var(--line); }
+.badge-group dt { font-weight: 700; }
+.badge-group dd { margin: 0; overflow-wrap: anywhere; }
+.badge-group ul { margin: 0; padding: 0; list-style: none; }
+.badge-group li { padding-block-end: 0.4rem; }
+.by-whom { display: inline-block; padding: 0 0.5rem; border: 1px solid currentColor; border-radius: 2rem; font-size: 0.8rem; font-weight: 700; }
+.looked { display: block; color: var(--quiet); font-size: 0.9rem; }
+.unchecked { color: var(--quiet); font-style: italic; }

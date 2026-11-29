@@ -13,6 +13,7 @@ import {assistantSection} from './assistant.js';
 import {tabs} from './manage.js';
 import {languageFields, languagesFor, languagesView} from './languages.js';
 import {newest, proofNeed, proofStep, proofSection, waiting as proofWaiting} from './proofs.js';
+import {preprintRecords, editorPreprint} from './preprints.js';
 
 const PAGE = 50;
 
@@ -537,6 +538,8 @@ export async function editorPaper(ctx, id) {
 	const revisable = ['accepted', 'rejected', 'revisions_requested'].includes(paper.status) && paper.shown !== 'published';
 
 	const proofs = await ctx.store.select('proofs', {submission_id: id});
+	const early = await preprintRecords(ctx, id);
+	const earlyDecisions = await ctx.store.select('preprint_decisions', {submission_id: id});
 	// Whether the newest proof still shows the article, which the database works out
 	const proofStatus = paper.shown === 'accepted'
 		? await ctx.store.rpc('proof_status', {p_submission: id}) : null;
@@ -556,6 +559,7 @@ export async function editorPaper(ctx, id) {
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
 		assistantSection(ctx, {paper, authors, files, stated, fullText, reports}),
 		screeningSection(ctx, paper, authors, stated, screenings),
+		editorPreprint(ctx, paper, early, {reports, decisions: earlyDecisions, authors, rules: doiRules}),
 		heading(paper.round > 1 ? `Reviewers of version ${paper.round}` : 'Reviewers', 'reviewers'),
 		thisRound.length === 0 && empty('No reviewer has been invited for this version yet.'),
 		rows(thisRound),
@@ -567,7 +571,10 @@ export async function editorPaper(ctx, id) {
 					'Lift conflict',
 					() => ctx.attempt(() => ctx.store.rpc('lift_conflict', {p_submission: id, p_user: c.user_id}),
 						{done: 'Conflict lifted.'}))}, `Lift: ${nameOf(c.user_id)}`))))],
-		canInvite && h('section', {id: 'invite'}, heading('Invite a reviewer'), invite,
+		canInvite && h('section', {id: 'invite'}, heading('Invite a reviewer'),
+			early.preprint && ctx.journal.review_model === 'double_anonymous' && h('p', {class: 'alert'},
+				'A public preprint of this manuscript names its authors; a reviewer may find it.'),
+			invite,
 			suggestionList(found, (userId) => {
 				reviewer.value = userId;
 				reviewer.focus();

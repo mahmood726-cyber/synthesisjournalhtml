@@ -4,7 +4,7 @@
 // It is never stored in the database, written to the log or sent to a browser.
 // Nothing here contacts anyone until a signed-in person asks.
 import {createHash, randomUUID} from 'node:crypto';
-import {crossrefXml} from '../app/deposit.js';
+import {crossrefXml, preprintXml} from '../app/deposit.js';
 import {doiOf, tidy} from '../app/xml/common.js';
 import {makeVerbs} from '../app/sql-verbs.js';
 import {Refused, limiter} from './accounts.mjs';
@@ -146,25 +146,32 @@ export function crossref({data, settings = null, site = () => null, fetch = glob
 	}
 
 	/** Builds the deposit from the public record, as this person, and sends it */
-	async function send(user, {system, submission = null}) {
+	async function send(user, {system, submission = null, kind = 'articles'}) {
 		const {id: journalId} = await staff(user);
 		const account = accountFor(system);
 		if (submission !== null && !ID.test(String(submission))) throw new Refused('that article is not known');
+		if (!['articles', 'preprints'].includes(kind)) throw new Refused('choose articles or preprints');
 		const base = address();
 		if (!base?.startsWith('https://')) {
 			throw new Refused('give the https:// address of the public pages: "crossref.site" in settings.json', 409);
 		}
 		const {select} = verbs(user);
-		const [[found], published, notices, [rules], funders, referenceDois] = await Promise.all([
+		const [[found], published, notices, [rules], funders, referenceDois, preprints, preprintVersions] = await Promise.all([
 			select('journals', {id: journalId}), select('articles', {journal_id: journalId}), select('article_notices'),
-			select('doi_settings', {journal_id: journalId}), select('deposit_funders'), select('reference_dois')]);
+			select('doi_settings', {journal_id: journalId}), select('deposit_funders'), select('reference_dois'),
+			select('preprints', {journal_id: journalId}), select('preprint_versions')]);
 		const articles = submission ? published.filter((a) => a.submission_id === submission) : published;
-		if (!articles.length) throw new Refused('there is no published article to send');
+		if (kind === 'articles' && !articles.length) throw new Refused('there is no published article to send');
 		const batch = `pj-${randomUUID()}`;
+		const who = {depositor: rules?.depositor_name, email: rules?.depositor_email, registrant: rules?.registrant, batch};
 		let made;
 		try {
-			made = crossrefXml({journal: found, articles, notices, settings: rules, funders, referenceDois}, base,
-				{depositor: rules?.depositor_name, email: rules?.depositor_email, registrant: rules?.registrant, batch});
+			// Crossref takes preprints and journal articles in separate files
+			made = kind === 'preprints'
+				? preprintXml({journal: found, preprints, versions: preprintVersions, articles: published, settings: rules},
+					base, who)
+				: crossrefXml({journal: found, articles, notices, settings: rules, funders, referenceDois, preprints,
+					preprintVersions}, base, who);
 		} catch (error) {
 			throw new Refused(error.message);
 		}

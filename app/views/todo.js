@@ -3,6 +3,8 @@
 import {h, day, daysLeft, empty} from '../ui.js';
 import {desk} from './editor.js';
 import {newest, waiting} from './proofs.js';
+import {preprintTasks} from './preprints.js';
+import {standing} from '../preprints.js';
 import {missingForIndexing} from '../site.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -19,9 +21,21 @@ async function authorTasks({store, journal}) {
 	if (!mine.length) return [];
 	const ids = new Set(mine.map((a) => a.submission_id));
 	const papers = (await store.select('submissions', {journal_id: journal.id})).filter((s) => ids.has(s.id));
-	const [proofs, articles] = await Promise.all([store.select('proofs'), store.select('articles')]);
+	const [proofs, articles, requests] = await Promise.all([store.select('proofs'), store.select('articles'),
+		store.select('preprint_requests')]);
 	const published = new Set(articles.map((a) => a.submission_id));
-	return papers.flatMap((s) => {
+	// A refused preprint waits to be read until it is appealed or its request is
+	// taken back
+	const declined = (await Promise.all(papers.map(async (s) => {
+		const live = requests.filter((q) => q.submission_id === s.id && !q.cancelled_at);
+		if (!live.length || published.has(s.id)) return [];
+		const history = await store.rpc('preprint_history', {p_submission: s.id});
+		const unread = live.some((q) => standing(live, history, q.round) === 'declined'
+			&& !history.some((d) => d.round === q.round && d.appeal));
+		return unread ? [task({rank: 4, href: `#/author/${s.id}`, title: s.title, action: 'Read',
+			why: 'The editor declined your preprint and gave a reason.'})] : [];
+	}))).flat();
+	return declined.concat(papers.flatMap((s) => {
 		const proof = newest(proofs.filter((p) => p.submission_id === s.id));
 		if (proof?.answerer === store.userId && waiting(s, proof) && !published.has(s.id)) {
 			const left = daysLeft(proof.due_date);
@@ -35,7 +49,7 @@ async function authorTasks({store, journal}) {
 		}
 		return s.status === 'draft' ? [task({rank: 5, href: `#/author/${s.id}`, title: s.title, action: 'Finish',
 			why: 'Your draft has not been sent.'})] : [];
-	});
+	}));
 }
 
 async function reviewerTasks({store}) {
@@ -56,10 +70,12 @@ async function reviewerTasks({store}) {
 
 async function editorTasks(ctx) {
 	const papers = await desk(ctx);
-	return papers.filter((p) => p.need).map((p) => task({rank: p.need.late ? 0 : 2 + p.need.rank,
+	const early = (await preprintTasks(ctx, papers)).map((t) => task({rank: 2, href: `#/editor/${t.paper.id}`,
+		title: t.paper.title, why: t.why, action: t.action}));
+	return early.concat(papers.filter((p) => p.need).map((p) => task({rank: p.need.late ? 0 : 2 + p.need.rank,
 		href: `#/editor/${p.id}`, title: p.title, why: `${p.need.text}.`,
 		urgent: Boolean(p.need.late || p.need.proofLate),
-		action: p.need.action ?? (p.need.rank === 3 ? 'Publish' : p.need.rank === 2 ? 'Decide' : 'Open')}));
+		action: p.need.action ?? (p.need.rank === 3 ? 'Publish' : p.need.rank === 2 ? 'Decide' : 'Open')})));
 }
 
 /** What a journal still needs before it can work well; for managers */

@@ -3,7 +3,7 @@
 // references, each confirmed by a person.
 import {h, field, empty, day} from '../ui.js';
 import {tabs, save, remember} from './manage.js';
-import {crossrefXml} from '../deposit.js';
+import {crossrefXml, preprintXml} from '../deposit.js';
 
 const AT_ONCE = 50;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -121,7 +121,8 @@ function deposit(ctx, data, server, status) {
 		if (!status?.site) remember(key, base);
 		const chosen = which.value ? articles.filter((a) => a.submission_id === which.value) : articles;
 		const made = crossrefXml({journal: ctx.journal, articles: chosen, notices: data.notices, settings: rules,
-			funders: data.funders, referenceDois: data.saved}, base,
+			funders: data.funders, referenceDois: data.saved, preprints: data.preprints,
+			preprintVersions: data.versions}, base,
 		{depositor: rules?.depositor_name, email: rules?.depositor_email, registrant: rules?.registrant});
 		save(made.xml, 'application/xml', 'crossref-deposit.xml');
 		result.replaceChildren(...[h('p', {}, `${plural(made.count, 'record')} in the file.`), remarks(made)]
@@ -178,6 +179,58 @@ function history(ctx, deposits, server) {
 			server && h('button', {type: 'button', class: 'quiet', 'aria-label': `Ask for the result of ${d.batch_id}`,
 				onclick: () => ctx.attempt(() => server.check(d.id), {done: 'Crossref’s report is shown below the deposit.'})},
 			'Ask Crossref for the result'))))];
+}
+
+/** Preprints: their DOIs, and a deposit file of their own */
+function preprintPart(ctx, data, server, status) {
+	const {preprints, versions, links, rules} = data;
+	if (!versions.length) return null;
+	const without = versions.filter((v) => !v.doi);
+	const may = ctx.roles.includes('manager') && rules?.prefix;
+	const key = `pj.site.${ctx.journal.id}`;
+	const site = h('input', {type: 'text', value: status?.site ?? remember(key), placeholder: 'https://your-journal.org/'});
+	const result = h('div', {});
+	const download = () => ctx.attempt(async () => {
+		let base = site.value.trim();
+		if (!base) throw new Error('type the web address of your public pages');
+		if (!/^https?:\/\//i.test(base)) base = `https://${base}`;
+		if (!base.endsWith('/')) base += '/';
+		site.value = base;
+		if (!status?.site) remember(key, base);
+		const made = preprintXml({journal: ctx.journal, preprints, versions, articles: data.articles, settings: rules},
+			base, {depositor: rules?.depositor_name, email: rules?.depositor_email, registrant: rules?.registrant});
+		save(made.xml, 'application/xml', 'crossref-preprints.xml');
+		result.replaceChildren(...[h('p', {}, `${plural(made.count, 'record')} in the file.`), remarks(made)]
+			.flat(Infinity).filter(Boolean));
+	}, {stay: true, done: 'File created. Nothing has been sent.'});
+	const send = (system) => ctx.confirm(
+		system === 'live' ? 'Send the preprints to Crossref? This registers or updates these DOIs publicly.'
+			: 'Send the preprints to Crossref’s test system? Nothing there is public or permanent.',
+		'Send', () => ctx.attempt(async () => {
+			ctx.memory.deposit = null;
+			ctx.memory.deposit = await server.send(system, null, 'preprints');
+		}, {done: 'The attempt is recorded; its result is shown on this page.'}));
+	return [h('h2', {}, 'Preprints'),
+		h('p', {class: 'muted'}, 'Crossref takes preprints apart from journal articles. Send them again after a withdrawal, and after the article is published and has a DOI, so that Crossref is told.'),
+		without.length > 0 && [h('p', {}, `Preprint versions without a DOI: ${without.length}`),
+			h('ul', {class: 'rows'}, without.slice(0, AT_ONCE).map((v) => {
+				const link = links.find((l) => l.preprint_id === v.preprint_id);
+				const title = `${v.title}, preprint version ${v.number}`;
+				return h('li', {dir: 'auto'}, `${title} `, may && link && h('button', {type: 'button', class: 'quiet',
+					'aria-label': `Assign DOI: ${title}`, onclick: () => ctx.confirm(
+						`Give “${title}” a DOI under ${rules.prefix}? A DOI is permanent: it cannot be changed or taken away.`,
+						'Assign DOI', () => ctx.attempt(() => ctx.store.rpc('assign_preprint_doi',
+							{p_submission: link.submission_id, p_number: v.number}), {done: 'DOI assigned.'}))}, 'Assign DOI'));
+			}))],
+		field('Web address of the public pages (for the preprint file)', site),
+		h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: download},
+			'Check and download the preprint deposit file')),
+		result,
+		server && status && ctx.roles.includes('manager') && h('div', {class: 'actions'},
+			status.test && h('button', {type: 'button', class: 'quiet', onclick: () => send('test')},
+				'Send preprints to the test system'),
+			status.live && h('button', {type: 'button', class: 'quiet', onclick: () => send('live')},
+				'Send preprints to Crossref'))];
 }
 
 /** One funder a line: name | ROR or Funder Registry address | award numbers */
@@ -278,19 +331,25 @@ function referencePart(ctx, data, server) {
 
 export async function crossrefPage(ctx) {
 	const {journal} = ctx;
-	const [articles, notices, [rules], funders, saved, deposits] = await Promise.all([
+	const [articles, notices, [rules], funders, saved, deposits, preprints, versions, links] = await Promise.all([
 		ctx.store.select('articles', {journal_id: journal.id}), ctx.store.select('article_notices'),
 		ctx.store.select('doi_settings', {journal_id: journal.id}), ctx.store.select('deposit_funders'),
 		ctx.store.select('reference_dois'),
-		ctx.roles.includes('manager') ? ctx.store.select('crossref_deposits', {journal_id: journal.id}) : []]);
+		ctx.roles.includes('manager') ? ctx.store.select('crossref_deposits', {journal_id: journal.id}) : [],
+		ctx.store.select('preprints', {journal_id: journal.id}), ctx.store.select('preprint_versions'),
+		ctx.store.select('preprint_links')]);
 	articles.sort((a, b) => b.published_at - a.published_at);
 	notices.sort((a, b) => a.published_at - b.published_at);
 	const server = ctx.accounts?.crossref;
 	// The rest of the page works if the server cannot say what it can send
 	const status = server ? await server.status().catch(() => null) : null;
-	const data = {articles, notices, rules, funders, saved};
+	const data = {articles, notices, rules, funders, saved, preprints, versions, links};
 	const top = [h('h1', {}, 'DOIs and Crossref'), tabs('#/editor/crossref'), settingsForm(ctx, rules)];
-	if (!articles.length) return [...top, empty('DOIs and deposits appear here once an article is published.')];
+	if (!articles.length) {
+		return [...top, empty('DOIs and deposits of articles appear here once an article is published.'),
+			preprintPart(ctx, data, server, status), history(ctx, deposits, server)];
+	}
 	return [...top, lacking(ctx, rules, articles, notices), deposit(ctx, data, server, status),
-		history(ctx, deposits, server), fundersPart(ctx, data), referencePart(ctx, data, server)];
+		preprintPart(ctx, data, server, status), history(ctx, deposits, server), fundersPart(ctx, data),
+		referencePart(ctx, data, server)];
 }

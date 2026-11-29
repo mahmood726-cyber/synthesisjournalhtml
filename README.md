@@ -21,6 +21,9 @@ Try it with invented people and papers.**
 - Sections, keywords, issues, a public website with Google Scholar tags, a news
   feed, citation files, OAI-PMH, DOAJ and Crossref files, reports and usage counts.
 - Import of published articles from OJS 3.3 to 3.5.
+- An optional preprint stream, off by default: authors consent for each version,
+  an editor releases or declines it, and its page says what was and was not
+  looked at (`docs/spec.md`, Preprints).
 
 What OJS and Janeway do that this does not is listed in `docs/benchmark.md`.
 

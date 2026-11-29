@@ -284,6 +284,98 @@ Not covered:
   no description of its own.
 - Not tried on a real hosted service.
 
+## Preprints
+
+A stream for posting a manuscript before, or apart from, peer review, kept apart
+from what the journal certifies. A manager switches it on under "Journal and
+website"; it is off until then. The reader badges take their five groups from
+VeriXiv; this is not VeriXiv's checking service, and no part of Kotahi's code is
+used.
+
+Rules the store enforces:
+
+- An author with an account asks for one version at a time, on the submission
+  form, the revision form, or for the version under review. The consent names a
+  licence and confirms that every author agrees, that a preprint stays public and
+  citable and is withdrawn only with a public notice, and that research with
+  people was approved or exempt and nothing identifies a patient. Where review is
+  double-anonymous it also acknowledges that the preprint names the authors. Who
+  agreed, when and to what is recorded for each version.
+- What would be posted is fixed when the version is sent (or at the request, if
+  it was sent already): title, abstract, keywords, languages, authors, statements
+  and the manuscript with names. Later corrections by editors do not change it.
+- No program posts anything. An editor who may handle the manuscript releases the
+  current version only, naming the request and the newest kept report of the
+  automated checks for that version, and confirming every screening item. Only a
+  PDF can be released.
+- Or the editor declines with a reason. The authors read it, without the editor's
+  name, and may appeal once for each refusal; an editor answers. A declined
+  version can be released only after an answer reopens it. None of this changes
+  the submission. Reasons, appeals and answers are written into the decision
+  record.
+- A preprint page can state only what is on a fixed list, only what the releasing
+  editor ticked, each marked "program" or "editor". A program's line needs the
+  record, or a passed check in the kept report, that it speaks of, and says what
+  the program was given to read. No line rests on the report's ethics and
+  integrity checks (similarity, retraction matches, AI wording, registration) or
+  on the browser's model. A group with nothing says "Not checked". There is no
+  overall result.
+- Visitors read released versions and their files, and nothing else. Requests,
+  decisions, appeals and reports are read by the authors (without who decided)
+  and the paper's editors. Reviewers read none of them.
+- A later version can be released after the authors ask again; earlier ones stay
+  and say that a newer one exists.
+- An editor withdraws the whole preprint with a public reason. Title, authors,
+  dates, identifiers and reason stay; abstract, keywords, statements, badges and
+  file are removed from the public records, and kept in a table no screen reads.
+  No further version can be posted.
+- Each version can have its own DOI, under the journal's DOI rules, held in the
+  same register as article and notice DOIs and never changed.
+- Publishing the manuscript points its preprint to the article; a retraction of
+  the article is shown on the preprint.
+- Preprints have their own list, pages and Atom feed. They are in no issue, no
+  article list or article feed, not counted for PubMed Central readiness, and not
+  in the PubMed, JATS, DOAJ or OAI-PMH output. Crossref takes them in a separate
+  file; the article's own deposit names its preprint DOIs.
+
+Limits:
+
+- **A public preprint ends anonymity.** Anyone, reviewers included, can find it
+  by its title. Its file address also contains the manuscript's internal
+  identifier, which a reviewer of that manuscript has. The authors and editors are
+  warned; reviewers are told nothing.
+- The file is posted exactly as uploaded, with whatever is hidden in it. The PDF
+  itself carries no "not peer reviewed" notice: only the pages do. Files are not
+  scanned for viruses, and only their opening bytes are checked.
+- Withdrawal cannot recall copies. A title or author name that itself identifies
+  somebody stays on the notice. The file remains in the manuscript store and in
+  backups. A website downloaded earlier must be built and uploaded again.
+- The other authors' agreement is the word of the author who ticks the box.
+  Co-authors without a linked account cannot ask, take back or appeal.
+- If a newer version is sent before a decision, the earlier one can no longer be
+  posted. No new request is taken once a manuscript is accepted, and none after
+  publication. A rejected manuscript's preprint can still be released; a
+  withdrawn one cannot.
+- A program's line rests on a report made in the editor's browser, which the
+  database cannot recompute. PDF files are not read, so for a preprint the text
+  checks have normally seen pasted text, and the page says so.
+- The editor who declined may answer the appeal; the screen asks that another
+  one does.
+- No e-mail is sent about requests, decisions, appeals or withdrawals. Editors
+  see them under "To do"; authors see a refusal there and the rest on the
+  manuscript's page.
+- Preprint pages have no view or download counts and no RIS or BibTeX file. How
+  Google Scholar and other indexes treat their tags has not been tried.
+- The French, Portuguese and Arabic wording of these pages was written by an AI
+  system and no speaker has checked it. Authors' statements and the sentences
+  made from their choices stay as written.
+- The policy on preprints is this project's wording, a draft until the publisher
+  adopts it by itself.
+- Not tried on a hosted service. Not independently reviewed.
+
+Not built: a server shared by several journals, COAR Notify, DocMaps, DOIs for
+review reports, importing preprints from elsewhere, public comments.
+
 ## Targets and how they are measured
 
 | Target | Measure | Status |

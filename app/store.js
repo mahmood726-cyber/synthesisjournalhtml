@@ -58,8 +58,10 @@ export async function openStore({PGlite, loadText, dataDir}) {
 			// A journal's own cover: its record's read rules say who may see it
 			const covers = await asUser(userId, 'select 1 from public.issue_covers where storage_path = $1', [path]);
 			// A published article's file is public; anything else needs sight of its record
+			// A released preprint's file is public too
 			const published = await asUser(userId, `select 1 from public.articles where file_path = $1
-				or $1 in (select p.value from jsonb_each_text(figure_places) p)`, [path]);
+				or $1 in (select p.value from jsonb_each_text(figure_places) p)
+				union all select 1 from public.preprint_versions where file_path = $1`, [path]);
 			// Visitors have no file records to look in
 			const visible = covers.length ? covers : published.length || !userId ? published : await asUser(userId,
 				`select 1 from public.files where storage_path = $1

@@ -3,6 +3,7 @@
 // filled in.
 import {nameParts, tidy, abstractParts, keywordsOf, doiOf, orcidOf, licenceOf} from './xml/common.js';
 import {languageOf, translationsOf} from './languages.js';
+import {preprintPath, preprintsWith} from './preprints.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all
@@ -181,6 +182,38 @@ function citations(article, confirmed, say) {
 	return `<citation_list>${list.join('')}</citation_list>`;
 }
 
+/** Who deposits, as the head of the file needs it */
+function requireDepositor(base, {depositor, email, registrant, batch}) {
+	requireBase(base);
+	if (!depositor || !registrant || !/^[!-~]+@[!-~]+$/.test(email ?? '') || email.length < 6) {
+		throw new Error('give the depositor name, registrant and a contact e-mail');
+	}
+	if (depositor.length > 130 || registrant.length > 255 || email.length > 200) {
+		throw new Error('the depositor name, registrant or contact e-mail is too long');
+	}
+	if (batch.length < 4 || batch.length > 100) throw new Error('the batch name needs 4 to 100 characters');
+}
+
+/** The whole file around its records */
+function envelope(records, {depositor, email, registrant, batch, now}) {
+	const stamp = now.toISOString().replace(/\D/g, '').slice(0, 14);
+	const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<doi_batch xmlns="http://www.crossref.org/schema/${SCHEMA}" xmlns:jats="http://www.ncbi.nlm.nih.gov/JATS1" xmlns:fr="http://www.crossref.org/fundref.xsd" xmlns:ai="http://www.crossref.org/AccessIndicators.xsd" xmlns:rel="http://www.crossref.org/relations.xsd" version="${SCHEMA}">
+<head>${element('doi_batch_id', batch)}<timestamp>${stamp}</timestamp>
+<depositor>${element('depositor_name', depositor)}${element('email_address', email)}</depositor>
+${element('registrant', registrant)}</head>
+<body>
+${records.join('\n')}
+</body>
+</doi_batch>
+`;
+	return xml.replace(/\n{2,}/g, '\n');
+}
+
+/** How one record stands to others: [relationship, DOI] */
+const relations = (list) => around('rel:program', list.map(([type, doi]) => `<rel:related_item><rel:intra_work_relation relationship-type="${
+	type}" identifier-type="doi">${escape(doi)}</rel:intra_work_relation></rel:related_item>`).join(''));
+
 /**
  * Crossref deposit XML, schema 5.5.0: journal articles, and corrections and
  * retractions as records of their own. Only what has a DOI is included. A name
@@ -195,22 +228,18 @@ function citations(article, confirmed, say) {
  * @param {object} [data.settings]  the journal's DOI settings: prefix, crossmark_policy
  * @param {object[]} [data.funders]  [{submission_id, funders}]
  * @param {object[]} [data.referenceDois]  confirmed: [{submission_id, reference_id, doi}]
+ * @param {object[]} [data.preprints]  public records, to say which article had which
+ * @param {object[]} [data.preprintVersions]
  * @returns {{xml: string, count: number, left: {title: string, reason: string}[],
  *   notes: {title: string, messages: string[]}[],
  *   items: {submission_id: string, notice_id: string|null, doi: string}[]}}
  *   `left` is what was not included; `notes` what an included record lacks.
  */
-export function crossrefXml({journal, articles, notices = [], settings = null, funders = [], referenceDois = []}, base,
+export function crossrefXml({journal, articles, notices = [], settings = null, funders = [], referenceDois = [],
+	preprints = [], preprintVersions = []}, base,
 	{depositor, email, registrant, batch = `pj-${Date.now()}`, now = new Date()}) {
-	requireBase(base);
-	if (!depositor || !registrant || !/^[!-~]+@[!-~]+$/.test(email ?? '') || email.length < 6) {
-		throw new Error('give the depositor name, registrant and a contact e-mail');
-	}
-	if (depositor.length > 130 || registrant.length > 255 || email.length > 200) {
-		throw new Error('the depositor name, registrant or contact e-mail is too long');
-	}
+	requireDepositor(base, {depositor, email, registrant, batch});
 	if (!journal.issn) throw new Error('add the journal ISSN first');
-	if (batch.length < 4 || batch.length > 100) throw new Error('the batch name needs 4 to 100 characters');
 	const policy = depositDoi(settings?.crossmark_policy);
 	const prefix = settings?.prefix;
 	const left = [];
@@ -297,6 +326,9 @@ ${parts.filter(Boolean).join('\n')}
 			a.accepted_on ? date('acceptance_date', a.accepted_on) : '',
 			place(a, say),
 			crossmark('', funding(own) + rights),
+			// The preprint versions of this article, where they have DOIs
+			relations(preprintsWith(preprints, preprintVersions).filter((p) => p.article_id === a.submission_id)
+				.flatMap((p) => p.versions).map((v) => depositDoi(v.doi)).filter(Boolean).map((d) => ['hasPreprint', d])),
 			`<doi_data>${element('doi', doi)}${element('resource', page)}${full}</doi_data>`,
 			list,
 		], language));
@@ -340,16 +372,78 @@ ${parts.filter(Boolean).join('\n')}
 		notes.unshift({title: journal.name, messages: [
 			'Crossref asks journals that use Crossmark to show its button on every article page and PDF; these pages do not add it.']});
 	}
-	const stamp = now.toISOString().replace(/\D/g, '').slice(0, 14);
-	const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<doi_batch xmlns="http://www.crossref.org/schema/${SCHEMA}" xmlns:jats="http://www.ncbi.nlm.nih.gov/JATS1" xmlns:fr="http://www.crossref.org/fundref.xsd" xmlns:ai="http://www.crossref.org/AccessIndicators.xsd" version="${SCHEMA}">
-<head>${element('doi_batch_id', batch)}<timestamp>${stamp}</timestamp>
-<depositor>${element('depositor_name', depositor)}${element('email_address', email)}</depositor>
-${element('registrant', registrant)}</head>
-<body>
-${records.join('\n')}
-</body>
-</doi_batch>
-`;
-	return {xml: xml.replace(/\n{2,}/g, '\n'), count: records.length, left, notes, items};
+	return {xml: envelope(records, {depositor, email, registrant, batch, now}),
+		count: records.length, left, notes, items};
+}
+
+/**
+ * Crossref deposit XML for preprints: posted content of type preprint, one record
+ * for each version that has a DOI. Crossref takes no other kind of record in the
+ * same file, so this is never part of the journal's own deposit. Each later
+ * version says it is a version of the one before; once the article is published
+ * and has a DOI, each says it is a preprint of it. A withdrawn preprint is sent
+ * with its status and reason, without abstract or licence.
+ * @param {object} data journal, preprints, versions, articles (public records),
+ *   settings (the journal's DOI settings)
+ * @returns as crossrefXml, with items [{preprint_id, number, doi}]
+ */
+export function preprintXml({journal, preprints, versions, articles = [], settings = null}, base,
+	{depositor, email, registrant, batch = `pj-${Date.now()}`, now = new Date()}) {
+	requireDepositor(base, {depositor, email, registrant, batch});
+	const prefix = settings?.prefix;
+	const left = [];
+	const notes = [];
+	const items = [];
+	const records = [];
+	for (const p of preprintsWith(preprints, versions)) {
+		const article = articles.find((a) => a.submission_id === p.article_id);
+		const published = article ? depositDoi(article.doi) : null;
+		let before = null;
+		for (const v of p.versions) {
+			const title = `Preprint, version ${v.number}: ${v.title}`;
+			const doi = depositDoi(v.doi);
+			if (!doi) {
+				left.push({title, reason: v.doi ? 'its DOI is not one Crossref can take' : 'no DOI has been entered'});
+				continue;
+			}
+			const messages = [];
+			const say = (message) => messages.includes(message) || messages.push(message);
+			if (prefix && !doi.startsWith(`${prefix}/`)) {
+				say(`Its DOI is not under the journal’s prefix ${prefix}; Crossref accepts only DOIs your account may register.`);
+			}
+			const gone = Boolean(p.withdrawn_at);
+			const language = languageOf(v.language)?.code;
+			const people = contributors(authorsOf(v), say);
+			const words = gone ? '' : [abstract(v.abstract, language),
+				...translationsOf(v).map((t) => abstract(t.abstract, t.language.code))].join('');
+			if (!gone && !words) say('There is no abstract.');
+			const found = gone ? null : licenceOf(v.licence);
+			if (found && !found.url) say('The licence has no web address that can be told from what is recorded, so no licence is sent.');
+			if (!gone && (v.funding || v.funders?.length)) {
+				say('Funding of preprints is not sent.');
+			}
+			if (v.number > 1 && !before) say('No earlier version has a DOI, so no link between versions is sent.');
+			if (article && !published) say('The published article has no DOI, so Crossref is not told that this is its preprint.');
+			const related = [...(before ? [['isVersionOf', before]] : []),
+				...(published ? [['isPreprintOf', published]] : [])];
+			records.push(`<posted_content type="preprint"${language ? ` language="${language}"` : ''}>
+${[people,
+		`<titles>${element('title', v.title)}</titles>`,
+		date('posted_date', v.posted_at),
+		gone ? `<status type="withdrawn" date="${iso(p.withdrawn_at)}">${element('description', p.withdrawal_reason)}</status>` : '',
+		words,
+		found?.url ? `<ai:program name="AccessIndicators"><ai:license_ref>${escape(found.url)}</ai:license_ref></ai:program>` : '',
+		relations(related),
+		`<version_info>${element('version', String(v.number))}</version_info>`,
+		`<doi_data>${element('doi', doi)}${element('resource', `${base}${preprintPath(p.id, v.number)}`)}</doi_data>`,
+	].filter(Boolean).join('\n')}
+</posted_content>`);
+			items.push({preprint_id: p.id, number: v.number, doi});
+			if (messages.length) notes.push({title, messages});
+			before = doi;
+		}
+	}
+	if (!records.length) throw new Error(`${journal.name} has no preprint with a DOI to register`);
+	return {xml: envelope(records, {depositor, email, registrant, batch, now}),
+		count: records.length, left, notes, items};
 }

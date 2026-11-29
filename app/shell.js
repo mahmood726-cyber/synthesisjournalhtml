@@ -4,6 +4,7 @@ import {h, friendly, faultyField, keepDraft, savedDraft} from './ui.js';
 import {journalHome, aboutPage, articlePage} from './views/public.js';
 import {issuesPage, issuePage, announcementsPage, collectionPage} from './views/public-presence.js';
 import {announcementsDesk} from './views/announcements.js';
+import {preprintsPage, preprintPage} from './views/preprints.js';
 import {todoPage} from './views/todo.js';
 import {messagesPage, peoplePage, journalPage} from './views/manage.js';
 import {authorHome, newPaper, authorPaper} from './views/author.js';
@@ -101,6 +102,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 
 			const links = [['#/todo', 'To do', person],
 				['#/', 'Journal', true],
+				['#/preprints', 'Preprints', journal.preprints],
 				['#/author', 'Your manuscripts', person],
 				['#/reviews', 'Your reviews', person],
 				['#/editor', 'Editorial desk', roles.length > 0],
@@ -136,6 +138,10 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 				view = announcementsPage(ctx);
 			} else if (area === 'collection' && part) {
 				view = collectionPage(ctx, part);
+			} else if (area === 'preprints') {
+				view = preprintsPage(ctx);
+			} else if (area === 'preprint' && part) {
+				view = preprintPage(ctx, part, extra);
 			} else {
 				view = journalHome(ctx);
 			}
@@ -143,7 +149,8 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 			if (mine !== turn) return; // a newer render replaced this one
 			$('#nav').replaceChildren(...links.filter((l) => l[2]).map(([href, label]) =>
 				h('a', {href, 'aria-current': (href === '#/' ? ['', 'article', 'about', 'issues', 'issue', 'announcements', 'collection'].includes(area)
-					: location.hash.startsWith(href)) ? 'page' : null}, label)));
+					: href === '#/preprints' ? ['preprints', 'preprint'].includes(area)
+						: location.hash.startsWith(href)) ? 'page' : null}, label)));
 			$('#main').replaceChildren(...content.flat(Infinity).filter(Boolean));
 			// Signed-in people get a side menu; readers see a journal
 			document.body.dataset.signed = person ? 'yes' : 'no';

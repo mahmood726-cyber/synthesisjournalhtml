@@ -8,6 +8,7 @@ import {ris} from './cite.js';
 import {STYLE} from './site-style.js';
 import {colourRules} from './site-theme.js';
 import {presence, PRESENCE_CSS} from './site-presence.js';
+import {preprintSite, PREPRINT_CSS} from './site-preprints.js';
 import {coverFor} from './presence.js';
 import {POLICIES, policiesOf, adoptedOn, boardOf} from './policies.js';
 import {articleBody, contentsOf, ARTICLE_CSS} from './fulltext/html.js';
@@ -250,6 +251,7 @@ ${place.issue ? `<p class="trail"><a href="../../archive.html">${v.say('issues')
 ${place.collection}
 ${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${v.say('noticeHeading', {kind: v.say(n.kind === 'retraction' ? 'retraction' : 'correction'), date: v.date(n.published_at)})}</h2><p class="text"${v.theirs} dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</div>`).join('\n')}
 ${byline(authors)}
+${place.preprint}
 ${where || article.doi ? `<p class="meta where">${where ? `${where}. ` : ''}${article.doi ? `<a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}</p>` : ''}
 <p class="actions">${file ? `<a class="button" href="${file}">${v.say('downloadArticle', {type: escape(article.file_extension.toUpperCase())})}</a>` : ''}${hasEpub(article) ? `<a href="article.epub">${v.say('downloadEpub')}</a>` : ''}<a href="#cite">${v.say('citeThis')}</a><a href="citation.ris">${v.say('downloadCitation')}</a><a href="citation.bib">BibTeX</a></p>
 ${article.abstract ? `<section class="abstract"><h2 id="abstract">${v.say('abstract')}</h2>\n${paragraphs(article.abstract, true, v.record(article))}</section>` : ''}
@@ -331,24 +333,30 @@ function epubFor(journal, article, notices, pictures = new Map()) {
 /**
  * @param {object} data journal, articles, notices, issues (their descriptions),
  *   files: Map of article id to bytes; figures: Map of article id to a Map of
- *   picture name to bytes; and for site-presence.js: announcements, covers,
- *   coverFiles, memberships and the time it is now
+ *   picture name to bytes; for site-presence.js: announcements, covers,
+ *   coverFiles, memberships and the time it is now; and for site-preprints.js:
+ *   preprints, preprintVersions and preprintFiles (Map of a version's id to bytes)
  * @param {string} base the address the site will live at, ending in "/"
  * @returns {Map<string, string|Uint8Array>} file name to contents
  */
-export function buildSite({journal, articles, notices, issues: notes = [], files, figures = new Map(), ...more}, base) {
+export function buildSite({journal, articles, notices, issues: notes = [], files, figures = new Map(),
+	preprints = [], preprintVersions = [], preprintFiles = new Map(), ...more}, base) {
 	if (!/^https?:\/\/[^\s"<>]+\/$/.test(base)) {
 		throw new Error('give the full web address of the site, ending in /');
 	}
-	const out = new Map([['style.css', STYLE + ARTICLE_CSS + PRESENCE_CSS + colourRules(journal)]]);
+	const out = new Map([['style.css', STYLE + ARTICLE_CSS + PRESENCE_CSS + PREPRINT_CSS + colourRules(journal)]]);
 	const v = voice(journal);
 	const {say} = v;
 	const ordered = [...articles].sort((a, b) => b.published_at - a.published_at);
 	const issues = issuesOf(ordered, notes);
 	const shown = presence({journal, articles: ordered, issues, ...more}, {escape, paragraphs, voice: v});
+	// Kept apart: preprints are in none of the lists of articles
+	const early = preprintSite({journal, preprints, preprintVersions, preprintFiles, articles: ordered, notices},
+		{escape, paragraphs, byline, translated, page, articlePath, iso, voice: v});
 	// Each is [address, the key of its label]
 	const links = [['index.html', 'navArticles'], ...(issues.length ? [['archive.html', 'navIssues']] : []),
 		...shown.links,
+		...early.links,
 		['about.html', 'navAbout'],
 		...(boardOf(journal).length ? [['editorial.html', 'board']] : []),
 		['policies.html', 'policies'],
@@ -377,7 +385,7 @@ ${a.abstract ? `<p class="summary"${marks}>${escape(summary(a.abstract))}</p>` :
 		const at = issue?.articles.indexOf(article);
 		out.set(`${articlePath(article)}index.html`, articlePage(journal, article, own, base, links,
 			{issue, before: issue?.articles[at - 1], after: issue?.articles[at + 1],
-				collection: shown.collectionLine(article, '../../')}, v));
+				collection: shown.collectionLine(article, '../../'), preprint: early.line(article, '../../')}, v));
 		out.set(`${articlePath(article)}citation.ris`, ris(journal, article, base + articlePath(article)));
 		out.set(`${articlePath(article)}citation.bib`, bibtex(journal, article, base + articlePath(article)));
 		out.set(`${articlePath(article)}citation.json`, cslJson(journal, article, base + articlePath(article)));
@@ -499,7 +507,8 @@ ${journal.contact_email ? `<h2>${say('contact')}</h2><p>${escape(journal.contact
 <ul class="board">${board.map((m) => `<li><strong${written}>${escape(m.name)}</strong>${m.role ? `<span class="role"${written}>${escape(m.role)}</span>` : ''}${m.affiliation ? `<span${written}>${escape(m.affiliation)}</span>` : ''}${m.orcid ? `<a href="https://orcid.org/${escape(m.orcid)}">ORCID ${escape(m.orcid)}</a>` : ''}</li>`).join('\n')}</ul>
 </main>`}));
 	}
-	const policies = policiesOf(journal);
+	// The policy on preprints is shown once the journal has a preprint stream
+	const policies = policiesOf(journal).filter((p) => p.id !== 'preprints' || early.links.length);
 	const adopted = adoptedOn(journal);
 	const groups = [...new Set(POLICIES.map((p) => p.group))];
 	// The policies are never translated. A paragraph that holds only the
@@ -514,7 +523,7 @@ ${journal.contact_email ? `<h2>${say('contact')}</h2><p>${escape(journal.contact
 ${adopted ? `<p class="meta">${say('adoptedOn', {date: v.date(adopted)})}</p>`
 		: `<div class="notice"><p><strong>${say('draftPolicies')}</strong> ${say('notAdopted')}</p></div>`}
 ${groups.map((group) => `<h2${v.builtIn}>${escape(group)}</h2>\n${policies.filter((p) => p.group === group && p.text)
-		.map((p) => `<section class="policy" id="${p.id}"><h3${v.builtIn}>${escape(p.title)}</h3>\n${policyText(p)}</section>`).join('\n')}`).join('\n')}
+		.map((p) => `<section class="policy" id="${p.id}"><h3${v.builtIn}>${escape(p.title)}</h3>\n${p.draft ? `<p class="notice"><strong>${say('ppDraftPolicy')}</strong></p>\n` : ''}${policyText(p)}</section>`).join('\n')}`).join('\n')}
 </article></main>`}));
 	if (journal.about?.guidelines) {
 		out.set('guidelines.html', page({title: `${v.words.t('forAuthors')} | ${journal.name}`, journal, links, here: 'guidelines.html', v,
@@ -522,15 +531,16 @@ ${groups.map((group) => `<h2${v.builtIn}>${escape(group)}</h2>\n${policies.filte
 <p class="text"${v.theirs} dir="auto">${escape(journal.about.guidelines)}</p></main>`}));
 	}
 	shown.write(out, {page, list, links});
+	early.write(out, {base, links});
 	out.set('feed.xml', feed(journal, ordered, base, shown.entries(base)));
 	const urls = ['', 'all.html', 'about.html', 'policies.html', ...(board.length ? ['editorial.html'] : []), ...(journal.about?.guidelines ? ['guidelines.html'] : []),
 		...(issues.length ? ['archive.html'] : []), ...addresses.map(([a]) => a), ...ordered.map(articlePath)];
 	// When each article last changed: its publication, or a later notice
 	const changed = new Map(ordered.map((a) => [articlePath(a), iso(Math.max(new Date(a.published_at).getTime(),
 		...notices.filter((n) => n.submission_id === a.submission_id).map((n) => new Date(n.published_at).getTime())))]));
-	for (const [address, when] of shown.addresses()) {
+	for (const [address, when] of [...shown.addresses(), ...early.addresses()]) {
 		urls.push(address);
-		changed.set(address, iso(when));
+		if (when !== null) changed.set(address, iso(when));
 	}
 	out.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

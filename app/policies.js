@@ -89,6 +89,14 @@ const LIST = [
 	['originality', 'Originality, plagiarism and preprints', 'Integrity', [], () => [
 		'Submitted work is original, has not been published before and is not being considered elsewhere. Plagiarism is presenting another’s words, ideas or results as one’s own; reusing one’s own published text or data without saying so is also not acceptable. Editors may check manuscripts for copied text and altered images.',
 		'A manuscript posted as a preprint may be submitted; authors give its address. Work first presented at a meeting or in a thesis may be submitted if this is stated.']],
+	['preprints', 'Preprints', 'Preprints', [], (f) => [
+		'The journal may post a manuscript as a preprint when its authors ask for that. This is separate from deciding whether to publish it. A preprint is not peer reviewed, is not an article of the journal and is not endorsed by it. It should not guide clinical practice or be reported as established.',
+		'Posting is a choice that authors make for each version, and it is off unless they make it. They confirm that every author agrees, choose a licence, accept that a preprint stays public and citable and can be withdrawn only with a public notice, and confirm that research with people was approved or did not need approval and that nothing posted identifies a patient or participant. Where review is anonymous, they also accept that the preprint names them while the review goes on.',
+		'A person decides every posting; no program posts anything. An editor without a competing interest checks that the work is within scope, complete and ethically reportable, that no identifying detail was seen and that nothing in it is likely to cause harm if read before review. This is not peer review and does not establish that the work is correct. A refusal gives its reason, may be appealed once, and has no bearing on how the journal considers the manuscript.',
+		'Each preprint page lists only what the releasing editor confirmed was looked at, and whether a program or an editor looked. What is not listed should be taken as not checked. No score or overall mark is given.',
+		'A revised manuscript may be posted as a new version if the authors ask again. Earlier versions stay readable and say that a newer one exists. Editors withdraw a preprint by publishing the reason; its title, authors, dates and identifiers remain and its text and file are no longer offered. Copies already taken elsewhere cannot be recalled.',
+		'If the work is later published as an article of this journal, the preprint points to the article.',
+		writeTo(f, 'Requests to withdraw a preprint, and concerns about one, can be sent to')]],
 	['misconduct', 'Research misconduct', 'Integrity', [], () => [
 		'Allegations of fabrication, falsification, plagiarism, manipulated peer review or other misconduct, before or after publication, are taken seriously. The editor follows the relevant COPE flowchart: the authors are asked to explain, and where the explanation does not resolve the matter their institution or funder is asked to investigate. Those who raise concerns in good faith are protected as far as possible.']],
 	['corrections', 'Corrections, retractions and concerns', 'Integrity', [], () => [
@@ -128,13 +136,19 @@ export function policiesOf(journal) {
 		const own = String(journal.about?.[ownKey(id)] ?? '').trim();
 		return {id, title, group, own: Boolean(own),
 			text: own || write(f).filter(Boolean).join('\n\n'),
-			missing: own ? [] : needs.filter((key) => !f[key])};
+			missing: own ? [] : needs.filter((key) => !f[key]),
+			// Adopted by itself: a publisher that adopted the set earlier never saw it
+			...(id === 'preprints' && !preprintPolicyAdoptedOn(journal) ? {draft: true} : {})};
 	});
 }
 
 /** The day the publisher adopted the policies, or null */
 export const adoptedOn = (journal) => (/^\d{4}-\d{2}-\d{2}$/.test(journal.about?.policies_adopted ?? '')
 	? journal.about.policies_adopted : null);
+
+/** The day the publisher adopted the policy on preprints, or null */
+export const preprintPolicyAdoptedOn = (journal) => (
+	/^\d{4}-\d{2}-\d{2}$/.test(journal.about?.preprint_policy_adopted ?? '') ? journal.about.preprint_policy_adopted : null);
 
 /** The words for what is missing, as the settings screen names it */
 export const NEEDED = {scope: 'aims and scope', publisher: 'publisher', address: 'editorial office address',
