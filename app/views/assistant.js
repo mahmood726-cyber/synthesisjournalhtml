@@ -213,12 +213,13 @@ export function assistantSection(ctx, {paper, authors, files, stated, fullText =
 		const stop = new AbortController();
 		const halt = h('button', {type: 'button', class: 'quiet', hidden: true, onclick: () => stop.abort()}, 'Stop');
 		modelState(language.value).then((state) => {
-			status.textContent = {
+			// After a reading, say how much of the manuscript it covered
+			status.textContent = latest.model?.coverage ?? {
 				none: 'This browser has no model of its own, so there is no second reading. The checks above do not need one.',
 				unavailable: 'This computer, browser or language cannot use the browser’s model.',
 				downloadable: 'The browser can fetch its own model first. That is a large download, and the browser asks for about 22 GB of free disk space. The manuscript stays on this computer.',
 				downloading: 'The browser is fetching its model.',
-				available: 'Ready. The manuscript stays on this computer. A small model is often wrong.',
+				available: 'Ready. The manuscript stays on this computer. A small model is often wrong, and without a suitable graphics card it can take most of a minute for each part.',
 			}[state] ?? state;
 			button.disabled = ['none', 'unavailable'].includes(state);
 		});

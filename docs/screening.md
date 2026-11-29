@@ -71,7 +71,13 @@ developer preview. The browser downloads its model the first time.
 Its prompt is the Synthesis short core, unchanged, with narrowing instructions
 (`app/screen/ai.js`). A point is kept only if its quotation is in the
 manuscript. It never passes, rejects or changes the suggestion.
-**It has not been run with a real model**; tests use a stand-in.
+Tried once, on 29 November 2026, in Chrome 158 on a laptop with an Intel
+i7-8665U, 16 GB of memory and no dedicated graphics: the model took about 6
+minutes to fetch (its folder is about 4 GB), and 4 short passages took 3 minutes
+to read. On invented text it raised that there was no comparison group and that a
+claim to adopt the intervention was unsupported; many other points were general
+or asked about things already stated. Two trials on invented text measure
+nothing about accuracy. The automated tests use a stand-in.
 
 ## Fairness
 
