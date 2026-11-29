@@ -295,7 +295,14 @@ export async function journalPage(ctx) {
 		for (const c of own.covers.filter((c) => c.stored)) {
 			coverFiles.set(c.storage_path, await ctx.store.download(c.storage_path));
 		}
-		const archive = zip(buildSite({journal, articles, notices, issues, files, figures, coverFiles, ...own}, address()));
+		const [preprints, preprintVersions] = await Promise.all([
+			ctx.store.select('preprints', {journal_id: journal.id}), ctx.store.select('preprint_versions')]);
+		const preprintFiles = new Map();
+		for (const v of preprintVersions.filter((v) => v.file_path)) {
+			preprintFiles.set(v.id, await ctx.store.download(v.file_path));
+		}
+		const archive = zip(buildSite({journal, articles, notices, issues, files, figures, coverFiles, preprints,
+			preprintVersions, preprintFiles, ...own}, address()));
 		save(archive, 'application/zip', 'journal-website.zip');
 	}, {stay: true, done: 'Website file created.'});
 
@@ -323,11 +330,26 @@ export async function journalPage(ctx) {
 	const doi = () => deposit(async (data) => {
 		const [depositor, email, registrant] = crossref.map((box) =>
 			remember(`pj.crossref.${journal.id}.${box.name}`, box.value.trim()));
-		const [funders, referenceDois] = await Promise.all(
-			[ctx.store.select('deposit_funders'), ctx.store.select('reference_dois')]);
-		return crossrefXml({...data, settings: doiRules, funders, referenceDois}, address(),
+		const [funders, referenceDois, preprints, preprintVersions] = await Promise.all(
+			[ctx.store.select('deposit_funders'), ctx.store.select('reference_dois'),
+				ctx.store.select('preprints', {journal_id: journal.id}), ctx.store.select('preprint_versions')]);
+		return crossrefXml({...data, settings: doiRules, funders, referenceDois, preprints, preprintVersions}, address(),
 			{depositor, email, registrant});
 	}, 'crossref-deposit.xml');
+
+	const stream = [h('h2', {}, 'Preprint stream'),
+		h('p', {}, journal.preprints
+			? 'On. Authors may ask for a version to be posted as a preprint; an editor releases or declines each one.'
+			: 'Off. Preprints already posted stay public.'),
+		h('p', {class: 'muted'}, 'Preprints are listed apart from articles, and are in no issue and no index file of the journal. Read the policy on preprints under Policies before switching this on.'),
+		manager && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
+			journal.preprints
+				? 'Switch the preprint stream off? No new requests or releases. What is posted stays public.'
+				: 'Switch the preprint stream on? Authors can then ask for public posting before peer review. Nothing is posted without an editor.',
+			journal.preprints ? 'Switch off' : 'Switch on',
+			() => ctx.attempt(() => ctx.store.rpc('set_preprints', {p_journal: journal.id, p_on: !journal.preprints}),
+				{done: journal.preprints ? 'The preprint stream is off.' : 'The preprint stream is on.'}))},
+		journal.preprints ? 'Switch the preprint stream off' : 'Switch the preprint stream on'))];
 
 	return [
 		h('h1', {}, 'Journal and website'),
@@ -348,6 +370,7 @@ export async function journalPage(ctx) {
 		missing.length === 0
 			? h('p', {}, 'The website statements are filled in. DOAJ also sets conditions on publishing history and authorship that this page does not check.')
 			: [h('p', {}, 'Still missing from the website:'), h('ul', {}, missing.map((m) => h('li', {}, m)))],
+		stream,
 		h('h2', {}, 'Journal details'),
 		manager ? settings : empty('Only a manager can change these.'),
 	];

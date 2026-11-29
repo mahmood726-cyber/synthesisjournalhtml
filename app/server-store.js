@@ -62,7 +62,7 @@ export function createServerSite({base = '', storage = browserStorage(), fetch =
 		// Only this server sends to Crossref; it holds the account, the screens never do
 		crossref: {
 			status: () => ask('crossref/status'),
-			send: (system, submission = null) => ask('crossref/send', {system, submission}),
+			send: (system, submission = null, kind = 'articles') => ask('crossref/send', {system, submission, kind}),
 			check: (id) => ask('crossref/check', {id}),
 			lookup: (submission, from = 0) => ask('crossref/lookup', {submission, from}),
 		},

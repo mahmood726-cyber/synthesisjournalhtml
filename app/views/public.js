@@ -68,6 +68,7 @@ export async function articlePage(ctx, id) {
 		.sort((a, b) => a.published_at - b.published_at);
 	const retracted = notices.some((n) => n.kind === 'retraction');
 	const [member] = await ctx.store.select('article_collections', {submission_id: id});
+	const [early] = await ctx.store.select('preprints', {article_id: id});
 	const collection = member && collectionsOf([article], [member])[0];
 	const issue = (article.volume || article.issue)
 		&& issueSlug({volume: article.volume ?? '', number: article.issue ?? ''});
@@ -105,6 +106,8 @@ export async function articlePage(ctx, id) {
 		collection && h('p', {dir: 'auto'}, `${LABELS.collection}: `,
 			h('a', {href: `#/collection/${collection.slug}`}, collection.name)),
 		article.doi && h('p', {}, `https://doi.org/${article.doi}`),
+		early && h('p', {}, 'An earlier version was posted as a preprint: ',
+			h('a', {href: `#/preprint/${early.id}`}, early.withdrawn_at ? 'Withdrawn preprint' : 'Preprint')),
 		article.file_path && h('p', {}, h('button', {type: 'button', onclick: download},
 			`Download article (${article.file_extension.toUpperCase()})`)),
 		hasEpub(article) && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: book}, 'Download as EPUB')),

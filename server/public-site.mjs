@@ -36,8 +36,13 @@ export function publicSite({data, store, base}) {
 		const figures = new Map(articles.map((a) => [a.submission_id,
 			new Map(Object.entries(a.figure_places ?? {}).map(([name, place]) => [name, {place}]))]));
 		const own = await readPresence(select, journal.id);
+		const [preprints, preprintVersions] = await Promise.all([
+			select('preprints', {journal_id: journal.id}), select('preprint_versions')]);
+		const preprintFiles = new Map(preprintVersions.filter((v) => v.file_path)
+			.map((v) => [v.id, {place: v.file_path}]));
 		const coverFiles = new Map(own.covers.map((c) => [c.storage_path, {place: c.storage_path}]));
-		const pages = buildSite({journal, articles, notices, issues, files, figures, coverFiles, ...own}, base());
+		const pages = buildSite({journal, articles, notices, issues, files, figures, coverFiles, preprints,
+			preprintVersions, preprintFiles, ...own}, base());
 		// Each lies beside its article's page
 		for (const article of articles) {
 			for (const [name, content] of figures.get(article.submission_id)) {

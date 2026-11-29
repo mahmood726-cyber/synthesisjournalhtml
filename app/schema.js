@@ -28,6 +28,12 @@ export const TABLES = {
 	manuscript_languages: ['submission_id', 'round'],
 	message_templates: ['journal_id', 'kind'],
 	messages: ['id'],
+	preprint_appeals: ['decision_id'],
+	preprint_decisions: ['id'],
+	preprint_links: ['submission_id'],
+	preprint_requests: ['id'],
+	preprint_versions: ['preprint_id', 'number'],
+	preprints: ['id'],
 	proofs: ['id'],
 	reference_dois: ['submission_id', 'reference_id'],
 	review_assignments: ['id'],
@@ -45,14 +51,14 @@ export const TABLES = {
 
 /** Columns holding a date or a time; the screens expect Date values */
 export const DATE_COLUMNS = new Set([
-	'accepted_at', 'accepted_on', 'answered_at', 'at', 'checked_at', 'closed_at', 'closes_on', 'confirmed_at', 'created_at', 'decided_at',
-	'due_date', 'invited_at', 'reminded_at',
-	'mail_since', 'published_at', 'received_on', 'recorded_at', 'saved_at', 'send_after', 'sent_at', 'submitted_at',
-	'tried_at', 'updated_at', 'withdrawn_at',
+	'accepted_at', 'accepted_on', 'answered_at', 'appealed_at', 'at', 'cancelled_at', 'checked_at', 'closed_at',
+	'closes_on', 'confirmed_at', 'content_at', 'created_at', 'decided_at', 'due_date', 'first_posted_at', 'invited_at',
+	'reminded_at', 'mail_since', 'posted_at', 'published_at', 'received_on', 'recorded_at', 'requested_at', 'saved_at',
+	'send_after', 'sent_at', 'submitted_at', 'tried_at', 'updated_at', 'withdrawn_at',
 ]);
 
 /** Function arguments the database takes as JSON */
-export const JSON_ARGUMENTS = new Set(['p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_details',
+export const JSON_ARGUMENTS = new Set(['p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_consent', 'p_details',
 	'p_full_text', 'p_funders', 'p_settings', 'p_statements', 'p_suggested', 'p_opposed', 'p_translations', 'p_report']);
 
 /** Functions that return rows; every other function returns one value */

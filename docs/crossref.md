@@ -95,6 +95,29 @@ or account. Up to three suggestions are shown for each. A person opens, compares
 and saves each one; nothing is saved by itself. Saved DOIs go into the deposit
 only: the published page and article XML are not changed.
 
+## Preprints
+
+Crossref takes preprints apart from journal articles, so they have their own file
+("Check and download the preprint deposit file", or "Send preprints"). Each
+version with a DOI is a `posted_content` record of type `preprint`, whose DOI
+leads to that version's page. A later version says it `isVersionOf` the nearest
+earlier one with a DOI. Once the article is published and has a DOI, each version
+says `isPreprintOf` it, and the article's own deposit says `hasPreprint`. A
+withdrawn preprint is sent with the status `withdrawn`, its date and reason, and
+without abstract or licence. Funding is not sent for preprints.
+
+DOIs follow the settings above: given at release where DOIs are given at
+publication, typed at release, or assigned later by a manager. A pattern that
+needs a volume, issue or page cannot give one to a preprint; the history says so.
+
+**Send again** after a release, after a withdrawal, and after publication: nothing
+is sent by itself, neither the preprint file nor the article file.
+
+Not confirmed: the choice of `isVersionOf` between versions and the licence sent
+without a version type come from the schema and general knowledge, not from a
+reading of Crossref's guidance on posted content; no preprint record has been
+sent, and how Crossref shows a withdrawal is unknown.
+
 ## Never tried against the real services
 
 - Any deposit to the test or live system: sign-in, the multipart upload, the

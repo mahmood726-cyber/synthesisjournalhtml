@@ -8,6 +8,7 @@ import {noteFields, latestNotes, notesView} from './notes.js';
 import {statementFields, authorStatementFields, readAuthor, authorsPart, checklistFields, statementList,
 	statementsFor} from './statements.js';
 import {authorProof, newest, waiting} from './proofs.js';
+import {consentFields, needsPdf, preprintRecords, authorPreprint, preparedChoice} from './preprints.js';
 
 async function myPapers({store, journal}) {
 	const mine = await store.select('submission_authors', {user_id: store.userId});
@@ -128,6 +129,8 @@ export async function newPaper(ctx) {
 		interests: [competingField(), fundingField()]});
 	const checklist = checklistFields(ctx.journal.review_model);
 	const notes = noteFields(null, '', ctx.savedDraft('new-submission'));
+	// Off until ticked, and never kept with the draft
+	const early = ctx.journal.preprints ? consentFields(ctx) : null;
 
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
@@ -156,10 +159,13 @@ export async function newPaper(ctx) {
 			const statements = JSON.stringify({...stated.read(form), ...authorsPart(people),
 				checklist: checklist.read(form)});
 			const toEditor = notes.empty() ? null : notes.read();
+			const preprint = early?.wanted() ? early.read() : null;
+			if (preprint) needsPdf(data.get('manuscript'));
 			const summary = [`Send “${data.get('title')}” to the journal?`,
 				`Authors: ${[myName, ...coauthors.map((c) => c.name)].join(', ')}.`,
 				`Manuscript: ${files[0].name}. Copy without names: ${files[1].name}.`,
-				'You cannot change it after sending.'].join(' ');
+				preprint && `You also ask to post it as a public preprint, licence ${JSON.parse(preprint).licence}; an editor decides that.`,
+				'You cannot change it after sending.'].filter(Boolean).join(' ');
 			ctx.confirm(summary, 'Submit manuscript', () => ctx.attempt(async () => {
 				const id = await ctx.store.rpc('create_submission', {
 					p_journal: ctx.journal.id, p_title: data.get('title'), p_abstract: data.get('abstract'),
@@ -174,6 +180,7 @@ export async function newPaper(ctx) {
 					await ctx.store.rpc('declare_statements', {p_submission: id, p_statements: statements});
 					if (toEditor) await ctx.store.rpc('save_editor_notes', {p_submission: id, ...toEditor});
 					if (languages) await ctx.store.rpc('save_languages', {p_submission: id, ...languages});
+					if (preprint) await ctx.store.rpc('request_preprint', {p_submission: id, p_consent: preprint});
 				} catch (error) {
 					error.lead = 'Saved as a draft but not sent.';
 					location.hash = `#/author/${id}`;
@@ -212,6 +219,7 @@ export async function newPaper(ctx) {
 		field('Manuscript', fileInput('manuscript'), FILE_HINT),
 		field('Manuscript with names removed', fileInput('anonymised'), BLIND_HINT)),
 		part('For the editor (optional)', notes.view),
+		early && part('Preprint (optional)', early.view),
 		part('Before you send', checklist.view),
 		h('button', {type: 'submit'}, 'Check and submit'));
 	const earlier = ctx.savedDraft('new-submission').coName?.length ?? 0;
@@ -298,8 +306,9 @@ function detailsForm(ctx, paper, authors, statement, current, kept) {
 	return {form, save, draft: () => draft, view: [h('h2', {}, 'Author details and statements'), form]};
 }
 
-function draftEditor(ctx, paper, authors, files, statement, sections, current, kept, said) {
+function draftEditor(ctx, paper, authors, files, statement, sections, current, kept, said, records) {
 	const id = paper.id;
+	const early = preparedChoice(ctx, paper, records, paper.round);
 	const upload = (kind, hint) => {
 		const current = files.find((f) => f.kind === kind);
 		const input = h('input', {type: 'file', accept: ACCEPT});
@@ -344,9 +353,16 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 	const send = () => {
 		if (!classForm.reportValidity() || !languageForm.reportValidity() || !details.form.reportValidity()) return;
 		ctx.confirm(
-			`Send “${paper.title}” to the journal with these authors: ${authors.map((a) => a.full_name).join(', ')}? You cannot change it after sending.`,
+			`Send “${paper.title}” to the journal with these authors: ${authors.map((a) => a.full_name).join(', ')}?${
+				early?.wanted() ? ' You also ask to post it as a public preprint; an editor decides that.' : ''} You cannot change it after sending.`,
 			'Submit manuscript',
 			() => ctx.attempt(async () => {
+				// An unfinished consent stops here, before anything is sent
+				early?.check();
+				if (early?.wanted() && files.some((f) => f.kind === 'manuscript' && f.extension !== 'pdf')) {
+					throw new Error('a preprint is posted as a PDF: upload the manuscript as a PDF, or do not ask for a preprint');
+				}
+				await early?.save();
 				await details.save();
 				await saveKind();
 				await saveLanguages();
@@ -371,12 +387,14 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 		upload('manuscript', FILE_HINT),
 		upload('anonymised_manuscript', BLIND_HINT),
 		assistantSection(ctx, {paper, authors, files, stated: current}),
+		early && [h('h2', {}, 'Preprint (optional)'), early.view],
 		h('h2', {}, 'Send it'),
 		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }
 
-function revisionForm(ctx, paper, authors, statement, sections, current, kept, said) {
+function revisionForm(ctx, paper, authors, statement, sections, current, kept, said, records) {
 	const id = paper.id;
+	const early = preparedChoice(ctx, paper, records, paper.round + 1);
 	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
 	const key = detailsKey('revision', paper, authors);
 	const spoken = languageFields(said, {kept: ctx.savedDraft(key).transLanguage?.length,
@@ -401,7 +419,10 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 			const listed = details.details(data);
 			const toEditor = notes.read();
 			const languages = said || !spoken.empty() ? spoken.read() : null;
-			ctx.confirm(`Send the revised version of \u201c${data.get('title')}\u201d with ${files[0].name} and ${files[1].name}? You cannot change it after sending.`,
+			early?.check();
+			if (early?.wanted()) needsPdf(files[0]);
+			ctx.confirm(`Send the revised version of \u201c${data.get('title')}\u201d with ${files[0].name} and ${files[1].name}?${
+				early?.wanted() ? ' You also ask to post this version as a public preprint; an editor decides that.' : ''} You cannot change it after sending.`,
 				'Send revised version',
 				() => ctx.attempt(async () => {
 					await addFile(ctx.store, id, 'manuscript', files[0]);
@@ -409,6 +430,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 					await ctx.store.rpc('declare_statements', {p_submission: id, p_statements: statements});
 					await ctx.store.rpc('save_editor_notes', {p_submission: id, ...toEditor});
 					if (languages) await ctx.store.rpc('save_languages', {p_submission: id, ...languages});
+					await early?.save();
 					await ctx.store.rpc('submit_revision', {p_submission: id, p_title: data.get('title'),
 						p_abstract: data.get('abstract'), p_response: data.get('response'),
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
@@ -426,6 +448,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 		field('Revised manuscript', fileInput('manuscript'), FILE_HINT),
 		field('Revised manuscript with names removed', fileInput('anonymised'), BLIND_HINT),
 		notes.view,
+		early && [h('h3', {}, 'Preprint (optional)'), early.view],
 		h('button', {type: 'submit'}, 'Check and send revision'));
 	draft = ctx.keepDraft(form, key);
 	details.refresh(form);
@@ -452,6 +475,7 @@ export async function authorPaper(ctx, id) {
 	]);
 	authors.sort((a, b) => a.position - b.position);
 	const draft = paper.status === 'draft';
+	const records = await preprintRecords(ctx, id);
 
 	const revising = paper.status === 'revisions_requested';
 	const proofs = await ctx.store.select('proofs', {submission_id: id});
@@ -477,7 +501,7 @@ export async function authorPaper(ctx, id) {
 		return [top, reference, h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
 			draftEditor(ctx, paper, authors, files, statement,
 				await ctx.store.select('sections', {journal_id: ctx.journal.id}),
-				statementsFor(declared, paper.round), kept, languagesFor(languages, paper.round))];
+				statementsFor(declared, paper.round), kept, languagesFor(languages, paper.round), records)];
 	}
 	const work = [
 		h('p', {class: 'by', dir: 'auto'}, authors.map((a) => a.full_name).join(', ')),
@@ -489,6 +513,7 @@ export async function authorPaper(ctx, id) {
 			&& h('details', {}, h('summary', {}, 'What you told the editor'),
 				notesView(kept.filter((n) => n.round <= paper.round))),
 		authorProof(ctx, paper, proofs),
+		authorPreprint(ctx, paper, records),
 		h('h2', {}, 'Decision and reviewer comments'),
 		feedback.length === 0
 			? empty('Nothing to show yet. Comments appear here when the editor decides.')
@@ -501,7 +526,7 @@ export async function authorPaper(ctx, id) {
 		revising && h('div', {id: 'revise'}, revisionForm(ctx, paper, authors, statement,
 			await ctx.store.select('sections', {journal_id: ctx.journal.id}), statementsFor(declared), kept,
 			// What was saved for the new version, or what went with the last
-			languagesFor(languages))),
+			languagesFor(languages), records)),
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),

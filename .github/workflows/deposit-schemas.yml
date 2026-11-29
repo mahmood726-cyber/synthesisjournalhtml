@@ -5,7 +5,8 @@ on:
   push:
     paths: ['app/deposit.js', 'app/xml/**', 'app/statements.js', 'app/languages.js', 'server/oai.mjs',
       'tests/deposit.test.mjs', 'tests/features.test.mjs', 'tests/xml.test.mjs', 'tests/crossref.test.mjs',
-      'tests/editorial.test.mjs', 'tests/languages.test.mjs', '.github/workflows/deposit-schemas.yml']
+      'tests/editorial.test.mjs', 'tests/languages.test.mjs', 'app/preprints.js', 'tests/preprints.test.mjs',
+      '.github/workflows/deposit-schemas.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +28,7 @@ jobs:
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/crossref.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/editorial.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/languages.test.mjs
+          XML_OUT="$RUNNER_TEMP/xml" node --test tests/preprints.test.mjs
       - name: Fetch the official schemas
         run: |
           cd "$RUNNER_TEMP"
@@ -62,8 +64,11 @@ jobs:
           xmllint --noout --schema "$doaj" xml/doaj-languages.xml
           # Deposits: a full article, a correction, a retraction and a journal
           # without Crossmark must all be among them
+          # and preprints: versions, a published one, a withdrawn one, and an
+          # article that names its preprint
           for f in crossref crossref-full crossref-correction crossref-retraction crossref-nocrossmark \
-            crossref-languages; do
+            crossref-languages crossref-preprint crossref-preprint-published crossref-preprint-withdrawn \
+            crossref-preprint-article; do
             test -s "xml/$f.xml"
           done
           for f in xml/crossref*.xml; do
