@@ -134,7 +134,7 @@ export async function seed({db, session}) {
 	const printed = await editor.rpc('add_file', {p_submission: posters, p_kind: 'published', p_extension: 'pdf'});
 	await editor.upload(printed, text('%PDF-1.4\n% Invented demonstration file\n%%EOF\n'));
 	await editor.rpc('publish', {p_submission: posters, p_expected_version: await version(posters),
-		p_details: JSON.stringify({volume: '1', issue: '1'})});
+		p_details: JSON.stringify({volume: '1', issue: '4'})});
 	await session(who.maryam).rpc('update_journal', {p_journal: JOURNAL, p_name: 'Journal of Imagined Medicine',
 		p_issn: '', p_contact: 'desk@example.org', p_about: JSON.stringify({
 			review: 'Double-anonymous peer review. This journal is invented.',
@@ -142,4 +142,54 @@ export async function seed({db, session}) {
 			fees: 'There are no charges to authors or readers.'})});
 
 	await paper('ada', 'Notes towards a study of stair use', '', {submit: false});
+	await samples(session(who.maryam), editor);
+}
+
+// Earlier issues, announcements and a special collection, so that there is
+// something to browse. All of it is invented and says that it is a sample.
+const SAMPLE_ISSUES = [
+	['1', 270, 'Sleep and shift work (sample)', [
+		['Sample: naps during long night shifts', 'Tomas Sample', 'Ines Example'],
+		['Sample: daylight and sleep in winter', 'Ines Example']]],
+	['2', 180, 'Food and walking (sample)', [
+		['Sample: fruit at the end of the school day', 'Kofi Specimen'],
+		['Sample: stairs, lifts and signs between them', 'Lena Placeholder', 'Kofi Specimen']]],
+	['3', 90, 'Clinics close to home (sample)', [
+		['Sample: opening a clinic on market day', 'Amal Sample'],
+		['Sample: what people remember after a visit', 'Tomas Sample', 'Amal Sample'],
+		['Sample: a waiting room with a clock', 'Lena Placeholder']]],
+	['4', 8, 'Small changes at school and work (sample)', [
+		['Sample: a quiet room for staff who work late', 'Ines Example', 'Amal Sample']]],
+];
+
+async function samples(manager, editor) {
+	const collected = [];
+	for (const [number, ago, title, articles] of SAMPLE_ISSUES) {
+		for (const [i, [heading, ...authors]] of articles.entries()) {
+			const source = `sample-1-${number}-${i + 1}`;
+			await manager.rpc('import_prepare', {p_journal: JOURNAL, p_source_id: source, p_extension: null});
+			const made = await manager.rpc('import_article', {p_journal: JOURNAL, p_source_id: source,
+				p_details: JSON.stringify({title: heading, published: dayFromNow(-ago), volume: '1', issue: number,
+					first_page: String(1 + i * 8), last_page: String(7 + i * 8), licence: 'CC BY 4.0',
+					abstract: 'Sample text, invented for this demo. No study was done and nobody took part.',
+					authors: authors.map((name) => ({name}))})});
+			if (/sleep|night|late/i.test(heading)) collected.push(made);
+		}
+		await editor.rpc('save_issue', {p_journal: JOURNAL, p_volume: '1', p_number: number, p_title: title,
+			p_description: 'A sample issue. Its articles, names and dates are invented.'});
+	}
+	const collection = 'Sample collection: sleep and work';
+	await editor.rpc('set_collection', {p_articles: collected, p_name: collection});
+	const announce = (kind, title, body, more = {}) => editor.rpc('save_announcement', {p_journal: JOURNAL,
+		p_announcement: null, p_kind: kind, p_title: title, p_body: body, p_closes_on: null,
+		p_collection: null, p_published: true, ...more});
+	await announce('call', 'Sample call: school health', 'A sample call for papers that has closed.',
+		{p_closes_on: dayFromNow(-20)});
+	await announce('announcement', 'Sample notice: how this demo journal reviews',
+		'A sample announcement. This journal is invented, and so is everything it announces.');
+	await announce('call', 'Sample call: sleep and working hours',
+		'A sample call for papers, invented for this demo.\n\nSend studies of sleep among people who work outside the usual hours.',
+		{p_closes_on: dayFromNow(60), p_collection: collection});
+	await announce('announcement', 'Sample draft: thanks to reviewers', 'A sample draft that visitors cannot read.',
+		{p_published: false});
 }

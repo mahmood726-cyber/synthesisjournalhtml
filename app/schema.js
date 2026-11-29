@@ -3,6 +3,8 @@
 
 /** The tables app users may read, each with its key (a steady order for paging) */
 export const TABLES = {
+	announcements: ['id'],
+	article_collections: ['submission_id'],
 	article_notices: ['id'],
 	articles: ['submission_id'],
 	audit_log: ['id'],
@@ -18,6 +20,7 @@ export const TABLES = {
 	full_text_figures: ['submission_id', 'name'],
 	full_texts: ['submission_id'],
 	handling: ['submission_id'],
+	issue_covers: ['storage_path'],
 	issues: ['journal_id', 'volume', 'number'],
 	journal_roles: ['journal_id', 'user_id', 'role'],
 	journals: ['id'],
@@ -39,9 +42,9 @@ export const TABLES = {
 
 /** Columns holding a date or a time; the screens expect Date values */
 export const DATE_COLUMNS = new Set([
-	'accepted_at', 'accepted_on', 'at', 'checked_at', 'confirmed_at', 'created_at', 'decided_at', 'due_date', 'invited_at',
+	'accepted_at', 'accepted_on', 'at', 'checked_at', 'closes_on', 'confirmed_at', 'created_at', 'decided_at', 'due_date', 'invited_at',
 	'mail_since', 'published_at', 'received_on', 'recorded_at', 'saved_at', 'send_after', 'sent_at', 'submitted_at',
-	'tried_at', 'withdrawn_at',
+	'tried_at', 'updated_at', 'withdrawn_at',
 ]);
 
 /** Function arguments the database takes as JSON */

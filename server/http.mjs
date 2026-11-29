@@ -491,7 +491,7 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			}
 			const result = await actions[route]({request, url, input});
 			// Anything that may change what readers see
-			if (route === 'POST rpc' || route === 'POST setup') pages.changed();
+			if (route === 'POST rpc' || route === 'POST setup' || route === 'PUT file') pages.changed();
 			if (route === 'GET file') {
 				// A reader taking a published article inside the app counts too
 				if (!request.headers.authorization) {
