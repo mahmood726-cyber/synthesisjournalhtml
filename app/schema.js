@@ -8,6 +8,7 @@ export const TABLES = {
 	article_notices: ['id'],
 	articles: ['submission_id'],
 	audit_log: ['id'],
+	check_reports: ['id'],
 	conflicts: ['submission_id', 'user_id'],
 	crossref_deposits: ['id'],
 	decision_templates: ['journal_id', 'decision'],
@@ -52,7 +53,7 @@ export const DATE_COLUMNS = new Set([
 
 /** Function arguments the database takes as JSON */
 export const JSON_ARGUMENTS = new Set(['p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_details',
-	'p_full_text', 'p_funders', 'p_settings', 'p_statements', 'p_suggested', 'p_opposed', 'p_translations']);
+	'p_full_text', 'p_funders', 'p_settings', 'p_statements', 'p_suggested', 'p_opposed', 'p_translations', 'p_report']);
 
 /** Functions that return rows; every other function returns one value */
 export const TABLE_FUNCTIONS = new Set([
