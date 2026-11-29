@@ -31,7 +31,8 @@ test('visitors can read only journals and published articles', async () => {
 		join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
 		where c.relkind in ('r', 'v', 'm') and has_table_privilege('anon', c.oid, 'SELECT')
 		order by 1`),
-		[{relname: 'article_notices'}, {relname: 'articles'}, {relname: 'issues'}, {relname: 'journals'},
+		[{relname: 'announcements'}, {relname: 'article_collections'}, {relname: 'article_notices'},
+			{relname: 'articles'}, {relname: 'issue_covers'}, {relname: 'issues'}, {relname: 'journals'},
 			{relname: 'sections'}]);
 });
 
@@ -82,6 +83,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'app.verified',
 		'public.add_coauthor',
 		'public.add_file',
+		'public.add_issue_cover',
 		'public.add_reviewer',
 		'public.answer_proof',
 		'public.appoint',
@@ -98,7 +100,9 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.create_submission',
 		'public.declare_conflict',
 		'public.declare_statements',
+		'public.delete_announcement',
 		'public.delete_section',
+		'public.describe_issue_cover',
 		'public.describe_submission',
 		'public.discussion',
 		'public.grant_role',
@@ -121,12 +125,14 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.record_screening',
 		'public.remind_proof',
 		'public.remove_coauthor',
+		'public.remove_issue_cover',
 		'public.remove_reviewer',
 		'public.reopen_decision',
 		'public.respond_to_invitation',
 		'public.retry_message',
 		'public.reviewer_choices',
 		'public.revoke_role',
+		'public.save_announcement',
 		'public.save_decision_template',
 		'public.save_doi_settings',
 		'public.save_editor_notes',
@@ -138,6 +144,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.save_template',
 		'public.send_proof',
 		'public.set_automatic_mail',
+		'public.set_collection',
 		'public.set_expertise',
 		'public.submit_review',
 		'public.submit_revision',

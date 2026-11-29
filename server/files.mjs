@@ -1,10 +1,11 @@
 // Manuscript files, kept in a folder. The same database rules as on a hosted
 // service decide who may add or open each one.
-import {rename, rm, mkdir, open, stat} from 'node:fs/promises';
+import {rename, rm, mkdir, open, stat, readFile} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {looksLike} from '../app/filetype.js';
+import {coverSlot, coverRefusal, COVER_LIMITS} from '../app/cover-image.js';
 import {Refused} from './accounts.mjs';
 
 // Two identifiers and nothing else, so a path can never leave the folder
@@ -76,7 +77,13 @@ export function files({db, dataDir, asUser, own, exclusive}) {
 			try {
 				const {size, start, sha} = await keep(held, read);
 				if (!size) throw new Refused('the file is empty');
-				if (!looksLike(start, extension)) {
+				const cover = coverSlot(extension);
+				if (cover) {
+					// Its headers can lie anywhere in it, so a cover is read whole
+					const why = size > COVER_LIMITS.bytes ? 'a cover picture may be at most 5 MB'
+						: coverRefusal(await readFile(held), cover);
+					if (why) throw new Refused(why);
+				} else if (!looksLike(start, extension)) {
 					throw new Refused(`this file does not look like a real ${extension.toUpperCase()} file`);
 				}
 				await exclusive(async () => {

@@ -338,3 +338,43 @@ ul.indexing:not(.rows) li { margin-block-end: 0.5rem; }
 .proof .fulltext-preview { max-height: none; padding: 0; border: 0; }
 .problems { max-width: 68ch; padding: 0.75rem 1rem 0.75rem 2rem; background: var(--late-wash); color: var(--ink); border-radius: 0.5rem; max-height: 22rem; overflow: auto; }
 .problems li { margin-block-end: 0.35rem; overflow-wrap: anywhere; }
+
+/* --- Issues, covers and announcements, for readers. The covers' own drawing
+   rules are in site-theme.js. */
+figure:has(> .cover) { margin: 0; min-width: 0; }
+.cover.own { box-shadow: 0 22px 34px -18px rgb(10 10 20 / 0.55), 0 0 0 1px rgb(0 0 0 / 0.12); }
+.credit { display: block; font: 0.8rem/1.45 var(--sans); color: var(--quiet); margin-block-start: 0.5rem; overflow-wrap: anywhere; }
+.current, .issue-head { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); gap: 1.5rem 2.5rem; align-items: center; margin-block: 1.75rem; }
+.current { background: var(--wash); padding: clamp(1.1rem, 3vw, 2rem); }
+.current .actions { align-items: center; gap: 0.6rem 1.25rem; }
+.issue-head { align-items: start; }
+.issue-head h1 { margin-block-start: 0; }
+.issue-name { font: 700 clamp(1.5rem, 3vw, 2.1rem)/1.2 var(--serif); margin-block: 0.25rem; overflow-wrap: anywhere; }
+.shelf { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(10rem, 12rem); justify-content: start; gap: 1.5rem; overflow-x: auto; scroll-snap-type: x proximity; margin: 0; padding: 0.5rem 0.25rem 1.5rem; }
+.shelf li { scroll-snap-align: start; }
+.shelf a { display: block; text-decoration: none; color: var(--ink); font-size: 0.9rem; line-height: 1.45; overflow-wrap: anywhere; }
+.shelf a:hover strong { text-decoration: underline; }
+.shelf .cover { margin-block-end: 0.75rem; }
+.shelf strong, .shelf span { display: block; }
+.shelf a > span { color: var(--quiet); }
+.shelf.all { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(8.5rem, 20vw, 11rem)), 1fr)); overflow: visible; }
+.shelf.all li { max-width: 12rem; min-width: 0; }
+.pager { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-block: 1rem; }
+.pager a { border: 1px solid var(--line); padding: 0.65rem 1rem; color: var(--ink); font-weight: 400; }
+.pager a span { display: block; color: var(--accent); font-weight: 650; }
+.pager a strong { display: block; font-weight: 400; }
+.pager .next { text-align: end; }
+.news { border-block-end: 1px solid var(--line); padding-block: 0.75rem 0.5rem; margin-block-end: 1.25rem; }
+.news h2 { font-size: 1.05rem; margin-block: 0.25rem; }
+.news ul { list-style: none; margin: 0; padding: 0; }
+.news li { padding-block: 0.25rem; }
+.announced { max-width: 46rem; padding-block: 1rem; border-block-end: 1px solid var(--line); }
+.announced h3 { font: 700 1.25rem/1.3 var(--serif); overflow-wrap: anywhere; }
+.announced .status { margin-inline-start: 0.6rem; }
+.cover-preview { width: 9rem; }
+@media (max-width: 40rem) {
+  .current, .issue-head { grid-template-columns: minmax(0, 1fr); }
+  .current > figure, .issue-head > figure { max-width: 16rem; }
+  .pager { grid-template-columns: minmax(0, 1fr); }
+  .pager > span { display: none; }
+}

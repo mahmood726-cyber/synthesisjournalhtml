@@ -246,6 +246,37 @@ the change; the limits left are under "Not covered". These fixes have had **no
 independent review**, were not run on a hosted service, and the new locking
 cannot be tested on a single-connection database.
 
+## Covers, announcements and special collections
+
+Rules the store enforces:
+
+- Only a manager gives an issue a picture, changes its words or removes it. A
+  visitor can read a picture only once it has arrived and something is published
+  in its issue. A replaced picture stays until the new one has arrived.
+- The self-contained server and the hosted upload function accept a still PNG,
+  JPEG or WebP by its bytes, at most 5 MB, at least 400 by 500 pixels, at most
+  6000 on a side and 24 million in all, and from as tall as wide to 1.8 times as
+  tall. SVG is refused.
+- Managers and editors write announcements and calls for papers. Drafts are read
+  by the journal's staff only.
+- Only someone who may edit a published article puts it in a special collection.
+
+On the front page a call or announcement with a closing date shows until that day
+ends (UTC), a call without one until it is changed, and any other announcement
+for 60 days.
+
+Not covered:
+
+- A cover is checked by its headers; the server does not decode or re-encode it,
+  so a damaged picture can be accepted by it (the screen refuses one the browser
+  cannot open) and notes inside the file, such as place and time, are published.
+  A picture turned only by its camera notes is judged by its stored shape.
+- A downloaded website marks closed calls as of the day it was built.
+- Announcements are plain text without links, in one language, and are not sent
+  by e-mail. An article belongs to at most one collection, and a collection has
+  no description of its own.
+- Not tried on a real hosted service.
+
 ## Targets and how they are measured
 
 | Target | Measure | Status |

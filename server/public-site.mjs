@@ -4,6 +4,8 @@
 import path from 'node:path';
 import {buildSite, articlePath} from '../app/site.js';
 import {TYPES as FILE_TYPES, IMAGE_TYPES} from '../app/filetype.js';
+import {COVER_TYPES} from '../app/cover-image.js';
+import {readPresence} from '../app/presence.js';
 import {makeVerbs} from '../app/sql-verbs.js';
 
 const PAGE_TYPES = {'.epub': 'application/epub+zip',
@@ -16,6 +18,8 @@ const POLICY = "default-src 'none'; style-src 'self'; img-src 'self' data:; base
 
 export function publicSite({data, store, base}) {
 	let built = null;
+	// The day the pages were made: a call for papers closes when the day changes
+	let made = '';
 
 	async function build() {
 		// Read exactly as a visitor, so nothing private can reach these pages
@@ -31,7 +35,9 @@ export function publicSite({data, store, base}) {
 		// The pictures of each article's figures, by the names its full text gives them
 		const figures = new Map(articles.map((a) => [a.submission_id,
 			new Map(Object.entries(a.figure_places ?? {}).map(([name, place]) => [name, {place}]))]));
-		const pages = buildSite({journal, articles, notices, issues, files, figures}, base());
+		const own = await readPresence(select, journal.id);
+		const coverFiles = new Map(own.covers.map((c) => [c.storage_path, {place: c.storage_path}]));
+		const pages = buildSite({journal, articles, notices, issues, files, figures, coverFiles, ...own}, base());
 		// Each lies beside its article's page
 		for (const article of articles) {
 			for (const [name, content] of figures.get(article.submission_id)) {
@@ -66,6 +72,9 @@ export function publicSite({data, store, base}) {
 		},
 		/** One page or file of the public journal, or null */
 		async get(address) {
+			const today = new Date().toISOString().slice(0, 10);
+			if (made !== today) built = null;
+			made = today;
 			built ??= build().catch((error) => {
 				built = null;
 				throw error;
@@ -83,7 +92,7 @@ export function publicSite({data, store, base}) {
 					headers: {'Content-Security-Policy': POLICY, 'Content-Disposition': 'attachment'}};
 			}
 			if (content.place) {
-				const picture = IMAGE_TYPES[extension.slice(1)];
+				const picture = IMAGE_TYPES[extension.slice(1)] ?? COVER_TYPES[extension.slice(1)];
 				return {count, content: await store.download(null, content.place),
 					type: picture ?? FILE_TYPES[extension.slice(1)],
 					headers: {'Content-Security-Policy': POLICY,

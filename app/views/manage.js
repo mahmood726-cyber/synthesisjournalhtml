@@ -1,12 +1,14 @@
 // Journal settings and people, messages waiting to be sent, and the public site.
 import {h, field, day, empty} from '../ui.js';
 import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
+import {readPresence} from '../presence.js';
 import {COLOURS, COVERS, colourOf, coverOf} from '../site-theme.js';
 import {doajXml, crossrefXml} from '../deposit.js';
 import {expertiseForm} from './finding.js';
 
 const GROUPS = [
 	['Daily work', [['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
+		['#/editor/announcements', 'Announcements'],
 		['#/editor/reports', 'Reports'], ['#/editor/statistics', 'Check statistics']]],
 	['Quality and indexing', [['#/editor/policies', 'Policies'], ['#/editor/readiness', 'PMC readiness'],
 		['#/editor/indexing', 'Indexing files'], ['#/editor/crossref', 'DOIs and Crossref'],
@@ -244,7 +246,7 @@ export async function journalPage(ctx) {
 			'Used for the banner and headings, and for classic covers.'),
 		field('Issue covers', h('select', {name: 'cover'},
 			Object.entries(COVERS).map(([value, label]) => h('option', {value, selected: value === coverOf(journal)}, label))),
-			'Drawn automatically for each issue.'),
+			'Drawn automatically for each issue, unless you give an issue a picture of its own under “Sections and issues”.'),
 		ABOUT.map(([key, label]) => field(label,
 			h('textarea', {name: key, rows: ['board', 'guidelines'].includes(key) ? 6 : 3,
 				maxlength: key === 'guidelines' ? 20000 : 5000, dir: 'auto', value: journal.about?.[key] ?? ''}),
@@ -281,7 +283,12 @@ export async function journalPage(ctx) {
 			for (const [name, place] of Object.entries(a.figure_places ?? {})) own.set(name, await ctx.store.download(place));
 			figures.set(a.submission_id, own);
 		}
-		const archive = zip(buildSite({journal, articles, notices, issues, files, figures}, address()));
+		const own = await readPresence(ctx.store.select, journal.id);
+		const coverFiles = new Map();
+		for (const c of own.covers.filter((c) => c.stored)) {
+			coverFiles.set(c.storage_path, await ctx.store.download(c.storage_path));
+		}
+		const archive = zip(buildSite({journal, articles, notices, issues, files, figures, coverFiles, ...own}, address()));
 		save(archive, 'application/zip', 'journal-website.zip');
 	}, {stay: true, done: 'Website file created.'});
 

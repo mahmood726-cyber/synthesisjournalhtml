@@ -2,6 +2,8 @@
 // The demo (main.js) and the hosted site (hosted.js) both use it.
 import {h, friendly, faultyField, keepDraft, savedDraft} from './ui.js';
 import {journalHome, aboutPage, articlePage} from './views/public.js';
+import {issuesPage, issuePage, announcementsPage, collectionPage} from './views/public-presence.js';
+import {announcementsDesk} from './views/announcements.js';
 import {todoPage} from './views/todo.js';
 import {messagesPage, peoplePage, journalPage} from './views/manage.js';
 import {authorHome, newPaper, authorPaper} from './views/author.js';
@@ -116,7 +118,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 			} else if (area === 'editor' && roles.length) {
 				const pages = {messages: messagesPage, people: peoplePage, journal: journalPage, import: importPage,
 					contents: contentsPage, reports: reportsPage, wording: wordingPage, indexing: indexingPage,
-					crossref: crossrefPage,
+					crossref: crossrefPage, announcements: announcementsDesk,
 					policies: policiesPage, readiness: readinessPage, trail: trailPage,
 					statistics: statcheckPage};
 				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
@@ -126,13 +128,21 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 				view = articlePage(ctx, part);
 			} else if (area === 'about') {
 				view = aboutPage(ctx);
+			} else if (area === 'issues') {
+				view = issuesPage(ctx);
+			} else if (area === 'issue' && part) {
+				view = issuePage(ctx, part);
+			} else if (area === 'announcements') {
+				view = announcementsPage(ctx);
+			} else if (area === 'collection' && part) {
+				view = collectionPage(ctx, part);
 			} else {
 				view = journalHome(ctx);
 			}
 			const content = await view;
 			if (mine !== turn) return; // a newer render replaced this one
 			$('#nav').replaceChildren(...links.filter((l) => l[2]).map(([href, label]) =>
-				h('a', {href, 'aria-current': (href === '#/' ? ['', 'article', 'about'].includes(area)
+				h('a', {href, 'aria-current': (href === '#/' ? ['', 'article', 'about', 'issues', 'issue', 'announcements', 'collection'].includes(area)
 					: location.hash.startsWith(href)) ? 'page' : null}, label)));
 			$('#main').replaceChildren(...content.flat(Infinity).filter(Boolean));
 			// Signed-in people get a side menu; readers see a journal
