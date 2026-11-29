@@ -1,5 +1,6 @@
 import {h, field, track, statusMark, empty, day, NEXT, turn, goTo, step} from '../ui.js';
 import {fileList, addFile, readFile, KIND, ACCEPT} from './files.js';
+import {assistantSection} from './assistant.js';
 import {classFields} from './classify.js';
 import {discussion} from './discussion.js';
 import {noteFields, latestNotes, notesView} from './notes.js';
@@ -345,6 +346,7 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 		fileList(ctx, files),
 		upload('manuscript', FILE_HINT),
 		upload('anonymised_manuscript', BLIND_HINT),
+		assistantSection(ctx, {paper, authors, files, stated: current}),
 		h('h2', {}, 'Send it'),
 		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }

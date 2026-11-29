@@ -9,6 +9,7 @@ import {namedIn, suggestReviewers} from '../reviewer-finding.js';
 import {suggestionList} from './finding.js';
 import {fillLetter, wordingFor, unfinished} from '../letters.js';
 import {screeningSection, screeningFor} from './screening.js';
+import {assistantSection} from './assistant.js';
 import {tabs} from './manage.js';
 import {newest, proofNeed, proofStep, proofSection, waiting as proofWaiting} from './proofs.js';
 
@@ -442,6 +443,7 @@ export async function editorPaper(ctx, id) {
 	const talk = await discussion(ctx, id, 'editors');
 	const templates = await ctx.store.select('decision_templates', {journal_id: ctx.journal.id});
 	const screenings = await ctx.store.select('screenings', {submission_id: id});
+	const reports = await ctx.store.select('check_reports', {submission_id: id});
 	const stated = statementsFor(await ctx.store.select('declarations', {submission_id: id}), paper.round);
 	const kept = await ctx.store.select('editor_notes', {submission_id: id});
 	const [fullText] = await ctx.store.select('full_texts', {submission_id: id});
@@ -529,6 +531,7 @@ export async function editorPaper(ctx, id) {
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			heading(`The authors\u2019 reply with version ${r.round}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
+		assistantSection(ctx, {paper, authors, files, stated, fullText, reports}),
 		screeningSection(ctx, paper, authors, stated, screenings),
 		heading(paper.round > 1 ? `Reviewers of version ${paper.round}` : 'Reviewers', 'reviewers'),
 		thisRound.length === 0 && empty('No reviewer has been invited for this version yet.'),

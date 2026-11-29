@@ -30,7 +30,15 @@ export async function openStore({PGlite, loadText, dataDir}) {
 		});
 
 	function session(userId) {
-		const {select, rpc} = makeVerbs((sql, params) => asUser(userId, sql, params));
+		const {select, rpc: call} = makeVerbs((sql, params) => asUser(userId, sql, params));
+		// The embedded database does not save to the browser's storage at the end of a
+		// transaction, so a change made just before the page closed would be lost
+		const saved = () => db.syncToFs();
+		const rpc = async (name, args) => {
+			const result = await call(name, args);
+			await saved();
+			return result;
+		};
 		const upload = async (path, bytes) => {
 			if (!bytes.length) throw new Error('the file is empty');
 			if (bytes.length > MAX_STORED_BYTES) throw new Error('the file is larger than 20 MB');
@@ -44,6 +52,7 @@ export async function openStore({PGlite, loadText, dataDir}) {
 					`select app.record_upload(path, octet_length(content), encode(sha256(content), 'hex'))
 					 from demo.files where path = $1`, [path]);
 			});
+			await saved();
 		};
 		const download = async (path) => {
 			// A journal's own cover: its record's read rules say who may see it

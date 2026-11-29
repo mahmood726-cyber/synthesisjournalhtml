@@ -378,3 +378,14 @@ figure:has(> .cover) { margin: 0; min-width: 0; }
   .pager { grid-template-columns: minmax(0, 1fr); }
   .pager > span { display: none; }
 }
+
+/* --- Automated checks: the result is said in words; the edge only helps the eye */
+.assistant .checks { list-style: none; padding: 0; }
+.assistant .check { display: block; border-inline-start: 3px solid var(--line); padding-inline-start: 0.75rem; margin-block-end: 0.9rem; overflow-wrap: anywhere; }
+.assistant .check.review { border-inline-start-color: var(--accent); }
+.assistant .check.insufficient { border-inline-start-style: dashed; border-inline-start-color: var(--edge); }
+.assistant .check p { margin-block: 0.15rem; max-width: 68ch; }
+.assistant .evidence { font-size: 0.9rem; padding-inline-start: 1rem; }
+.assistant .evidence li { margin-block-end: 0.25rem; }
+.assistant .evidence .where { font-weight: 600; }
+.assistant .suggestion { background: var(--wash); border-radius: 0.5rem; padding: 0.5rem 1rem; max-width: 68ch; }
