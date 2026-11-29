@@ -48,10 +48,14 @@ Word (.docx) and plain-text manuscripts, the saved full text, or pasted text.
   PDF is not read.
 - Similarity: word-for-word runs shared with this journal's other manuscripts
   and articles. **Nothing outside the journal is searched.**
-- Retraction Watch: the editor chooses the CSV file, which stays in that
-  browser. Cited DOIs are matched exactly. An author is shown only when a full
-  name and a word of the institution both match, as a possible match. The reader
-  has been tried only on made-up rows, not on the real file.
+- Retraction Watch: the editor chooses the CSV file
+  ([from Crossref](https://gitlab.com/crossref/retraction-watch-data)), which
+  stays in that browser. Cited DOIs listed as retracted or of concern, and not
+  later reinstated, are matched exactly. An author is shown only when a full name
+  and a telling word of the institution both match, as a possible match; countries
+  and words shared by many records (large cities) do not count, so real matches
+  at large institutions are missed and only counted as "share a name". Read once
+  from the file of 29 November 2026 (74,173 records, 68 MB).
 - **Only English is judged.** For another language, checks that read words answer
   Insufficient evidence.
 

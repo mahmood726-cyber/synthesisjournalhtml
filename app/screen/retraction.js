@@ -8,35 +8,46 @@
 // by itself misconduct (honest error and publisher mistakes are retracted).
 import {finding} from './common.js';
 
-/** RFC 4180: quoted fields may hold commas, quotes and line breaks */
-export function parseCsv(text) {
-	const rows = [];
+/**
+ * RFC 4180, one row at a time: quoted fields may hold commas, quotes and line
+ * breaks. Fields are cut out of the text whole, since building them letter by
+ * letter took two gigabytes of memory on the real file.
+ */
+export function* csvRows(text) {
+	const delimiter = /[,\r\n]/g;
+	let i = text.charCodeAt(0) === 0xFEFF ? 1 : 0;
 	let row = [];
-	let field = '';
-	let quoted = false;
-	for (let i = text.charCodeAt(0) === 0xFEFF ? 1 : 0; i < text.length; i += 1) {
-		const c = text[i];
-		if (quoted) {
-			if (c !== '"') field += c;
-			else if (text[i + 1] === '"') {
-				field += '"';
-				i += 1;
-			} else quoted = false;
-		} else if (c === '"' && field === '') quoted = true;
-		else if (c === ',') {
-			row.push(field);
-			field = '';
-		} else if (c === '\n' || c === '\r') {
-			if (c === '\r' && text[i + 1] === '\n') i += 1;
-			row.push(field);
-			rows.push(row);
-			[row, field] = [[], ''];
-		} else field += c;
+	while (i < text.length || row.length) {
+		let field = '';
+		if (text[i] === '"') {
+			let from = i + 1;
+			for (;;) {
+				const quote = text.indexOf('"', from);
+				if (quote < 0) throw new Error('the file ends inside a quoted field; it may be incomplete');
+				if (text[quote + 1] !== '"') {
+					field += text.slice(from, quote);
+					i = quote + 1;
+					break;
+				}
+				field += text.slice(from, quote + 1);
+				from = quote + 2;
+			}
+		}
+		delimiter.lastIndex = i;
+		const end = delimiter.exec(text)?.index ?? text.length;
+		if (end > i) field += text.slice(i, end);
+		row.push(field);
+		if (text[end] === ',') {
+			i = end + 1;
+			continue;
+		}
+		i = end + (text[end] === '\r' && text[end + 1] === '\n' ? 2 : 1);
+		yield row;
+		row = [];
 	}
-	if (quoted) throw new Error('the file ends inside a quoted field; it may be incomplete');
-	if (field !== '' || row.length) rows.push([...row, field]);
-	return rows;
 }
+
+export const parseCsv = (text) => [...csvRows(text)];
 
 const NEEDED = ['Author', 'OriginalPaperDOI', 'RetractionNature'];
 const fold = (value) => String(value ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
@@ -55,16 +66,23 @@ export function nameKey(name) {
 
 const COMMON = new Set(('university universite universidad of the and de la le du des department departement faculty school college '
 	+ 'institute institut center centre hospital medical medicine health sciences science research national state city general clinical teaching').split(' '));
-const distinctive = (text) => new Set(fold(text).split(/[^\p{L}]+/u).filter((w) => w.length > 3 && !COMMON.has(w)));
+const wordsOf = (text) => new Set(fold(text).split(/[^\p{L}]+/u).filter((w) => w.length > 3));
 
-export function retractionIndex(text) {
-	const [head, ...rows] = parseCsv(String(text));
-	const at = new Map((head ?? []).map((name, i) => [name.trim(), i]));
+/** What counts against a retraction: a correction does not */
+const CONCERN = /^(?:retraction|expression of concern)$/i;
+
+export function retractionIndex(text, now = new Date()) {
+	const rows = csvRows(String(text));
+	const head = rows.next().value ?? [];
+	const at = new Map(head.map((name, i) => [name.trim(), i]));
 	const missing = NEEDED.filter((name) => !at.has(name));
 	if (missing.length) throw new Error(`this is not the Retraction Watch file: it has no column called ${missing.join(', ')}`);
 	const get = (row, name) => (at.has(name) ? row[at.get(name)] ?? '' : '').trim();
 	const byDoi = new Map();
 	const byName = new Map();
+	// In how many records each word of an institution appears, and the words of countries
+	const spread = new Map();
+	const countries = new Set();
 	const add = (map, key, value) => key && (map.get(key) ?? map.set(key, []).get(key)).push(value);
 	let count = 0;
 	let latest = '';
@@ -75,12 +93,31 @@ export function retractionIndex(text) {
 			reason: get(row, 'Reason'), date: get(row, 'RetractionDate'), doi: doiKey(get(row, 'OriginalPaperDOI')),
 			notice: doiKey(get(row, 'RetractionDOI')), institution: get(row, 'Institution')};
 		const when = new Date(record.date.split(' ')[0]);
-		if (!Number.isNaN(when.getTime()) && when.toISOString() > latest) latest = when.toISOString();
+		record.at = Number.isNaN(when.getTime()) ? 0 : when.getTime();
+		// A date later than today is a slip in the file, not its newest entry
+		if (record.at && record.at <= now.getTime() && when.toISOString() > latest) latest = when.toISOString();
+		for (const country of get(row, 'Country').split(';')) for (const word of wordsOf(country)) countries.add(word);
+		for (const word of wordsOf(record.institution)) spread.set(word, (spread.get(word) ?? 0) + 1);
 		add(byDoi, record.doi, record);
 		for (const author of get(row, 'Author').split(';')) add(byName, nameKey(author), record);
 	}
 	if (!count) throw new Error('the file holds no records');
-	return {byDoi, byName, count, latest: latest.slice(0, 10)};
+	return {byDoi, byName, count, latest: latest.slice(0, 10), spread, countries};
+}
+
+/**
+ * The words of an institution that tell one place from another: not general
+ * words, not countries, and not words that many records share (large cities).
+ */
+function distinctive(index, text) {
+	const limit = Math.max(5, Math.ceil(index.count * 0.002));
+	return [...wordsOf(text)].filter((w) => !COMMON.has(w) && !index.countries.has(w) && (index.spread.get(w) ?? 0) <= limit);
+}
+
+/** Retractions and concerns about one work that no later reinstatement undid */
+function standing(records) {
+	const reinstated = Math.max(-1, ...records.filter((r) => /reinstat/i.test(r.nature)).map((r) => r.at));
+	return records.filter((r) => CONCERN.test(r.nature) && r.at > reinstated);
 }
 
 const told = (r) => `${r.nature || 'Listed'}: “${r.title.slice(0, 160)}” (${r.journal}${r.date ? `, ${r.date.split(' ')[0]}` : ''})${
@@ -96,7 +133,7 @@ export function retractionChecks(doc, index, authors = []) {
 			detail: 'No copy of the database has been chosen on this computer.'})];
 	}
 	const basis = `Database of ${index.count} records, newest dated ${index.latest || 'unknown'}.`;
-	const cited = doc.references.flatMap((r) => (index.byDoi.get(r.doi) ?? [])
+	const cited = doc.references.flatMap((r) => (standing(index.byDoi.get(r.doi) ?? []))
 		.map((record) => ({where: `Reference ${r.n}`, quote: told(record)})));
 	const withDoi = doc.references.filter((r) => r.doi).length;
 	const out = [finding({id: 'retraction.cited', group: 'references', title: 'No cited work is listed as retracted or of concern',
@@ -114,9 +151,9 @@ export function retractionChecks(doc, index, authors = []) {
 			unchecked += 1;
 			continue;
 		}
-		const places = distinctive(author.affiliation);
-		for (const record of index.byName.get(key) ?? []) {
-			if ([...distinctive(record.institution)].some((word) => places.has(word))) {
+		const places = new Set(distinctive(index, author.affiliation));
+		for (const record of (index.byName.get(key) ?? []).filter((r) => CONCERN.test(r.nature))) {
+			if (distinctive(index, record.institution).some((word) => places.has(word))) {
 				agreeing.push({where: author.full_name, quote: told(record)});
 			} else nameOnly += 1;
 		}

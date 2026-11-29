@@ -90,6 +90,29 @@ test('a manuscript in another language is not judged by checks that read English
 	assert.equal(result.report.route, 'RETURN');
 });
 
+test('a shared country or large city never joins a name to a retraction', () => {
+	const head = 'Record ID,Title,Journal,Country,Institution,Author,RetractionDate,RetractionDOI,OriginalPaperDOI,RetractionNature,Reason\n';
+	const line = (n, author, place, doi, nature, date = '1/2/2025') => `${n},T${n},J,China,"${place}",${author},${date},,${doi},${nature},x\n`;
+	const many = Array.from({length: 20}, (_, i) => line(i + 10, 'Someone Else', 'Bigcity University, China', `10.5555/m${i}`, 'Retraction')).join('');
+	const index = retractionIndex(head + line(1, 'Wei Example', 'Bigcity University, China', '10.5555/a', 'Retraction')
+		+ line(2, 'Wei Example', 'Smallplace College, China', '10.5555/b', 'Correction')
+		+ line(3, 'Zed Person', 'Elsewhere', '10.5555/c', 'Retraction', '1/2/2024')
+		+ line(4, 'Zed Person', 'Elsewhere', '10.5555/c', 'Reinstatement', '1/2/2025')
+		+ line(5, 'Far Future', 'Elsewhere', '10.5555/d', 'Retraction', '8/26/2099') + many, new Date('2026-11-29'));
+	assert.equal(index.latest, '2025-01-02');
+	const doc = manuscript({title: 'x', pasted: 'Methods\ny\nReferences\n1. doi:10.5555/b\n2. doi:10.5555/c'});
+	const [cited, authors] = retractionChecks(doc, index, [{full_name: 'Wei Example', affiliation: 'Bigcity University, China'}]);
+	assert.equal(cited.result, 'pass');
+	assert.equal(authors.result, 'insufficient');
+	assert.deepEqual(authors.evidence, []);
+});
+
+test('CSV as written by other programs', () => {
+	assert.deepEqual(parseCsv('\uFEFFa,b,\r\n"x ""y""","line\r\nbreak",\r\n,,\n1,2,'),
+		[['a', 'b', ''], ['x "y"', 'line\r\nbreak', ''], ['', '', ''], ['1', '2', '']]);
+	assert.deepEqual(parseCsv(''), []);
+});
+
 test('ORCID check digits', () => {
 	assert.ok(orcidValid('0000-0002-1825-0097'));
 	assert.ok(orcidValid('https://orcid.org/0000-0001-9107-3704'));
