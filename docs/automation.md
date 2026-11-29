@@ -28,6 +28,25 @@ journals keep working as they do now until then.
    is published automatically after the author approves the proof, into that
    month's issue.
 
+## Authors, copying and AI writing
+
+Run on the server for every submission and revision.
+
+| Check | Found | What happens |
+|---|---|---|
+| Retraction Watch, authors | Same full name and a telling institution word | Held for an editor. Never returned or rejected: a shared name is not a shared person, and a retraction is not by itself misconduct |
+| Retraction Watch, references | A cited work retracted or of concern | Back to the author to replace or explain |
+| Similarity to published work | Long shared passages with a published article | Back to the author with their own passages, to rewrite, quote or explain; very large overlap is held for an editor |
+| Similarity to unpublished manuscripts | Shared passages | Held for an editor. The other manuscript is never named or quoted to the author |
+| AI writing | Leftover chatbot phrases, placeholders | Back to the author |
+| Hidden instructions to a machine reader | Any | Held for an editor |
+
+AI writing is never judged from style or by a score: such detectors wrongly flag
+honest authors, above all in a second language. Using AI tools is allowed when
+declared. Similarity covers only what the journal holds; comparing with other
+publications needs an outside service, and sending text there is a separate
+decision (not made).
+
 ## What still goes to a person
 
 A disputed point; ethics, consent, registration, retraction, copied-text or
