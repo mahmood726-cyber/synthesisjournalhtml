@@ -77,6 +77,19 @@ test('a trial without registration, and people without approval, are held for an
 	assert.equal(result.report.route, 'HOLD');
 });
 
+test('a manuscript in another language is not judged by checks that read English', () => {
+	const french = 'Méthodes\nDes patients ont été suivis. Au total 12 of 40 (45%).\nRésultats\nRien.';
+	const result = screen({title: 'Une étude inventée', abstract: 'Résumé 7,4.', pasted: french, language: 'fr',
+		authors: [{full_name: 'Amina Exemple', orcid: '0000-0002-1825-0098'}]});
+	assert.equal(by(result, 'orcid').result, 'review');
+	for (const id of ['sections', 'statement.ethics', 'people', 'numbers.arithmetic', 'writing.leftovers']) {
+		assert.equal(by(result, id).result, 'insufficient', id);
+		assert.equal(by(result, id).action, null, id);
+	}
+	assert.ok(result.checks.every((c) => c.result !== 'review' || /^(orcid|refs)/.test(c.id)));
+	assert.equal(result.report.route, 'RETURN');
+});
+
 test('ORCID check digits', () => {
 	assert.ok(orcidValid('0000-0002-1825-0097'));
 	assert.ok(orcidValid('https://orcid.org/0000-0001-9107-3704'));

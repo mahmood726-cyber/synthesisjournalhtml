@@ -21,11 +21,25 @@ export const ROUTES = {
 export const GROUPS = {integrity: 'Ethics and integrity', technical: 'Completeness', numbers: 'Numbers',
 	references: 'References', reporting: 'Reporting', ai: 'Second reading in the browser'};
 
+/** These compare identifiers or exact wording, so the manuscript's language does not matter */
+const ANY_LANGUAGE = /^(?:orcid$|refs\.(?:twice|doi)$|retraction|similarity)/;
+
+/**
+ * Everything else reads English words, or numbers written the English way. For a
+ * manuscript in another language nothing is judged, so that nobody is sent back
+ * for not writing in English. What the authors answered in the form still counts.
+ */
+function inEnglishOnly(check) {
+	if (ANY_LANGUAGE.test(check.id) || check.evidence.some((e) => e.where === 'Submission form')) return check;
+	return {...check, result: 'insufficient', action: null, evidence: [],
+		detail: 'Not judged: this check reads English only, and the manuscript is in another language.'};
+}
+
 /** The browser model's points never move a manuscript: they carry no action */
 export function route(checks, read) {
 	const holding = checks.filter((c) => c.action === 'hold');
 	const returning = checks.filter((c) => c.action === 'return');
-	const name = holding.length ? 'HOLD' : !read ? 'NOT_ENOUGH_INFO' : returning.length ? 'RETURN' : 'PASS';
+	const name = holding.length ? 'HOLD' : returning.length ? 'RETURN' : read ? 'PASS' : 'NOT_ENOUGH_INFO';
 	const reasons = (name === 'HOLD' ? holding : name === 'RETURN' ? returning : []).map((c) => c.title);
 	return {route: name, meaning: ROUTES[name], reasons};
 }
@@ -33,23 +47,26 @@ export function route(checks, read) {
 /**
  * Everything that needs no model.
  * @param {object} input  title, abstract, keywords, fullText or pasted (see text.js); and
- *   design ('' to detect), authors, statements, others, retractions (an index or null)
+ *   design ('' to detect), authors, statements, others, retractions (an index or null),
+ *   language (two letters; English when not given)
  */
 export function screen(input, now = new Date()) {
 	const doc = manuscript(input);
 	const detected = detectDesign(doc);
 	const design = designNamed(input.design) ? input.design : detected?.key ?? null;
 	const declared = input.statements?.find((s) => /AI/.test(s.title) && s.text !== 'Not stated')?.text ?? '';
-	const checks = [
+	const english = !input.language || input.language === 'en';
+	const judged = [
 		...technicalChecks(doc, {design, authors: input.authors ?? [], stated: input.statements ?? null}),
 		...writingChecks(doc, {declared}),
 		...similarityChecks(doc, input.others ?? []),
 		...retractionChecks(doc, input.retractions ?? null, input.authors ?? []),
 		...reportingChecks(doc, design),
 	];
+	const checks = english ? judged : judged.map(inEnglishOnly);
 	return {doc, checks, report: {rules: RULES_VERSION, ran_at: now.toISOString(), design,
 		design_chosen: Boolean(designNamed(input.design)), design_evidence: detected?.evidence ?? null,
-		text_read: doc.read, words_read: doc.words, ...route(checks, doc.read)}};
+		text_read: doc.read, words_read: doc.words, language: input.language || 'en', ...route(checks, doc.read && english)}};
 }
 
 export function counts(checks) {

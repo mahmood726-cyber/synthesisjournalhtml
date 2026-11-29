@@ -149,6 +149,11 @@ export function assistantSection(ctx, {paper, authors, files, stated, fullText =
 	const pasted = h('textarea', {rows: 5, dir: 'auto'});
 	const chosen = h('p', {class: 'muted'});
 	let latest = null;
+	// What the authors stated about the language, unless someone changes it here
+	ctx.store.select('manuscript_languages', {submission_id: paper.id}).then((rows) => {
+		const main = rows.find((row) => row.round === paper.round)?.language;
+		if (main) language.value = LANGUAGES.includes(main) ? main : 'other';
+	}).catch(() => {});
 
 	async function run() {
 		const word = pasted.value.trim() ? {fullText: null, pasted: pasted.value, note: 'Read from the pasted text.'}
@@ -159,7 +164,7 @@ export function assistantSection(ctx, {paper, authors, files, stated, fullText =
 		}
 		const summary = stated ? statementsSummary(stated, authors) : null;
 		const made = screen({title: paper.title, abstract: paper.abstract, keywords: paper.keywords ?? [],
-			fullText: word.fullText, pasted: word.pasted, design: design.value, authors, statements: summary,
+			fullText: word.fullText, pasted: word.pasted, design: design.value, authors, statements: summary, language: language.value,
 			others: editor ? await corpus(ctx, paper) : [], retractions: await retractions()});
 		// Authors are told what they can put right; comparisons are the editor's matter
 		const checks = editor ? made.checks : made.checks.filter((c) => !c.id.startsWith('similarity')
@@ -169,7 +174,7 @@ export function assistantSection(ctx, {paper, authors, files, stated, fullText =
 	}
 
 	function show() {
-		const summary = route(latest.checks, latest.report.text_read);
+		const summary = route(latest.checks, latest.report.text_read && latest.report.language === 'en');
 		const draft = editor ? authorDraft(paper.title, latest.checks) : '';
 		const letter = draft && h('textarea', {rows: 10, dir: 'auto', value: draft});
 		result.replaceChildren(...[
