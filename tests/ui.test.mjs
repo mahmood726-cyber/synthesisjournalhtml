@@ -184,6 +184,8 @@ test('the editor accepts and publishes', async () => {
 	await page.getByRole('button', {name: 'Upload published file'}).click();
 	await message('File saved.');
 	await page.getByLabel('Volume (optional)').fill('2');
+	// No proof was sent here, so a reason is asked; tests/production-ui.test.mjs sends one
+	await page.getByLabel('Reason for publishing without the authors’ approval').fill('A made-up urgent article.');
 	// Typed details survive another upload
 	await page.getByLabel('Replace the published file').setInputFiles(path.join(work, 'final.pdf'));
 	await page.getByRole('button', {name: 'Publish article'}).click();
@@ -453,10 +455,16 @@ test('a manager downloads the files indexes take, and sees what is missing', asy
 	// The journal has named no publisher yet, so nothing can go to PubMed
 	await page.getByRole('button', {name: 'Download PubMed file'}).click();
 	await page.getByText('No file was made: no article can be sent.').waitFor();
-	await page.getByLabel('Copyright holder (optional)').fill('The Authors');
-	await page.getByLabel('Copyright holder (optional)').press('Tab');
 	const article = 'Rainfall and clinic visits';
 	const row = page.locator('ul.rows.indexing > li', {hasText: article});
+	// The imported article records no copyright holder; the manager gives it its own
+	await row.getByLabel(`Copyright holder of ${article}`).fill('The Authors');
+	await row.getByRole('button', {name: 'Record holder'}).click();
+	await page.locator('#yes').click();
+	await message('Copyright holder recorded.');
+	assert.equal(await row.getByLabel(`Copyright holder of ${article}`).count(), 0);
+	await page.getByRole('button', {name: 'Download PubMed file'}).click();
+	await page.getByText('No file was made: no article can be sent.').waitFor();
 	await row.locator('summary').first().click();
 	await row.getByText('There is no full text').waitFor();
 	const xml = await fetched(`Download XML: ${article}`);

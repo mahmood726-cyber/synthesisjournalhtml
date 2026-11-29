@@ -1,9 +1,11 @@
 import {h, day, empty} from '../ui.js';
-import {ABOUT, heading} from '../site.js';
+import {ABOUT, heading, zip} from '../site.js';
+import {epubFiles, hasEpub, bookDate, EPUB_TYPE} from '../epub.js';
 import {issuesOf, issueName} from '../issues.js';
 import {ris} from '../cite.js';
 import {declarationsOf} from '../statements.js';
 import {TYPES} from './files.js';
+import {save} from './manage.js';
 
 export async function journalHome({store, journal}) {
 	const [articles, notices, notes] = await Promise.all([
@@ -59,21 +61,17 @@ export async function articlePage(ctx, id) {
 		.filter(Boolean).join(', ');
 	const download = () => ctx.attempt(async () => {
 		const bytes = await ctx.store.download(article.file_path);
-		const url = URL.createObjectURL(new Blob([bytes], {type: TYPES[article.file_extension]}));
-		const link = h('a', {href: url, download: `article.${article.file_extension}`});
-		document.body.append(link);
-		link.click();
-		link.remove();
-		setTimeout(() => URL.revokeObjectURL(url), 1000);
+		save(bytes, TYPES[article.file_extension], `article.${article.file_extension}`);
+	}, {stay: true});
+	/** The full text as a book, made here from the article and its pictures */
+	const book = () => ctx.attempt(async () => {
+		const files = new Map(await Promise.all(Object.entries(article.figure_places ?? {})
+			.map(async ([name, place]) => [name, await ctx.store.download(place)])));
+		const bytes = zip(epubFiles({journal: ctx.journal, article, notices, files}), bookDate(article, notices));
+		save(bytes, EPUB_TYPE, 'article.epub');
 	}, {stay: true});
 	const cite = () => {
-		const text = ris(ctx.journal, article, '');
-		const url = URL.createObjectURL(new Blob([text], {type: 'application/x-research-info-systems'}));
-		const link = h('a', {href: url, download: 'citation.ris'});
-		document.body.append(link);
-		link.click();
-		link.remove();
-		setTimeout(() => URL.revokeObjectURL(url), 1000);
+		save(ris(ctx.journal, article, ''), 'application/x-research-info-systems', 'citation.ris');
 	};
 	const stops = [['Received', article.received_on], ['Accepted', article.accepted_on],
 		['Published', article.published_at]].filter(([, when]) => when);
@@ -90,6 +88,7 @@ export async function articlePage(ctx, id) {
 		article.doi && h('p', {}, `https://doi.org/${article.doi}`),
 		article.file_path && h('p', {}, h('button', {type: 'button', onclick: download},
 			`Download article (${article.file_extension.toUpperCase()})`)),
+		hasEpub(article) && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: book}, 'Download as EPUB')),
 		h('ol', {class: 'route', 'aria-label': 'History of this article'},
 			stops.map(([label, when]) => h('li', {}, h('strong', {}, label), day(when)))),
 		article.imported && h('p', {class: 'muted'}, 'Imported from the journal’s earlier system.'),

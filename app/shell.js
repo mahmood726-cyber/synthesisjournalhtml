@@ -8,6 +8,7 @@ import {authorHome, newPaper, authorPaper} from './views/author.js';
 import {reviewHome, reviewOne} from './views/reviewer.js';
 import {editorHome, editorPaper} from './views/editor.js';
 import {fullTextPage} from './views/fulltext.js';
+import {proofPage} from './views/proofs.js';
 import {importPage} from './views/import.js';
 import {contentsPage} from './views/contents.js';
 import {reportsPage} from './views/reports.js';
@@ -108,7 +109,8 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 			} else if (area === 'todo' && person) {
 				view = todoPage(ctx);
 			} else if (area === 'author' && person) {
-				view = part === 'new' ? newPaper(ctx) : part ? authorPaper(ctx, part) : authorHome(ctx);
+				view = part === 'new' ? newPaper(ctx) : extra === 'proof' ? proofPage(ctx, part, 'author')
+					: part ? authorPaper(ctx, part) : authorHome(ctx);
 			} else if (area === 'reviews' && person) {
 				view = part ? reviewOne(ctx, part) : reviewHome(ctx);
 			} else if (area === 'editor' && roles.length) {
@@ -118,7 +120,8 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 					policies: policiesPage, readiness: readinessPage, trail: trailPage,
 					statistics: statcheckPage};
 				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
-					: !part ? editorHome(ctx) : extra === 'fulltext' ? fullTextPage(ctx, part) : editorPaper(ctx, part);
+					: !part ? editorHome(ctx) : extra === 'fulltext' ? fullTextPage(ctx, part)
+						: extra === 'proof' ? proofPage(ctx, part, 'editor') : editorPaper(ctx, part);
 			} else if (area === 'article' && part) {
 				view = articlePage(ctx, part);
 			} else if (area === 'about') {

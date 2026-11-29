@@ -9,6 +9,7 @@ import {POLICIES, policiesOf, adoptedOn, boardOf} from './policies.js';
 import {articleBody, contentsOf, ARTICLE_CSS} from './fulltext/html.js';
 import {headLinks, structuredData, bibtex, cslJson} from './discover.js';
 import {declarationsHtml} from './statements.js';
+import {epubFiles, hasEpub, bookDate} from './epub.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all; one of them would break the news feed
@@ -166,7 +167,7 @@ ${place.issue ? `<p class="trail"><a href="../../archive.html">Issues</a> <span 
 ${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${n.kind === 'retraction' ? 'Retraction' : 'Correction'}, ${date(n.published_at)}</h2><p class="text" dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</div>`).join('\n')}
 ${byline(authors)}
 ${where || article.doi ? `<p class="meta where">${where ? `${escape(where)}. ` : ''}${article.doi ? `<a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}</p>` : ''}
-<p class="actions">${file ? `<a class="button" href="${file}">Download the article (${escape(article.file_extension.toUpperCase())})</a>` : ''}<a href="#cite">Cite this article</a><a href="citation.ris">Download the citation (RIS)</a><a href="citation.bib">BibTeX</a></p>
+<p class="actions">${file ? `<a class="button" href="${file}">Download the article (${escape(article.file_extension.toUpperCase())})</a>` : ''}${hasEpub(article) ? '<a href="article.epub">Download as EPUB</a>' : ''}<a href="#cite">Cite this article</a><a href="citation.ris">Download the citation (RIS)</a><a href="citation.bib">BibTeX</a></p>
 ${article.abstract ? `<section class="abstract"><h2 id="abstract">Abstract</h2>\n${paragraphs(article.abstract)}</section>` : ''}
 ${route(article)}
 ${article.keywords?.length ? `<h2 id="keywords">Keywords</h2><ul class="keywords">${article.keywords.map((word) => `<li dir="auto">${escape(word)}</li>`).join('')}</ul>` : ''}
@@ -230,6 +231,16 @@ ${a.authors.map((name) => `<author><name>${escape(name)}</name></author>`).join(
 }
 
 /**
+ * The article's EPUB. Where the pictures are already here it is made at once;
+ * where only their places are known (the server fetches files when asked for
+ * them), it is left to be made from them: {pictures: Map(name -> {place}), make}.
+ */
+function epubFor(journal, article, notices, pictures = new Map()) {
+	const make = (files) => zip(epubFiles({journal, article, notices, files}), bookDate(article, notices));
+	return [...pictures.values()].every((p) => p instanceof Uint8Array) ? make(pictures) : {pictures, make};
+}
+
+/**
  * @param {object} data journal, articles, notices, issues (their descriptions),
  *   files: Map of article id to bytes; figures: Map of article id to a Map of
  *   picture name to bytes
@@ -283,6 +294,10 @@ ${a.abstract ? `<p class="summary" dir="auto">${escape(summary(a.abstract))}</p>
 			const picture = figures.get(article.submission_id)?.get(name);
 			if (!picture) throw new Error(`a picture for "${article.title}" is missing`);
 			out.set(`${articlePath(article)}${name}`, picture);
+		}
+		if (hasEpub(article)) {
+			out.set(`${articlePath(article)}article.epub`,
+				epubFor(journal, article, own, figures.get(article.submission_id)));
 		}
 		for (const old of article.old_addresses ?? []) {
 			// Never outside the old system's own folders, whatever the record says

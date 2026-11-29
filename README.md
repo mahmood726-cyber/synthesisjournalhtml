@@ -13,6 +13,8 @@ Try it with invented people and papers.**
 - A "To do" page for every role, conflict-of-interest rules the database enforces,
   messages between authors and editors, your own review questions and e-mail
   wording, automatic reminders.
+- Author proofs after acceptance, approved or corrected before publication; the
+  full text also as EPUB.
 - Statements asked at submission (ethics, data, AI use, trial registration,
   funders, CRediT roles), notes for the editor only, reviewer suggestions with
   reasons, manuscript numbers, decision letters and a desk check.

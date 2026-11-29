@@ -4,11 +4,13 @@
 //
 // `article` is shaped like a published record (title, abstract, authors,
 // author_details, section, keywords, received_on, accepted_on, published_at,
-// volume, issue, first_page, last_page, doi, licence, competing_interests,
-// funding). What is missing is left out, never made up.
+// volume, issue, first_page, last_page, doi, licence, and the authors'
+// statements as declarationsOf in ../statements.js reads them). What is missing
+// is left out, never made up.
 import {COLOURS, colourOf} from '../site-theme.js';
 import {validateFullText, layoutRows, plainText, FIGURE_FILE} from './model.js';
 import {renderer, escapeText, doiAddress} from './html.js';
+import {declarationsHtml} from '../statements.js';
 
 const escape = escapeText;
 const TYPES = {png: 'image/png', jpg: 'image/jpeg'};
@@ -41,7 +43,7 @@ const shortened = (text, most) => {
 const pages = (a) => (a.first_page ? `${a.first_page}${a.last_page ? `–${a.last_page}` : ''}` : '');
 
 /** One line to copy into a reference list; names as the journal holds them */
-function citation(journal, article, authors) {
+export function citation(journal, article, authors) {
 	const stop = (text) => (/[.?!]$/.test(text) ? text : `${text}.`);
 	const year = date(article.published_at) && new Date(article.published_at).getUTCFullYear();
 	const where = `${article.volume ?? ''}${article.issue ? `(${article.issue})` : ''}${
@@ -159,7 +161,10 @@ tr{break-inside:avoid}
 .pj-dense th,.pj-dense td{padding-right:3pt}
 [dir=rtl],th:dir(rtl),td:dir(rtl){text-align:right}
 .ft-notes{margin:3pt 0 0;font:6.9pt/1.38 var(--sans);color:var(--soft)}
-.pj-declarations p{font-size:8.2pt}
+.pj-declarations p,.pj-declarations dl{font-size:8.2pt}
+.pj-declarations dl{margin:0 0 5pt}
+.pj-declarations dt{font-weight:700;margin-top:3pt;break-after:avoid}
+.pj-declarations dd{margin:0;overflow-wrap:break-word;orphans:2;widows:2}
 .ft-references{margin:0;padding-left:14pt;font-size:7.5pt;line-height:1.32}
 .pj-body .ft-references li{margin-bottom:2.6pt;padding-left:1pt;break-inside:avoid;overflow-wrap:break-word}
 .ft-links{margin-left:3pt;font:6.8pt var(--sans)}
@@ -207,8 +212,8 @@ export function printParts({journal, article, fullText, notices = [], files = ne
 	const licenceAt = licenceAddress(licence);
 	const abstract = String(article.abstract ?? '').split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
 	const keywords = article.keywords ?? [];
-	const statements = [['Competing interests', article.competing_interests], ['Funding', article.funding]]
-		.filter(([, text]) => String(text ?? '').trim());
+	// The same words, in the same order, as the web page and the EPUB
+	const statements = declarationsHtml({...article, full_text: fullText});
 	// The references come last, after every citation has been written
 	const sections = fullText.sections.map((s) => made.section(s)).join('\n');
 	const body = `<div class="pj-screen" role="note"><p><strong>To make the PDF:</strong> press Ctrl+P (Command+P on a Mac) in Chrome or Edge. Choose “Save as PDF”, paper size A4 and margins “Default”, and turn off “Headers and footers”. Look through every page before you upload the file.</p></div>
@@ -238,8 +243,8 @@ ${keywords.length ? `<p class="pj-keywords" dir="auto"><strong>Keywords:</strong
 <div class="pj-body">
 ${sections}
 ${made.acknowledgements()}
-${statements.length || licence ? `<section class="pj-declarations"><h2>Declarations</h2>
-${statements.map(([label, text]) => `<p dir="auto"><strong>${label}.</strong> ${escape(text)}</p>`).join('\n')}
+${statements || licence ? `<section class="pj-declarations"><h2>Declarations</h2>
+${statements ? `<dl>${statements}</dl>` : ''}
 ${licence ? `<p><strong>Licence.</strong> This article is published under ${escape(licence)}${
 	licenceAt ? ` (<a href="${licenceAt}">${licenceAt}</a>)` : ''}.</p>` : ''}</section>` : ''}
 ${made.references({back: false})}

@@ -107,13 +107,14 @@ const escape = (value) => String(value ?? '').replace(/[&<>"']/g,
  * The same as safe HTML: pairs of <dt> and <dd> for a <dl>. Everything from the
  * record is escaped here, and the only links are to a trial registry and to the
  * corresponding author's address.
+ * @param {{br?: string}} [options]  "<br/>" where the page must also be XML
  */
-export function declarationsHtml(article) {
+export function declarationsHtml(article, {br = '<br>'} = {}) {
 	return declarationsOf(article).map(({title, lines, link, email}) => {
 		const parts = lines.flatMap((line) => line.split('\n')).filter((line) => line.trim()).map(escape);
 		if (link) parts.push(`<a href="${escape(link.address)}">${escape(link.text)}</a>`);
 		if (email) parts.push(`<a href="mailto:${encodeURIComponent(email).replace('%40', '@')}">${escape(email)}</a>`);
-		return `<dt>${escape(title)}</dt><dd dir="auto">${parts.join('<br>')}</dd>`;
+		return `<dt>${escape(title)}</dt><dd dir="auto">${parts.join(br)}</dd>`;
 	}).join('');
 }
 

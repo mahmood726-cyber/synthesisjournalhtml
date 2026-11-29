@@ -557,7 +557,8 @@ describe('sending from a running journal, to stand-ins only', () => {
 		const file = await manager.store.rpc('add_file', {p_submission: paper, p_kind: 'published', p_extension: 'pdf'});
 		await manager.store.upload(file, new TextEncoder().encode('%PDF-1.7 final'));
 		await manager.store.rpc('publish', {p_submission: paper, p_expected_version: await version(),
-			p_details: JSON.stringify({volume: '1', doi: '10.5555/sent.1'})});
+			p_details: JSON.stringify({volume: '1', doi: '10.5555/sent.1',
+			proof_reason: 'Made-up test paper; no proof was sent.'})});
 		await manager.store.rpc('save_doi_settings', {p_journal: found.id, p_settings: JSON.stringify({prefix: '10.5555'})});
 	});
 	after(async () => {

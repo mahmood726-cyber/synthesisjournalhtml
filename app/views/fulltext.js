@@ -20,7 +20,7 @@ function style() {
 }
 
 /** The full text as readers will see it, in a box of its own */
-function preview(fullText, files) {
+export function preview(fullText, files) {
 	style();
 	const box = h('div', {class: 'fulltext-preview', tabindex: 0, role: 'region', 'aria-label': 'Preview of the full text'});
 	// Safe to place as it is: articleBody escapes every word and makes only known links
@@ -46,7 +46,7 @@ function counted(fullText) {
 }
 
 /** Opens the print layout in a new window, ready for the print dialog */
-function openPrintView(parts) {
+export function openPrintView(parts) {
 	const view = window.open('', '_blank');
 	if (!view) throw new Error('the browser did not open a new window; allow pop-ups here, or download the print view instead');
 	const page = view.document;
@@ -91,10 +91,8 @@ export async function fullTextPage(ctx, id) {
 			h('a', {href: ctx.memory.desk}, 'Back to the editorial desk')];
 	}
 	const where = {submission_id: id};
-	const [[saved], figures, authors, [statement], sections, decisions, [published], notices] = await Promise.all([
+	const [[saved], figures, [published], notices] = await Promise.all([
 		ctx.store.select('full_texts', where), ctx.store.select('full_text_figures', where),
-		ctx.store.select('submission_authors', where), ctx.store.select('statements', where),
-		ctx.store.select('sections', {journal_id: ctx.journal.id}), ctx.store.select('decisions', where),
 		ctx.store.select('articles', where), ctx.store.select('article_notices', where)]);
 
 	const open = paper.shown === 'accepted';
@@ -186,21 +184,16 @@ export async function fullTextPage(ctx, id) {
 			'Left out of the PDF if empty.'));
 	if (open) ctx.keepDraft(details, `publish.${id}`);
 
+	// The record as publication would make it now, with the authors' statements,
+	// so that the PDF says what the web page will say
+	const record = published ? null : await ctx.store.rpc('article_preview', {p_submission: id});
 	const options = () => {
 		if (published) return {journal: ctx.journal, article: published, fullText: stored, files, notices};
 		const typed = Object.fromEntries([...new FormData(details)].map(([name, value]) => [name, value.trim()]));
 		if (typed.doi && !/^10\.\d{4,9}\/\S+$/.test(typed.doi)) throw new Error('a DOI starts with 10. and has no spaces');
-		const people = [...authors].sort((a, b) => a.position - b.position);
-		const accepted = decisions.filter((d) => d.decision === 'accept' && !d.withdrawn_at)
-			.sort((a, b) => b.decided_at - a.decided_at)[0];
-		return {journal: ctx.journal, fullText: stored, files, article: {
-			...typed, published_at: typed.published_on || null,
-			title: paper.title, abstract: paper.abstract, keywords: paper.keywords,
-			section: sections.find((s) => s.id === paper.section_id)?.name,
-			authors: people.map((a) => a.full_name),
-			author_details: people.map((a) => ({name: a.full_name, affiliation: a.affiliation, orcid: a.orcid})),
-			received_on: paper.submitted_at, accepted_on: accepted?.decided_at,
-			competing_interests: statement?.competing_interests, funding: statement?.funding}};
+		// What is typed here, and the date of publication, replace what is not yet settled
+		return {journal: ctx.journal, fullText: stored, files,
+			article: {...record, ...typed, published_at: typed.published_on || null}};
 	};
 	const download = () => {
 		const url = URL.createObjectURL(new Blob([printPage(options())], {type: 'text/html'}));

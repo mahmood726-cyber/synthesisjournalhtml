@@ -320,6 +320,9 @@ dialog::backdrop { background: rgb(10 15 30 / 0.55); }
 
 /* --- Files for indexes: long names and addresses wrap on a phone */
 .indexing li { overflow-wrap: anywhere; }
+/* With markers, the list of what was left out made a phone scroll sideways in Edge */
+ul.indexing:not(.rows) { list-style: none; padding-inline: 0; }
+ul.indexing:not(.rows) li { margin-block-end: 0.5rem; }
 
 /* The editorial desk's pages in three named groups, so that none is lost in a row */
 .desk-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem 2.5rem; margin-block: 0 1.25rem; }
@@ -331,5 +334,7 @@ dialog::backdrop { background: rgb(10 15 30 / 0.55); }
 .fulltext-preview { --soft: var(--quiet); --deep: var(--accent); --mist: var(--wash); --rule: var(--line); width: 100%; max-height: 75vh; overflow: auto; margin-block: 1rem; padding: 0 clamp(1rem, 3vw, 2rem) 1rem; border: 1px solid var(--edge); border-radius: 0.5rem; background: var(--paper); font: 1.05rem/1.65 var(--serif); font-variant-numeric: lining-nums; }
 .fulltext-preview .fulltext { max-width: 44rem; margin-block-start: 0; }
 .fulltext-preview table { width: 100%; }
+/* A proof is read through, so its text is not shut in a box */
+.proof .fulltext-preview { max-height: none; padding: 0; border: 0; }
 .problems { max-width: 68ch; padding: 0.75rem 1rem 0.75rem 2rem; background: var(--late-wash); color: var(--ink); border-radius: 0.5rem; max-height: 22rem; overflow: auto; }
 .problems li { margin-block-end: 0.35rem; overflow-wrap: anywhere; }

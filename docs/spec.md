@@ -118,6 +118,19 @@ manager.
   title is never filled in, because the letter goes to every listed address.
 - The desk check is recorded by the paper's editors, read only by them, and
   written into the decision record.
+- A proof is sent by an editor of an accepted paper: a numbered copy of the
+  article as publication would record it (full text, or else the PDF, with the
+  statements and licence), with a due date. Its authors and the paper's editors
+  read it; reviewers do not. One author account answers, once for each proof: the
+  corresponding author where an account is linked to that name, otherwise the
+  author who submitted. An approval is refused if the article has changed.
+- Publishing without an approval of the article exactly as recorded needs a typed
+  reason, which goes into the decision record. Volume, issue, pages, DOI and date
+  are not part of a proof. Taking a decision back closes its proofs.
+- Competing interests are asked for every version sent. A revision that says
+  nothing new keeps the last statement.
+- The copyright holder of a published article is never changed. Where none was
+  recorded, a manager who may edit the article records it once.
 - Only a manager grants roles; each journal keeps a manager. A manager conflicted
   on a paper that is undecided or awaiting publication cannot change roles, the
   journal's name or contact address, e-mail wording or review questions.
@@ -188,6 +201,25 @@ manager.
   reveal how often a value occurs in rows the caller cannot read; locking rules
   cannot be tested on a single-connection database.
 - The latest fixes (below) have had **no independent review**.
+
+## Proofs and EPUB: limits (added 2026-11-29)
+
+- Co-author accounts are not linked to papers, so in practice the submitting
+  author answers a proof even when someone else is named as corresponding; that
+  person is e-mailed and asked to send corrections to the submitter.
+- An answer cannot be changed. A mistake found after approving goes through the
+  messages, and the editor sends a new proof.
+- Saying whether a proof is still current builds the article again each time the
+  paper's page is opened; lists use a quicker test that treats any later save as a
+  change.
+- A file or picture replaced after a proof was sent is deleted, so the old proof
+  then shows without it.
+- A new migration that adds to the published record changes what a proof covers,
+  and proofs sent before it stop counting.
+- The EPUB has not been run through EPUBCheck or opened in e-reading programs; it
+  is tested for its ZIP layout, well-formed XML, and links that resolve. The
+  server builds it on first request and keeps it in memory until the site changes.
+- None of this was run on a hosted service or independently reviewed.
 
 ## Independent review of step 1 (2026-11-27)
 

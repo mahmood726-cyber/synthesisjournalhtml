@@ -187,6 +187,7 @@ const FIELDS = [
 	[/ethics/, 'ethics'], [/where the data/, 'data'], [/AI tool/, 'ai'], [/trial/, 'trial'],
 	[/funded the work|funder/, 'fundingChoice'], [/corresponding author/, 'corresponding'],
 	[/contribution/, 'role'], [/checklist/, 'check'], [/only one name/, 'authorGiven'],
+	[/competing interests/, 'competing'], [/without that approval/, 'proof_reason'],
 	[/cover letter/, 'coverLetter'], [/suggested reviewer/, 'suggestedName'], [/opposed reviewer/, 'opposedName'],
 	[/desk check/, 'screen-scope'], [/free of names/, 'screen-anonymised'], [/still says/, 'letter'],
 	[/title_check/, 'title'], [/abstract_check/, 'abstract'],
