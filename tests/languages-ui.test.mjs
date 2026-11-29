@@ -155,6 +155,7 @@ test('after publication the article page shows each, and the editor can no longe
 	await page.getByLabel('File readers will download').setInputFiles(path.join(work, 'final.pdf'));
 	await page.getByRole('button', {name: 'Upload published file'}).click();
 	await message('File saved.');
+	await page.getByLabel('Reason for publishing without the authors’ approval').fill('Made-up test paper; no proof was sent.');
 	await page.getByRole('button', {name: 'Publish article'}).click();
 	await page.locator('#yes').click();
 	await message('Published.');

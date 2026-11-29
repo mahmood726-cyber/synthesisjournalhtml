@@ -6,6 +6,7 @@ import {languageFields, languagesFor, languagesView} from './languages.js';
 import {noteFields, latestNotes, notesView} from './notes.js';
 import {statementFields, authorStatementFields, readAuthor, authorsPart, checklistFields, statementList,
 	statementsFor} from './statements.js';
+import {authorProof, newest, waiting} from './proofs.js';
 
 async function myPapers({store, journal}) {
 	const mine = await store.select('submission_authors', {user_id: store.userId});
@@ -23,6 +24,12 @@ const WHOSE = {draft: 'Your move', revisions_requested: 'Your move', submitted: 
 
 export async function authorHome(ctx) {
 	const papers = await myPapers(ctx);
+	const proofs = await ctx.store.select('proofs');
+	/** A proof of this paper waiting for this person's answer */
+	const asked = (s) => {
+		const proof = newest(proofs.filter((p) => p.submission_id === s.id));
+		return s.shown !== 'published' && proof?.answerer === ctx.person.id && waiting(s, proof);
+	};
 	return [
 		h('div', {class: 'heading'}, h('h1', {}, 'Your manuscripts'),
 			h('a', {class: 'button', href: '#/author/new'}, 'Start a submission')),
@@ -31,9 +38,10 @@ export async function authorHome(ctx) {
 			h('li', {},
 				h('a', {class: 'title', dir: 'auto', href: `#/author/${s.id}`}, s.title),
 				statusMark(s.shown),
-				turn(WHOSE[s.shown]),
+				turn(asked(s) ? 'Your move' : WHOSE[s.shown]),
 				s.shown !== 'draft' && track(s.shown),
-				h('p', {class: 'muted'}, s.manuscript_number && `Manuscript ${s.manuscript_number}. `, NEXT[s.shown])))),
+				h('p', {class: 'muted'}, s.manuscript_number && `Manuscript ${s.manuscript_number}. `,
+					asked(s) ? 'Check the proof of your article.' : NEXT[s.shown])))),
 	];
 }
 
@@ -444,17 +452,22 @@ export async function authorPaper(ctx, id) {
 	const draft = paper.status === 'draft';
 
 	const revising = paper.status === 'revisions_requested';
+	const proofs = await ctx.store.select('proofs', {submission_id: id});
+	const proof = newest(proofs);
+	const asked = paper.shown !== 'published' && proof?.answerer === ctx.person.id && waiting(paper, proof);
 	const top = [
 		h('p', {}, h('a', {href: '#/author'}, 'Your manuscripts')),
 		h('h1', {class: 'title', dir: 'auto'}, paper.title),
 		statusMark(paper.shown),
 		!draft && track(paper.shown),
-		step(revising ? 'The editor asked for changes. Read the comments below, then send your revised version.'
-			: NEXT[paper.shown], {
-			waiting: !revising && !draft,
-			action: revising ? h('button', {type: 'button', onclick: () => goTo('revise')}, 'Go to the revision form')
-				: draft && h('button', {type: 'button', onclick: () => goTo('send')}, 'Go to the end'),
-		}),
+		asked ? step(`Check the proof of your article and answer by ${day(proof.due_date)}.`,
+			{action: h('a', {class: 'button', href: `#/author/${id}/proof`}, 'Open the proof')})
+			: step(revising ? 'The editor asked for changes. Read the comments below, then send your revised version.'
+				: NEXT[paper.shown], {
+				waiting: !revising && !draft,
+				action: revising ? h('button', {type: 'button', onclick: () => goTo('revise')}, 'Go to the revision form')
+					: draft && h('button', {type: 'button', onclick: () => goTo('send')}, 'Go to the end'),
+			}),
 	];
 	const reference = h('p', {class: 'muted'}, `Started ${day(paper.created_at)}. ${paper.manuscript_number
 		? `Manuscript ${paper.manuscript_number}` : `Reference ${paper.id.slice(0, 8)}`}.`);
@@ -473,6 +486,7 @@ export async function authorPaper(ctx, id) {
 		notesView(kept.filter((n) => n.round <= paper.round))
 			&& h('details', {}, h('summary', {}, 'What you told the editor'),
 				notesView(kept.filter((n) => n.round <= paper.round))),
+		authorProof(ctx, paper, proofs),
 		h('h2', {}, 'Decision and reviewer comments'),
 		feedback.length === 0
 			? empty('Nothing to show yet. Comments appear here when the editor decides.')

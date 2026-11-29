@@ -1,7 +1,7 @@
 // The boxes for a manuscript's language and for its title, abstract and keywords
 // in further languages, shared by authors and editors, and how they are shown.
 import {h, field} from '../ui.js';
-import {LANGUAGES, MOST_ADDED, languageOf, translationsOf} from '../languages.js';
+import {LANGUAGES, MOST_ADDED, languageOf, translationsOf, autonym} from '../languages.js';
 
 const NAMED = [...LANGUAGES.values()].sort((a, b) => a.name.localeCompare(b.name, 'en'));
 const choices = (first) => [h('option', {value: ''}, first), NAMED.map((l) =>
@@ -113,24 +113,23 @@ export const languagesFor = (rows, round) => rows
 	.filter((r) => round === undefined || r.round === round)
 	.sort((a, b) => b.round - a.round)[0];
 
-const capital = ({own, code}) => own.charAt(0).toLocaleUpperCase(code) + own.slice(1);
-
 /**
  * What was said in further languages, each in its own direction.
  * @param {{language?: string, translations?: object[]}} [record]
  * @param {boolean} [published]  as readers see it: headed by each language's own name
+ * @param {number} [level]  of each language's heading
  */
-export function languagesView(record, {published = false} = {}) {
+export function languagesView(record, {published = false, level = 2} = {}) {
 	const main = languageOf(record?.language);
 	return [
 		!published && main && h('p', {class: 'muted'}, `Main language: ${main.name}.`),
 		translationsOf(record).map(({language, title, abstract, keywords}) => {
 			const its = {lang: language.code, dir: language.dir};
 			return h('section', {class: 'translation'},
-				published ? h('h2', its, capital(language))
-					: h('h2', {}, `Title and abstract in ${language.name}`),
+				published ? h(`h${level}`, its, autonym(language))
+					: h(`h${level}`, {}, `Title and abstract in ${language.name}`),
 				h('div', its,
-					title && h('h3', {}, title),
+					title && h(`h${level + 1}`, {}, title),
 					abstract && h('p', {class: 'prose'}, abstract),
 					keywords.length > 0 && h('p', {class: 'prose'}, keywords.join(language.dir === 'rtl' ? '، ' : ', '))));
 		}),

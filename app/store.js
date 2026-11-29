@@ -46,10 +46,13 @@ export async function openStore({PGlite, loadText, dataDir}) {
 			});
 		};
 		const download = async (path) => {
+			// A journal's own cover: its record's read rules say who may see it
+			const covers = await asUser(userId, 'select 1 from public.issue_covers where storage_path = $1', [path]);
 			// A published article's file is public; anything else needs sight of its record
 			const published = await asUser(userId, `select 1 from public.articles where file_path = $1
 				or $1 in (select p.value from jsonb_each_text(figure_places) p)`, [path]);
-			const visible = published.length ? published : await asUser(userId,
+			// Visitors have no file records to look in
+			const visible = covers.length ? covers : published.length || !userId ? published : await asUser(userId,
 				`select 1 from public.files where storage_path = $1
 				 union all select 1 from public.full_text_figures where storage_path = $1`, [path]);
 			if (!visible.length) throw new Error('not allowed');

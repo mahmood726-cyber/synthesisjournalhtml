@@ -2,15 +2,18 @@
 // tags Google Scholar reads, its download in the same folder, policy page,
 // sitemap. The result works on any static web host.
 import {issuesOf, issueSlug} from './issues.js';
-import {languageOf, translationsOf} from './languages.js';
+import {languageOf, translationsOf, autonym} from './languages.js';
 import {siteLabels} from './site-labels.js';
 import {ris} from './cite.js';
 import {STYLE} from './site-style.js';
-import {colourRules, cover} from './site-theme.js';
+import {colourRules} from './site-theme.js';
+import {presence, PRESENCE_CSS} from './site-presence.js';
+import {coverFor} from './presence.js';
 import {POLICIES, policiesOf, adoptedOn, boardOf} from './policies.js';
 import {articleBody, contentsOf, ARTICLE_CSS} from './fulltext/html.js';
 import {headLinks, structuredData, bibtex, cslJson} from './discover.js';
 import {declarationsHtml} from './statements.js';
+import {epubFiles, hasEpub, bookDate} from './epub.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all; one of them would break the news feed
@@ -68,7 +71,7 @@ export const ABOUT = [...REQUIRED,
 	['frequency', 'Publication schedule (how often you publish)'],
 	['preservation', 'Preservation arrangements (the services you have joined)'],
 	['guidelines', 'Author guidelines'],
-	['news', 'Announcements'],
+	['news', 'News: a short note beside the articles on the front page'],
 ];
 
 /** What the DOAJ application guide asks a journal website to show, and is missing */
@@ -173,9 +176,6 @@ const issueHtml = (issue, v) => [escape(numbersOf(issue, v)), issue.title && v.w
 /** Words of another language within a line, which keeps its own direction */
 const isolated = (safe, marks) => (marks ? `<bdi${marks}>${safe}</bdi>` : safe);
 
-/** A language's name for itself, as a heading */
-const autonym = ({own, code}) => own.charAt(0).toLocaleUpperCase(code) + own.slice(1);
-
 /** The title, abstract and keywords given in one further language */
 function translated({language, title, abstract, keywords}) {
 	const parts = [`<h2 id="lang-${language.code}">${escape(autonym(language))}</h2>`,
@@ -226,13 +226,16 @@ function articlePage(journal, article, notices, base, links, place, v) {
 	const fullWords = {acknowledgements: v.words.t('acknowledgements'), references: v.words.t('references'),
 		back: v.words.t('backToText'), missing: v.words.t('pictureMissing'), described: v.words.t('pictureDescribed'),
 		attributes: own ? ` lang="${v.words.code}" dir="${v.words.dir}"` : ''};
+	// Asked only about headings of a full text that has been found sound
+	const isSection = (id) => article.full_text.sections.some((s) => `ft-${s.id}` === id);
 	/** One entry of the list of contents: [id, safe words, attributes] */
 	const contents = [...(article.abstract ? [['abstract', v.say('abstract')]] : []),
 		...added.map((t) => [`lang-${t.language.code}`, escape(autonym(t.language)),
 			` lang="${t.language.code}" dir="${t.language.dir}"`]),
 		...(article.keywords?.length ? [['keywords', v.say('keywords')]] : []),
 		...contentsOf(article.full_text, {words: fullWords}).map(([id, label]) =>
-			[id, escape(label), ['ft-acknowledgements', 'ft-references'].includes(id) ? '' : own]),
+			// A section's heading is the author's; the others are the page's own words
+			[id, escape(label), isSection(id) ? own : '']),
 		['declarations', v.say('declarations')], ['cite', v.say('howToCite')]];
 	const heading1 = v.record(article, v.words.code !== 'en');
 	// The sentences added at publication are English; the rest is as the authors wrote it
@@ -244,10 +247,11 @@ function articlePage(journal, article, notices, base, links, place, v) {
 ${place.issue ? `<p class="trail"><a href="../../archive.html">${v.say('issues')}</a> <span aria-hidden="true">/</span> <a href="../../issues/${issueSlug(place.issue)}.html">${issueHtml(place.issue, v)}</a></p>` : ''}
 <p class="kind">${article.section ? v.say('sectionOpenAccess', {section: v.wrote(article.section)}) : v.say('openAccess')}</p>
 <h1${heading1}>${retracted ? v.label(v.say('retractedPrefix'), heading1) : ''}${escape(article.title)}</h1>
+${place.collection}
 ${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${v.say('noticeHeading', {kind: v.say(n.kind === 'retraction' ? 'retraction' : 'correction'), date: v.date(n.published_at)})}</h2><p class="text"${v.theirs} dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</div>`).join('\n')}
 ${byline(authors)}
 ${where || article.doi ? `<p class="meta where">${where ? `${where}. ` : ''}${article.doi ? `<a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}</p>` : ''}
-<p class="actions">${file ? `<a class="button" href="${file}">${v.say('downloadArticle', {type: escape(article.file_extension.toUpperCase())})}</a>` : ''}<a href="#cite">${v.say('citeThis')}</a><a href="citation.ris">${v.say('downloadCitation')}</a><a href="citation.bib">BibTeX</a></p>
+<p class="actions">${file ? `<a class="button" href="${file}">${v.say('downloadArticle', {type: escape(article.file_extension.toUpperCase())})}</a>` : ''}${hasEpub(article) ? `<a href="article.epub">${v.say('downloadEpub')}</a>` : ''}<a href="#cite">${v.say('citeThis')}</a><a href="citation.ris">${v.say('downloadCitation')}</a><a href="citation.bib">BibTeX</a></p>
 ${article.abstract ? `<section class="abstract"><h2 id="abstract">${v.say('abstract')}</h2>\n${paragraphs(article.abstract, true, v.record(article))}</section>` : ''}
 ${added.map((t) => `${translated(t)}\n`).join('')}${route(article, v)}
 ${article.keywords?.length ? `<h2 id="keywords">${v.say('keywords')}</h2><ul class="keywords">${article.keywords.map((word) => `<li${v.record(article)}>${escape(word)}</li>`).join('')}</ul>` : ''}
@@ -292,45 +296,59 @@ const inIssue = (parts, to, v) => `<nav class="in-issue" aria-label="${v.say('in
 	`<li><a href="${to}#${p.id}">${p.html} <span>${p.chosen.length}</span></a></li>`).join('')}</ul></nav>`;
 
 /** The newest articles, for feed readers */
-function feed(journal, ordered, base) {
+function feed(journal, ordered, base, announced) {
 	const stamp = (value) => new Date(value).toISOString();
-	return `<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-<id>${escape(base)}</id>
-<title>${escape(journal.name)}</title>
-<updated>${stamp(ordered[0]?.published_at ?? 0)}</updated>
-<link href="${escape(base)}"/>
-<link rel="self" href="${escape(base)}feed.xml"/>
-${ordered.slice(0, 20).map((a) => `<entry${languageOf(a.language) ? ` xml:lang="${a.language}"` : ''}>
+	const entries = [...announced, ...ordered.slice(0, 20).map((a) => ({at: new Date(a.published_at), xml: `<entry${languageOf(a.language) ? ` xml:lang="${a.language}"` : ''}>
 <id>${escape(base + articlePath(a))}</id>
 <title>${escape(a.title)}</title>
 <updated>${stamp(a.published_at)}</updated>
 <link href="${escape(base + articlePath(a))}"/>
 ${a.authors.map((name) => `<author><name>${escape(name)}</name></author>`).join('')}
 <summary>${escape(a.abstract)}</summary>
-</entry>`).join('\n')}
+</entry>`}))].sort((a, b) => b.at - a.at);
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<id>${escape(base)}</id>
+<title>${escape(journal.name)}</title>
+<updated>${stamp(entries[0]?.at ?? 0)}</updated>
+<link href="${escape(base)}"/>
+<link rel="self" href="${escape(base)}feed.xml"/>
+${entries.map((e) => e.xml).join('\n')}
 </feed>
 `;
 }
 
 /**
+ * The article's EPUB. Where the pictures are already here it is made at once;
+ * where only their places are known (the server fetches files when asked for
+ * them), it is left to be made from them: {pictures: Map(name -> {place}), make}.
+ */
+function epubFor(journal, article, notices, pictures = new Map()) {
+	const make = (files) => zip(epubFiles({journal, article, notices, files}), bookDate(article, notices));
+	return [...pictures.values()].every((p) => p instanceof Uint8Array) ? make(pictures) : {pictures, make};
+}
+
+/**
  * @param {object} data journal, articles, notices, issues (their descriptions),
  *   files: Map of article id to bytes; figures: Map of article id to a Map of
- *   picture name to bytes
+ *   picture name to bytes; and for site-presence.js: announcements, covers,
+ *   coverFiles, memberships and the time it is now
  * @param {string} base the address the site will live at, ending in "/"
  * @returns {Map<string, string|Uint8Array>} file name to contents
  */
-export function buildSite({journal, articles, notices, issues: notes = [], files, figures = new Map()}, base) {
+export function buildSite({journal, articles, notices, issues: notes = [], files, figures = new Map(), ...more}, base) {
 	if (!/^https?:\/\/[^\s"<>]+\/$/.test(base)) {
 		throw new Error('give the full web address of the site, ending in /');
 	}
-	const out = new Map([['style.css', STYLE + ARTICLE_CSS + colourRules(journal)]]);
+	const out = new Map([['style.css', STYLE + ARTICLE_CSS + PRESENCE_CSS + colourRules(journal)]]);
 	const v = voice(journal);
 	const {say} = v;
 	const ordered = [...articles].sort((a, b) => b.published_at - a.published_at);
 	const issues = issuesOf(ordered, notes);
+	const shown = presence({journal, articles: ordered, issues, ...more}, {escape, paragraphs, voice: v});
 	// Each is [address, the key of its label]
 	const links = [['index.html', 'navArticles'], ...(issues.length ? [['archive.html', 'navIssues']] : []),
+		...shown.links,
 		['about.html', 'navAbout'],
 		...(boardOf(journal).length ? [['editorial.html', 'board']] : []),
 		['policies.html', 'policies'],
@@ -358,7 +376,8 @@ ${a.abstract ? `<p class="summary"${marks}>${escape(summary(a.abstract))}</p>` :
 		const issue = issues.find((i) => i.articles.includes(article));
 		const at = issue?.articles.indexOf(article);
 		out.set(`${articlePath(article)}index.html`, articlePage(journal, article, own, base, links,
-			{issue, before: issue?.articles[at - 1], after: issue?.articles[at + 1]}, v));
+			{issue, before: issue?.articles[at - 1], after: issue?.articles[at + 1],
+				collection: shown.collectionLine(article, '../../')}, v));
 		out.set(`${articlePath(article)}citation.ris`, ris(journal, article, base + articlePath(article)));
 		out.set(`${articlePath(article)}citation.bib`, bibtex(journal, article, base + articlePath(article)));
 		out.set(`${articlePath(article)}citation.json`, cslJson(journal, article, base + articlePath(article)));
@@ -372,6 +391,10 @@ ${a.abstract ? `<p class="summary"${marks}>${escape(summary(a.abstract))}</p>` :
 			if (!picture) throw new Error(`a picture for "${article.title}" is missing`);
 			out.set(`${articlePath(article)}${name}`, picture);
 		}
+		if (hasEpub(article)) {
+			out.set(`${articlePath(article)}article.epub`,
+				epubFor(journal, article, own, figures.get(article.submission_id)));
+		}
 		for (const old of article.old_addresses ?? []) {
 			// Never outside the old system's own folders, whatever the record says
 			if (!OLD.test(old)) throw new Error(`"${old}" is not an old article address`);
@@ -382,7 +405,8 @@ ${a.abstract ? `<p class="summary"${marks}>${escape(summary(a.abstract))}</p>` :
 		.map(([key]) => `<h2>${say(`about_${key}`)}</h2><p class="text"${v.theirs} dir="auto">${escape(journal.about[key])}</p>`).join('\n');
 	// What an author or reader asks first, beside the articles
 	const facts = [
-		statements([['news', 'Announcements']]),
+		statements([['news']]),
+		shown.collectionList(),
 		statements(REQUIRED.filter(([key]) => ['review', 'fees', 'licence'].includes(key))),
 		journal.about?.guidelines ? `<p><a href="guidelines.html">${say('readGuidelines')}</a></p>` : '',
 	].filter(Boolean).join('\n');
@@ -393,11 +417,13 @@ ${a.abstract ? `<p class="summary"${marks}>${escape(summary(a.abstract))}</p>` :
 	const issueFacts = (issue) => [monthOf(issue), v.number('articleCount', issue.articles.length)]
 		.join(escape(v.words.t('listSeparator')));
 	/** A row of covers that can be swiped or scrolled through */
-	const shelf = (chosen, up) => `<ul class="shelf">${chosen.map((issue) => `<li><a href="${up}${addressOf(issue)}">${cover(journal, issue, escape)}<strong dir="auto">${issueHtml(issue, v)}</strong><span>${monthOf(issue)}</span></a></li>`).join('\n')}</ul>`;
+	const shelf = (chosen, up, all = false) => `<ul class="shelf${all ? ' all' : ''}">${chosen.map((issue) => `<li><a href="${up}${addressOf(issue)}">${shown.face(issue, up, {lazy: true})}<strong dir="auto">${issueHtml(issue, v)}</strong><span>${monthOf(issue)}</span>${shown.credit(issue) ? `<span class="credit" dir="auto">${shown.credit(issue)}</span>` : ''}</a></li>`).join('\n')}</ul>`;
 	const [current, previous] = issues;
 	const currentPanel = current ? `<section class="current" aria-label="${say('currentIssue')}">
-<a class="current-cover" href="${addressOf(current)}" tabindex="-1" aria-hidden="true">${cover(journal, current, escape)}</a>
+${coverFor(current, more.covers) ? `<div class="current-cover">${shown.framed(current, '')}</div>`
+		: `<a class="current-cover" href="${addressOf(current)}" tabindex="-1" aria-hidden="true">${shown.face(current, '')}</a>`}
 <div><h2>${say('currentIssue')}</h2>
+${shown.named(current)}
 <p class="issue-name" dir="auto">${issueHtml(current, v)}</p>
 <p class="meta">${issueFacts(current)}</p>
 ${current.description ? `<p class="text"${v.theirs} dir="auto">${escape(current.description)}</p>` : ''}
@@ -406,6 +432,7 @@ ${inIssue(sectionsOf(current.articles, v), addressOf(current), v)}
 </div></section>` : '';
 	out.set('index.html', page({title: journal.name, journal, links, here: 'index.html', front: true, v,
 		body: `<main id="content">
+${shown.strip()}
 ${currentPanel}
 <div class="front-grid">
 <div><h2>${say(ordered.length ? 'latestArticles' : 'articles')}</h2>
@@ -430,7 +457,7 @@ ${issues.length > 1 ? `<h2>${say('browseIssues')}</h2>\n${shelf(issues, '')}` : 
 			body: `<main id="content">
 <p class="trail"><a href="../archive.html">${say('allIssues')}</a></p>
 ${turn}
-<div class="issue-head">${cover(journal, issue, escape)}<div><h1 dir="auto">${issueHtml(issue, v)}</h1>
+<div class="issue-head">${shown.framed(issue, '../')}<div>${shown.named(issue)}<h1 dir="auto">${issueHtml(issue, v)}</h1>
 <p class="meta">${issueFacts(issue)}</p>
 ${issue.description ? `<p class="text"${v.theirs} dir="auto">${escape(issue.description)}</p>` : ''}
 <h2>${say('inThisIssue')}</h2>
@@ -444,7 +471,8 @@ ${turn}
 		out.set('archive.html', page({title: `${v.words.t('issues')} | ${journal.name}`, journal, links, here: 'archive.html', v,
 			body: `<main id="content"><h1>${say('issues')}</h1>
 ${volumes.map((volume) => `<h2 dir="auto">${volume ? say('volume', {volume: escape(volume)}) : say('otherIssues')}</h2>
-${shelf(issues.filter((issue) => issue.volume === volume), '')}`).join('\n')}
+${shelf(issues.filter((issue) => issue.volume === volume), '', true)}`).join('\n')}
+${shown.collectionList()}
 </main>`}));
 	}
 	// Every article within two links of the front page, newest first
@@ -493,12 +521,17 @@ ${groups.map((group) => `<h2${v.builtIn}>${escape(group)}</h2>\n${policies.filte
 			body: `<main id="content" class="narrow"><h1>${say('forAuthors')}</h1>
 <p class="text"${v.theirs} dir="auto">${escape(journal.about.guidelines)}</p></main>`}));
 	}
-	out.set('feed.xml', feed(journal, ordered, base));
+	shown.write(out, {page, list, links});
+	out.set('feed.xml', feed(journal, ordered, base, shown.entries(base)));
 	const urls = ['', 'all.html', 'about.html', 'policies.html', ...(board.length ? ['editorial.html'] : []), ...(journal.about?.guidelines ? ['guidelines.html'] : []),
 		...(issues.length ? ['archive.html'] : []), ...addresses.map(([a]) => a), ...ordered.map(articlePath)];
 	// When each article last changed: its publication, or a later notice
 	const changed = new Map(ordered.map((a) => [articlePath(a), iso(Math.max(new Date(a.published_at).getTime(),
 		...notices.filter((n) => n.submission_id === a.submission_id).map((n) => new Date(n.published_at).getTime())))]));
+	for (const [address, when] of shown.addresses()) {
+		urls.push(address);
+		changed.set(address, iso(when));
+	}
 	out.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `<url><loc>${escape(base + u)}</loc>${changed.has(u) ? `<lastmod>${changed.get(u)}</lastmod>` : ''}</url>`).join('\n')}

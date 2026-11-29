@@ -2,12 +2,15 @@
 // The demo (main.js) and the hosted site (hosted.js) both use it.
 import {h, friendly, faultyField, keepDraft, savedDraft} from './ui.js';
 import {journalHome, aboutPage, articlePage} from './views/public.js';
+import {issuesPage, issuePage, announcementsPage, collectionPage} from './views/public-presence.js';
+import {announcementsDesk} from './views/announcements.js';
 import {todoPage} from './views/todo.js';
 import {messagesPage, peoplePage, journalPage} from './views/manage.js';
 import {authorHome, newPaper, authorPaper} from './views/author.js';
 import {reviewHome, reviewOne} from './views/reviewer.js';
 import {editorHome, editorPaper} from './views/editor.js';
 import {fullTextPage} from './views/fulltext.js';
+import {proofPage} from './views/proofs.js';
 import {importPage} from './views/import.js';
 import {contentsPage} from './views/contents.js';
 import {reportsPage} from './views/reports.js';
@@ -108,28 +111,38 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 			} else if (area === 'todo' && person) {
 				view = todoPage(ctx);
 			} else if (area === 'author' && person) {
-				view = part === 'new' ? newPaper(ctx) : part ? authorPaper(ctx, part) : authorHome(ctx);
+				view = part === 'new' ? newPaper(ctx) : extra === 'proof' ? proofPage(ctx, part, 'author')
+					: part ? authorPaper(ctx, part) : authorHome(ctx);
 			} else if (area === 'reviews' && person) {
 				view = part ? reviewOne(ctx, part) : reviewHome(ctx);
 			} else if (area === 'editor' && roles.length) {
 				const pages = {messages: messagesPage, people: peoplePage, journal: journalPage, import: importPage,
 					contents: contentsPage, reports: reportsPage, wording: wordingPage, indexing: indexingPage,
-					crossref: crossrefPage,
+					crossref: crossrefPage, announcements: announcementsDesk,
 					policies: policiesPage, readiness: readinessPage, trail: trailPage,
 					statistics: statcheckPage};
 				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
-					: !part ? editorHome(ctx) : extra === 'fulltext' ? fullTextPage(ctx, part) : editorPaper(ctx, part);
+					: !part ? editorHome(ctx) : extra === 'fulltext' ? fullTextPage(ctx, part)
+						: extra === 'proof' ? proofPage(ctx, part, 'editor') : editorPaper(ctx, part);
 			} else if (area === 'article' && part) {
 				view = articlePage(ctx, part);
 			} else if (area === 'about') {
 				view = aboutPage(ctx);
+			} else if (area === 'issues') {
+				view = issuesPage(ctx);
+			} else if (area === 'issue' && part) {
+				view = issuePage(ctx, part);
+			} else if (area === 'announcements') {
+				view = announcementsPage(ctx);
+			} else if (area === 'collection' && part) {
+				view = collectionPage(ctx, part);
 			} else {
 				view = journalHome(ctx);
 			}
 			const content = await view;
 			if (mine !== turn) return; // a newer render replaced this one
 			$('#nav').replaceChildren(...links.filter((l) => l[2]).map(([href, label]) =>
-				h('a', {href, 'aria-current': (href === '#/' ? ['', 'article', 'about'].includes(area)
+				h('a', {href, 'aria-current': (href === '#/' ? ['', 'article', 'about', 'issues', 'issue', 'announcements', 'collection'].includes(area)
 					: location.hash.startsWith(href)) ? 'page' : null}, label)));
 			$('#main').replaceChildren(...content.flat(Infinity).filter(Boolean));
 			// Signed-in people get a side menu; readers see a journal

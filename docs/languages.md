@@ -28,6 +28,9 @@ Not changed: reviewers still do not see the keywords in the main language.
 
 | Output | Main language | Further languages |
 |---|---|---|
+| Authors' proof screen | named, and `lang` on title and abstract | title, abstract, keywords, each with `lang` and `dir` |
+| Print layout | none | title, abstract, keywords, each with `lang` and `dir` |
+| EPUB | `xml:lang` of the book | title, abstract, keywords, each with `lang` and `dir`, listed in the contents |
 | Article page | `lang` and `dir` on the article's words | title, abstract, keywords, each with `lang` and `dir` |
 | Page head | `citation_language` | `citation_keywords` with `lang`; no second `citation_title` |
 | schema.org JSON-LD | `inLanguage` | language-tagged `alternativeHeadline`, `abstract`, `keywords` |
@@ -38,6 +41,9 @@ Not changed: reviewers still do not see the keywords in the main language.
 | OAI-PMH (Dublin Core) | `dc:language` (ISO 639-3), `xml:lang` | `dc:title`, `dc:description`, `dc:subject` |
 | RIS, BibTeX, CSL JSON | `LA`, `language` | none |
 | Atom feed | `xml:lang` on the entry | none |
+
+A proof covers the main language and the further ones: correcting any of them
+after a proof was sent means a new proof, as for any other change to the article.
 
 Where an article records no language, the files are as before: the language
 typed on the "Indexing files" page (JATS, PubMed) or `eng` (DOAJ) applies.
@@ -62,10 +68,14 @@ laid out from right to left. **The French, Portuguese and Arabic wording was
 written by an AI system. No speaker of those languages has checked it.** Have one
 do so before relying on it.
 
+This includes the words for issue covers' credits, announcements, calls for
+papers, special collections, "News" and the EPUB link.
+
 All labels are in `app/site-labels.js`. Another language is one more block with
 every key of the English one (and, in `dates`, how to write dates). A missing
 label is shown in English; `tests/languages.test.mjs` fails while any language is
-incomplete.
+incomplete. `tests/merged.test.mjs` builds a French and an Arabic site with
+covers, announcements, a collection and an EPUB, and fails on English words.
 
 Not translated:
 
@@ -77,8 +87,10 @@ Not translated:
 - the words drawn on issue covers ("Vol.", month names, "Contents") and the
   covers' descriptions for screen readers;
 - "Retracted:" in a page's title, metadata and citation line;
-- the journal's screens for authors, reviewers and editors, e-mails, and the PDF
-  print layout.
+- the app's own screens, including its public reading pages, and e-mails;
+- the headings and fixed words inside the PDF print layout and the EPUB
+  ("Abstract", "Declarations" and the like), which are English even where the
+  article or the book is marked as being in another language.
 
 ## Importing from OJS
 

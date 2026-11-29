@@ -232,7 +232,8 @@ describe('a manuscript on the real service', () => {
 			{p_submission: paper, p_kind: 'published', p_extension: 'pdf'});
 		await manager.store.upload(published, pdf('the article'));
 		await manager.store.rpc('publish', {p_submission: paper, p_expected_version: await version(),
-			p_details: JSON.stringify({volume: '1', doi: '10.1234/made.up'})});
+			p_details: JSON.stringify({volume: '1', doi: '10.1234/made.up',
+			proof_reason: 'Made-up test paper; no proof was sent.'})});
 		const anyone = visitor().store;
 		const [article] = await anyone.select('articles', {journal_id: journal.id});
 		assert.equal(article.volume, '1');

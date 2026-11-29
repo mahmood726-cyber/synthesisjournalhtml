@@ -2,6 +2,7 @@
 // sign-in, whether they may fill this place; checks what arrived; stores it; and
 // records its size and fingerprint. Plain JavaScript so the tests can run it.
 import {TYPES, IMAGE_TYPES, MAX_STORED_BYTES, looksLike} from '../../../app/filetype.js';
+import {COVER_TYPES, coverSlot, coverRefusal} from '../../../app/cover-image.js';
 
 const PATH = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const BUCKET = 'papers';
@@ -77,7 +78,12 @@ export function createHandler({url, secretKey, fetch = globalThis.fetch, log = c
 		const bytes = await readBody(request);
 		if (!bytes) return refuse(413, 'the file is larger than 20 MB');
 		if (!bytes.length) return refuse(400, 'the file is empty');
-		if (!looksLike(bytes, extension)) {
+		// A cover's place says so, and has limits of its own
+		const cover = coverSlot(extension);
+		if (cover) {
+			const why = coverRefusal(bytes, cover);
+			if (why) return refuse(400, why);
+		} else if (!looksLike(bytes, extension)) {
 			return refuse(400, `this file does not look like a real ${extension.toUpperCase()} file`);
 		}
 		const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
@@ -90,7 +96,8 @@ export function createHandler({url, secretKey, fetch = globalThis.fetch, log = c
 
 		// Never overwrites: a second arrival at the same place is refused
 		const stored = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, {method: 'POST',
-			headers: {...service, 'Content-Type': TYPES[extension] ?? IMAGE_TYPES[extension], 'x-upsert': 'false'},
+			headers: {...service, 'Content-Type': cover ? COVER_TYPES[cover] : TYPES[extension] ?? IMAGE_TYPES[extension],
+				'x-upsert': 'false'},
 			body: bytes});
 		if (!stored.ok) {
 			const detail = await stored.text();

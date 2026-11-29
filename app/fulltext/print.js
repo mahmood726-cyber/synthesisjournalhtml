@@ -4,11 +4,14 @@
 //
 // `article` is shaped like a published record (title, abstract, authors,
 // author_details, section, keywords, received_on, accepted_on, published_at,
-// volume, issue, first_page, last_page, doi, licence, competing_interests,
-// funding). What is missing is left out, never made up.
+// volume, issue, first_page, last_page, doi, licence, and the authors'
+// statements as declarationsOf in ../statements.js reads them). What is missing
+// is left out, never made up.
 import {COLOURS, colourOf} from '../site-theme.js';
 import {validateFullText, layoutRows, plainText, FIGURE_FILE} from './model.js';
 import {renderer, escapeText, doiAddress} from './html.js';
+import {declarationsHtml} from '../statements.js';
+import {translationsOf, autonym} from '../languages.js';
 
 const escape = escapeText;
 const TYPES = {png: 'image/png', jpg: 'image/jpeg'};
@@ -41,7 +44,7 @@ const shortened = (text, most) => {
 const pages = (a) => (a.first_page ? `${a.first_page}${a.last_page ? `–${a.last_page}` : ''}` : '');
 
 /** One line to copy into a reference list; names as the journal holds them */
-function citation(journal, article, authors) {
+export function citation(journal, article, authors) {
 	const stop = (text) => (/[.?!]$/.test(text) ? text : `${text}.`);
 	const year = date(article.published_at) && new Date(article.published_at).getUTCFullYear();
 	const where = `${article.volume ?? ''}${article.issue ? `(${article.issue})` : ''}${
@@ -126,6 +129,7 @@ h1{margin:0 0 7pt;font:700 19pt/1.17 var(--serif);letter-spacing:-.01em;text-wra
 .pj-abstract .pj-two{columns:2;column-gap:13pt}
 .pj-abstract p{margin:0 0 4pt;font-size:8.6pt;line-height:1.38;white-space:pre-line;orphans:2;widows:2}
 .pj-abstract .pj-keywords{font:7.4pt/1.45 var(--sans)}
+.pj-translated h3{margin:0 0 3pt}
 .pj-body{columns:2;column-gap:7mm;margin-top:10pt}
 .pj-body p{hyphens:auto;overflow-wrap:break-word;orphans:3;widows:3}
 h2{margin:10pt 0 4pt;font:700 11.2pt/1.25 var(--serif);color:var(--deep);break-after:avoid;break-inside:avoid}
@@ -159,7 +163,10 @@ tr{break-inside:avoid}
 .pj-dense th,.pj-dense td{padding-right:3pt}
 [dir=rtl],th:dir(rtl),td:dir(rtl){text-align:right}
 .ft-notes{margin:3pt 0 0;font:6.9pt/1.38 var(--sans);color:var(--soft)}
-.pj-declarations p{font-size:8.2pt}
+.pj-declarations p,.pj-declarations dl{font-size:8.2pt}
+.pj-declarations dl{margin:0 0 5pt}
+.pj-declarations dt{font-weight:700;margin-top:3pt;break-after:avoid}
+.pj-declarations dd{margin:0;overflow-wrap:break-word;orphans:2;widows:2}
 .ft-references{margin:0;padding-left:14pt;font-size:7.5pt;line-height:1.32}
 .pj-body .ft-references li{margin-bottom:2.6pt;padding-left:1pt;break-inside:avoid;overflow-wrap:break-word}
 .ft-links{margin-left:3pt;font:6.8pt var(--sans)}
@@ -207,8 +214,16 @@ export function printParts({journal, article, fullText, notices = [], files = ne
 	const licenceAt = licenceAddress(licence);
 	const abstract = String(article.abstract ?? '').split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
 	const keywords = article.keywords ?? [];
-	const statements = [['Competing interests', article.competing_interests], ['Funding', article.funding]]
-		.filter(([, text]) => String(text ?? '').trim());
+	// Titles, abstracts and keywords in further languages, each in its own direction
+	const further = translationsOf(article).map(({language, title: named, abstract: said, keywords: words}) =>
+		`<section class="pj-abstract pj-translated" lang="${language.code}" dir="${language.dir}"><h2>${
+			escape(autonym(language))}</h2>
+${[named && `<h3>${escape(named)}</h3>`,
+		...said.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean).map((part) => `<p>${escape(part)}</p>`),
+		words.length && `<p class="pj-keywords">${words.map(escape).join(language.dir === 'rtl' ? '، ' : ', ')}</p>`]
+		.filter(Boolean).join('\n')}</section>`).join('\n');
+	// The same words, in the same order, as the web page and the EPUB
+	const statements = declarationsHtml({...article, full_text: fullText});
 	// The references come last, after every citation has been written
 	const sections = fullText.sections.map((s) => made.section(s)).join('\n');
 	const body = `<div class="pj-screen" role="note"><p><strong>To make the PDF:</strong> press Ctrl+P (Command+P on a Mac) in Chrome or Edge. Choose “Save as PDF”, paper size A4 and margins “Default”, and turn off “Headers and footers”. Look through every page before you upload the file.</p></div>
@@ -235,11 +250,12 @@ ${abstract.length ? `<section class="pj-abstract"><h2>Abstract</h2>
 	`<p dir="auto">${escape(part).replace(LABEL, '<strong>$1$2</strong>')}</p>`).join('\n')}</div>
 ${keywords.length ? `<p class="pj-keywords" dir="auto"><strong>Keywords:</strong> ${keywords.map(escape).join('; ')}</p>` : ''}</section>`
 		: keywords.length ? `<p class="pj-keywords" dir="auto"><strong>Keywords:</strong> ${keywords.map(escape).join('; ')}</p>` : ''}
+${further}
 <div class="pj-body">
 ${sections}
 ${made.acknowledgements()}
-${statements.length || licence ? `<section class="pj-declarations"><h2>Declarations</h2>
-${statements.map(([label, text]) => `<p dir="auto"><strong>${label}.</strong> ${escape(text)}</p>`).join('\n')}
+${statements || licence ? `<section class="pj-declarations"><h2>Declarations</h2>
+${statements ? `<dl>${statements}</dl>` : ''}
 ${licence ? `<p><strong>Licence.</strong> This article is published under ${escape(licence)}${
 	licenceAt ? ` (<a href="${licenceAt}">${licenceAt}</a>)` : ''}.</p>` : ''}</section>` : ''}
 ${made.references({back: false})}

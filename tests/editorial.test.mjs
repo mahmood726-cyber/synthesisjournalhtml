@@ -29,7 +29,7 @@ const save = async (name, xml) => {
 	await writeFile(`${process.env.XML_OUT}/${name}.xml`, xml);
 };
 
-const names = (site, paper, list) => site.call('author', 'describe_submission', paper, JSON.stringify(list), '', '');
+const names = (site, paper, list) => site.call('author', 'describe_submission', paper, JSON.stringify(list), 'None.', '');
 /** A draft by "author" with both files, names in parts and nothing stated yet */
 async function draft(site, {parts = true} = {}) {
 	const paper = await site.call('author', 'create_submission', JOURNAL, 'A made-up trial', 'Abstract', 'Ada Author',

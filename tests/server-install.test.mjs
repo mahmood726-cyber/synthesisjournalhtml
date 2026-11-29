@@ -84,7 +84,8 @@ test('carries a manuscript to a public web page', async () => {
 		p_decision: 'accept', p_letter: 'Yes.', p_reviews_seen: [], p_requests_seen: []});
 	const final = await manager.store.rpc('add_file', {p_submission: paper, p_kind: 'published', p_extension: 'pdf'});
 	await manager.store.upload(final, pdf('the article'));
-	await manager.store.rpc('publish', {p_submission: paper, p_expected_version: await version(), p_details: '{}'});
+	await manager.store.rpc('publish', {p_submission: paper, p_expected_version: await version(),
+		p_details: JSON.stringify({proof_reason: 'Made-up test paper; no proof was sent.'})});
 
 	assert.match(await (await fetch(`${HOME}journal/`)).text(), /A server trial/);
 	const page = await (await fetch(`${HOME}journal/articles/${paper}/`)).text();

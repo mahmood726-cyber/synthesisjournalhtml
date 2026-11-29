@@ -130,6 +130,9 @@ async function peopled(db, model) {
 	return site;
 }
 
+/** Why these made-up papers are published without an author's approval of a proof */
+export const UNPROOFED = 'Made-up test paper; no proof was sent.';
+
 /** Complete, made-up statements for these authors */
 export const statements = (emails, changes = {}) => ({
 	ethics: {choice: 'not_required', text: 'No people or animals were studied.'},
@@ -145,15 +148,19 @@ export async function declare(site, who, paper, changes) {
 		 where submission_id = $1 and email is not null order by position`, [paper]);
 	await site.call(who, 'declare_statements', paper,
 		JSON.stringify(statements(rows.map((r) => r.email), changes)));
+	// Competing interests are kept apart from the statements, and also asked
+	await site.db.query(`insert into public.statements (submission_id, competing_interests)
+		values ($1, 'None.') on conflict (submission_id) do update set competing_interests = 'None.'
+		where public.statements.competing_interests !~ '[^[:space:]]'`, [paper]);
 }
 
 /** The same through a store, as the screens do it */
 export async function statementsVia(store, paper, changes) {
 	const authors = await store.select('submission_authors', {submission_id: paper});
-	if (authors.some((a) => !a.given_names && !a.family_name)) {
-		const [kept] = await store.select('statements', {submission_id: paper});
+	const [kept] = await store.select('statements', {submission_id: paper});
+	if (!kept?.competing_interests || authors.some((a) => !a.given_names && !a.family_name)) {
 		await store.rpc('describe_submission', {p_submission: paper,
-			p_competing: kept?.competing_interests ?? '', p_funding: kept?.funding ?? '',
+			p_competing: kept?.competing_interests || 'None.', p_funding: kept?.funding ?? '',
 			p_authors: JSON.stringify(authors.map((a) => ({email: a.email, affiliation: a.affiliation, orcid: a.orcid,
 				...(a.given_names || a.family_name ? {} : {family_name: a.full_name})})))});
 	}
@@ -216,7 +223,8 @@ export const decide = async (site, who, paper, decision, letter) =>
 
 export const publishPaper = async (site, who, paper, details = {}) => {
 	await site.addFile(who, paper, 'published', `published ${paper}`);
-	return site.call(who, 'publish', paper, await versionOf(site, paper), JSON.stringify(details));
+	return site.call(who, 'publish', paper, await versionOf(site, paper),
+		JSON.stringify({proof_reason: UNPROOFED, ...details}));
 };
 
 export const denied = (promise) =>

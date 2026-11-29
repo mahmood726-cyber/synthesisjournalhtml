@@ -77,6 +77,9 @@ export const LANGUAGES = new Map(ROWS.map(([code, name, own, b, t, way]) =>
 /** The row for a recorded code, or null: nothing is assumed about any other */
 export const languageOf = (code) => LANGUAGES.get(code) ?? null;
 
+/** A language's name for itself, as a heading */
+export const autonym = ({own, code}) => own.charAt(0).toLocaleUpperCase(code) + own.slice(1);
+
 /** At most this many languages besides the main one; the database says the same */
 export const MOST_ADDED = 5;
 

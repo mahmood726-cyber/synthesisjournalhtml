@@ -31,13 +31,25 @@ export const WORDS = {acknowledgements: 'Acknowledgements', references: 'Referen
 	back: 'Back to the text, citation {n} of reference {ref}', missing: 'The picture is not available.',
 	described: 'It was described as: {text}', attributes: ''};
 
+/**
+ * Names for the anchors the page makes itself, kept apart from those the full
+ * text brings: a section may be called "references" or "c1", and an id must not
+ * be used twice. A hyphen cannot appear in an id of the full text.
+ */
+function anchors(fullText) {
+	const taken = new Set([...fullText.sections, ...fullText.sections.flatMap((s) => s.blocks), ...fullText.references]
+		.map((part) => part.id).filter(Boolean));
+	return (name) => (taken.has(name) ? `${name}-own` : name);
+}
+
 /** The headings a reader can jump to: [id, words] */
 export function contentsOf(fullText, {prefix = 'ft-', words = WORDS} = {}) {
 	if (!fullText || validateFullText(fullText).length) return [];
+	const anchor = anchors(fullText);
 	return [
 		...fullText.sections.filter((s) => s.level === 1 && s.title).map((s) => [`${prefix}${s.id}`, s.title]),
-		...(fullText.acknowledgements ? [[`${prefix}acknowledgements`, words.acknowledgements]] : []),
-		...(fullText.references.length ? [[`${prefix}references`, words.references]] : []),
+		...(fullText.acknowledgements ? [[`${prefix}${anchor('acknowledgements')}`, words.acknowledgements]] : []),
+		...(fullText.references.length ? [[`${prefix}${anchor('references')}`, words.references]] : []),
 	];
 }
 
@@ -46,7 +58,8 @@ export function contentsOf(fullText, {prefix = 'ft-', words = WORDS} = {}) {
  * must already have passed validateFullText.
  */
 export function renderer(fullText, {escape = escapeText, fileAddress = () => null, prefix = 'ft-',
-	classOf = () => '', lazy = true, words = WORDS, own = ''} = {}) {
+	classOf = () => '', lazy = true, words = WORDS, own = '', xml = false} = {}) {
+	const anchor = anchors(fullText);
 	const numbers = referenceNumbers(fullText);
 	const names = labels(fullText);
 	// Where each reference is cited, for the way back
@@ -58,7 +71,7 @@ export function renderer(fullText, {escape = escapeText, fileAddress = () => nul
 
 	function citation(ids) {
 		citations += 1;
-		const here = `${prefix}c${citations}`;
+		const here = `${prefix}${anchor(`c${citations}`)}`;
 		const chosen = ids.filter((id) => numbers.has(id));
 		for (const id of chosen) {
 			if (!cited.has(id)) cited.set(id, []);
@@ -119,7 +132,7 @@ ${b.notes.length ? `<p class="${prefix}notes" dir="auto">${inline(b.notes)}</p>`
 			const address = b.file && FIGURE_FILE.test(b.file) ? fileAddress(b.file) : null;
 			const size = b.width && b.height ? ` width="${Number(b.width)}" height="${Number(b.height)}"` : '';
 			const image = address
-				? `<img src="${escape(address)}" alt="${escape(b.alt)}"${size}${lazy ? ' loading="lazy" decoding="async"' : ''}>`
+				? `<img src="${escape(address)}" alt="${escape(b.alt)}"${size}${lazy ? ' loading="lazy" decoding="async"' : ''}${xml ? '/' : ''}>`
 				: `<p class="${prefix}missing"${words.attributes}>${escape(words.missing)}${
 					b.alt ? ` ${escape(words.described).replace('{text}', () => escape(b.alt))}` : ''}</p>`;
 			return `<figure class="${prefix}figure${classOf(b)}" id="${at(b.id)}">
@@ -140,13 +153,13 @@ ${caption(b)}
 			return `${heading}${section.blocks.map((b) => blocks[b.type](b)).join('\n')}`;
 		},
 		acknowledgements: () => (fullText.acknowledgements
-			? `<h2 id="${prefix}acknowledgements">${escape(words.acknowledgements)}</h2>\n${marked(fullText.acknowledgements.split(/\n\s*\n/)
+			? `<h2 id="${prefix}${anchor('acknowledgements')}">${escape(words.acknowledgements)}</h2>\n${marked(fullText.acknowledgements.split(/\n\s*\n/)
 				.filter((part) => part.trim()).map((part) => `<p dir="auto">${escape(part.trim())}</p>`).join('\n'))}` : ''),
 		marked,
 		/** Written last, once every citation has been seen */
 		references({heading = escape(words.references), back = true} = {}) {
 			if (!fullText.references.length) return '';
-			return `<h2 id="${prefix}references">${heading}</h2>\n<ol class="${prefix}references"${own}>${fullText.references.map((r) => {
+			return `<h2 id="${prefix}${anchor('references')}">${heading}</h2>\n<ol class="${prefix}references"${own}>${fullText.references.map((r) => {
 				const links = [];
 				if (r.doi) links.push(`<a href="${escape(doiAddress(r.doi))}">${r.text.includes(r.doi) ? 'DOI' : `doi:${escape(r.doi)}`}</a>`);
 				if (r.pmid) links.push(`<a href="https://pubmed.ncbi.nlm.nih.gov/${escape(r.pmid)}/">PubMed</a>`);

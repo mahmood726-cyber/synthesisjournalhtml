@@ -367,7 +367,8 @@ describe('the server’s public side', () => {
 		const final = await manager.store.rpc('add_file', {p_submission: paper, p_kind: 'published', p_extension: 'pdf'});
 		await manager.store.upload(final, new TextEncoder().encode('%PDF-1.7 final'));
 		await manager.store.rpc('publish', {p_submission: paper, p_expected_version: await version(),
-			p_details: JSON.stringify({volume: '1', issue: '2'})});
+			p_details: JSON.stringify({volume: '1', issue: '2',
+			proof_reason: 'Made-up test paper; no proof was sent.'})});
 		assert.match(await (await get('journal/')).text(), /Salt &lt;and&gt; health/);
 		const issue = await get('journal/issues/v1-n2.html');
 		assert.equal(issue.status, 200);

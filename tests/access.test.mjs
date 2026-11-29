@@ -824,7 +824,7 @@ describe('publication, corrections and retraction', () => {
 		const {paper} = await accepted(site);
 		await assert.rejects(publishPaper(site, 'editor', paper, {doi: 'not a doi'}), /check/);
 		await site.call('editor', 'publish', paper, await versionOf(site, paper),
-			JSON.stringify({volume: '2', issue: '1', doi: '10.5555/abc.1'}));
+			JSON.stringify({volume: '2', issue: '1', doi: '10.5555/abc.1', proof_reason: 'Made-up test paper; no proof was sent.'}));
 		const [a] = await site.run(null, 'select * from public.articles');
 		assert.deepEqual([a.volume, a.issue, a.doi, a.licence], ['2', '1', '10.5555/abc.1', 'CC BY 4.0']);
 		await denied(site.count(null, 'files'));

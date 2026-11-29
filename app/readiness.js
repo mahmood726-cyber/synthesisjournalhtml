@@ -69,8 +69,9 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 		'Articles sent in before this was asked, and imported ones, lack it.');
 	share('Data availability statement', 'should', (a) => Boolean(a.data_availability?.trim()),
 		'Articles sent in before this was asked, and imported ones, lack it.');
-	share('A copyright holder', 'must', (a) => Boolean(a.copyright_holder?.trim() || about.copyright_holder?.trim()),
-		'Set the copyright holder under “Journal and website”.');
+	// Only what an article's own record holds reaches its page and files
+	share('A copyright holder', 'must', (a) => Boolean(a.copyright_holder?.trim()),
+		'Set the copyright holder under “Journal and website” before publishing. For articles that record none, a manager records one under “Indexing files”.');
 	share('Received and accepted dates', 'should', (a) => Boolean(a.received_on && a.accepted_on),
 		'Imported articles may lack them.');
 	share('DOI', 'should', (a) => Boolean(a.doi), 'Register DOIs with Crossref and enter them.');

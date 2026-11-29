@@ -2,6 +2,7 @@
 import {h, field, empty} from '../ui.js';
 import {tabs} from './manage.js';
 import {issuesOf, issueName} from '../issues.js';
+import {coverSection} from './covers.js';
 
 function sectionForm(ctx, section, count) {
 	const open = h('input', {type: 'checkbox', name: 'open'});
@@ -70,5 +71,6 @@ export async function contentsPage(ctx) {
 		h('p', {class: 'muted'}, 'An issue appears when an article is published with its volume or issue number.'),
 		issues.length === 0 && empty('No published article has a volume or issue number yet.'),
 		issues.map((issue) => issueForm(ctx, issue)),
+		await coverSection(ctx, issues),
 	];
 }
