@@ -184,6 +184,7 @@ const MESSAGES = [
 ];
 // Which box a refusal is about, by the words of the refusal
 const FIELDS = [
+	[/added language|language is added/, 'transLanguage'], [/main language/, 'mainLanguage'],
 	[/ethics/, 'ethics'], [/where the data/, 'data'], [/AI tool/, 'ai'], [/trial/, 'trial'],
 	[/funded the work|funder/, 'fundingChoice'], [/corresponding author/, 'corresponding'],
 	[/contribution/, 'role'], [/checklist/, 'check'], [/only one name/, 'authorGiven'],
@@ -206,8 +207,11 @@ export function faultyField(form, error) {
 	}
 	const match = FIELDS.find(([pattern, name]) => pattern.test(raw) && form.elements[name]);
 	if (!match) return null;
-	const control = form.elements[match[1]];
-	return control.focus ? control : control[0];
+	const found = form.elements[match[1]];
+	const control = found.focus ? found : found[0];
+	// A box folded away is opened, so that it can be shown
+	control.closest?.('details:not([open])')?.setAttribute('open', '');
+	return control;
 }
 
 export const friendly = (error) => {

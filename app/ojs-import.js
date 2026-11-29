@@ -1,6 +1,8 @@
 // Reads the files made by OJS's "Native XML" export (OJS 3.3 to 3.5) into plain
 // records. Nothing is guessed: what is missing stays empty and is reported.
 
+import {languageOf, MOST_ADDED} from './languages.js';
+
 const NS = 'http://pkp.sfu.ca';
 const PUBLISHED = '3';
 const TYPES = ['pdf', 'docx', 'odt', 'rtf', 'txt'];
@@ -77,6 +79,65 @@ function fileFor(article, publication, locale) {
 	return {extension: best.extension, bytes: Uint8Array.from(binary, (c) => c.charCodeAt(0))};
 }
 
+/** "fr_CA", "pt-BR", "zh_Hans" and "sr@latin" all begin with the language */
+const codeOf = (locale) => String(locale ?? '').split(/[_@-]/)[0].toLowerCase();
+
+/** Without the control and direction-changing characters the journal refuses */
+const usable = (text) => text.replace(/[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\uFFFE\uFFFF]/g, ' ').trim();
+
+/**
+ * The publication's language as the export states it, and its title, abstract
+ * and keywords in other languages. Nothing is guessed: a language the export does
+ * not state, or that the texts taken do not match, is left unrecorded.
+ */
+function languagesOf(stated, publication, DOMParser, notes) {
+	const none = {language: '', translations: []};
+	const texts = (name) => children(publication, name).filter((n) => text(n));
+	const main = codeOf(stated);
+	const others = [...new Set([...texts('title'), ...texts('abstract'), ...texts('keywords')]
+		.map((n) => codeOf(n.getAttribute('locale'))).filter((code) => code && code !== main))];
+	const matches = (name) => !texts(name).length || texts(name).some((n) => codeOf(n.getAttribute('locale')) === main);
+	if (!languageOf(main) || !matches('title') || !matches('abstract')) {
+		if (stated && !languageOf(main)) notes.push(`its language “${stated.slice(0, 20)}” is not one offered here, so no language is recorded`);
+		else if (stated) notes.push('its title or abstract is only in another language than the one it states, so no language is recorded');
+		if (others.length) notes.push('titles and abstracts in further languages are left out');
+		return none;
+	}
+	const translations = [];
+	for (const code of others) {
+		if (!languageOf(code)) {
+			notes.push(`the text in “${code.slice(0, 20)}” is left out: that language is not one offered here`);
+			continue;
+		}
+		const first = (name) => {
+			const found = texts(name).find((n) => codeOf(n.getAttribute('locale')) === code);
+			return found ? text(found) : '';
+		};
+		const start = [first('prefix'), first('title')].filter(Boolean);
+		const named = start.length === 2 && start[1].startsWith(start[0]) ? start[1] : start.join(' ');
+		const whole = first('title') ? [named, first('subtitle')].filter(Boolean).join(': ') : '';
+		let title = usable(plain(whole, DOMParser)).replace(/\s+/g, ' ');
+		let abstract = usable(plain(first('abstract'), DOMParser));
+		if (title.length > 500) {
+			title = '';
+			notes.push(`the title in “${code}” is longer than 500 characters and is left out`);
+		}
+		if (abstract.length > 10000) {
+			abstract = '';
+			notes.push(`the abstract in “${code}” is longer than 10,000 characters and is left out`);
+		}
+		const words = [...new Set(texts('keywords').filter((n) => codeOf(n.getAttribute('locale')) === code)
+			.flatMap((n) => children(n, 'keyword'))
+			// 3.5 may hold the word in a <name> of its own
+			.map((k) => usable(text(child(k, 'name') ?? k)).replace(/\s+/g, ' ')).filter(Boolean))];
+		const keywords = words.filter((word) => word.length <= 80).slice(0, 10);
+		if (keywords.length < words.length) notes.push(`some keywords in “${code}” are left out: at most ten, of 80 characters each`);
+		if (title || abstract || keywords.length) translations.push({language: code, title, abstract, keywords});
+	}
+	if (translations.length > MOST_ADDED) notes.push(`only the first ${MOST_ADDED} further languages are taken`);
+	return {language: main, translations: translations.slice(0, MOST_ADDED)};
+}
+
 function readArticle(node, DOMParser) {
 	const publications = children(node, 'publication');
 	const published = publications.filter((p) => p.getAttribute('status') === PUBLISHED)
@@ -117,6 +178,8 @@ function readArticle(node, DOMParser) {
 		file: fileFor(node, p, locale),
 		notes: [],
 	};
+	Object.assign(record, languagesOf(node.getAttribute('locale') || p.getAttribute('locale') || '', p, DOMParser,
+		record.notes));
 	if (doi && !record.doi) record.notes.push('the DOI is malformed and was left out');
 	if (!record.file) record.notes.push('no file is embedded, so readers get no download');
 	if (!record.licence) record.notes.push('no licence is stated');

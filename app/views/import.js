@@ -4,6 +4,7 @@ import {h, field, empty} from '../ui.js';
 import {tabs} from './manage.js';
 import {looksLike} from './files.js';
 import {readExport} from '../ojs-import.js';
+import {languageOf} from '../languages.js';
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
@@ -50,6 +51,8 @@ async function importOne(ctx, record, file, path) {
 	await ctx.store.rpc('import_author_names', {p_journal: journal, p_source_id: record.id,
 		p_authors: JSON.stringify(record.authors.map((a) => ({name: a.name,
 			given_names: a.givenNames, family_name: a.familyName})))});
+	await ctx.store.rpc('import_languages', {p_journal: journal, p_source_id: record.id,
+		p_language: record.language || null, p_translations: JSON.stringify(record.translations)});
 	await ctx.store.rpc('import_article', {p_journal: journal, p_source_id: record.id,
 		p_details: JSON.stringify({
 			title: record.title, abstract: record.abstract, published: record.published.slice(0, 10),
@@ -93,7 +96,9 @@ export async function importPage(ctx) {
 						h('strong', {class: 'title', dir: 'auto'}, record.title || 'No title'),
 						!blocked && h('p', {class: 'muted', dir: 'auto'},
 							`${record.authors.map((a) => a.name).join(', ')}. Published ${record.published.slice(0, 10)}.`
-							+ ` ${file ? `${file.extension.toUpperCase()} file.` : 'No file.'}`),
+							+ ` ${file ? `${file.extension.toUpperCase()} file.` : 'No file.'}`
+						+ `${record.language ? ` Language: ${[record.language, ...record.translations.map((t) => t.language)]
+							.map((code) => languageOf(code).name).join(', also ')}.` : ''}`),
 						!blocked && notes.length > 0 && h('ul', {}, notes.map((n) => h('li', {}, `Note: ${n}.`))),
 						state);
 					found.push({record, file, blocked, short, row, state});
@@ -132,7 +137,7 @@ export async function importPage(ctx) {
 	return [
 		...top,
 		h('p', {}, 'In OJS, open Tools, then Native XML Plugin, then Export Issues (or Export Articles). Save the file and choose it here.'),
-		h('p', {class: 'muted'}, 'Published articles come across with their authors, abstract, issue, pages, DOI, licence and file. Reviews, user accounts and unpublished submissions are not part of that export and are not imported.'),
+		h('p', {class: 'muted'}, 'Published articles come across with their authors, abstract, issue, pages, DOI, licence and file, their language, and any title, abstract and keywords in further languages. Reviews, user accounts and unpublished submissions are not part of that export and are not imported; nor are keywords in the article’s main language.'),
 		field('OJS export files (.xml)', files),
 		field('Short name of the journal in the old web address (optional)', path,
 			'In …/index.php/myjournal/article/view/12 it is myjournal. The downloaded website then sends old article links to the new pages.'),

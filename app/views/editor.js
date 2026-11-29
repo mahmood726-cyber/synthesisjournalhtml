@@ -10,6 +10,7 @@ import {suggestionList} from './finding.js';
 import {fillLetter, wordingFor, unfinished} from '../letters.js';
 import {screeningSection, screeningFor} from './screening.js';
 import {tabs} from './manage.js';
+import {languageFields, languagesFor, languagesView} from './languages.js';
 
 const PAGE = 50;
 
@@ -418,6 +419,25 @@ function noticeForm(ctx, paper, notices, article, rules) {
 	return h('section', {}, h('h2', {}, 'Correct or retract'), views, form);
 }
 
+/** An editor's correction of the language details, until the article is published */
+function languageCorrection(ctx, paper, said) {
+	if (!(LIVE.includes(paper.status) || paper.shown === 'accepted')) return null;
+	const key = `languages.${paper.id}.${paper.round}`;
+	let draft;
+	const spoken = languageFields(said, {kept: ctx.savedDraft(key).transLanguage?.length,
+		title: 'Correct the language details', note: 'Reviewers see what you save here.',
+		action: h('p', {}, h('button', {type: 'submit', class: 'quiet'}, 'Save language details'))});
+	const form = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		ctx.attempt(async () => ctx.store.rpc('correct_languages',
+			{p_submission: paper.id, p_expected_version: paper.version, ...spoken.read()}),
+		{done: 'Language details saved.', draft});
+	}}, spoken.view);
+	draft = ctx.keepDraft(form, key);
+	spoken.refresh();
+	return form;
+}
+
 export async function editorPaper(ctx, id) {
 	const open = await desk(ctx);
 	const paper = open.find((p) => p.id === id);
@@ -434,6 +454,7 @@ export async function editorPaper(ctx, id) {
 	const screenings = await ctx.store.select('screenings', {submission_id: id});
 	const stated = statementsFor(await ctx.store.select('declarations', {submission_id: id}), paper.round);
 	const kept = await ctx.store.select('editor_notes', {submission_id: id});
+	const said = languagesFor(await ctx.store.select('manuscript_languages', {submission_id: id}), paper.round);
 	const [fullText] = await ctx.store.select('full_texts', {submission_id: id});
 	const [people, [handling], notices] = await Promise.all([
 		ctx.store.rpc('journal_people', {p_journal: ctx.journal.id}),
@@ -509,6 +530,8 @@ export async function editorPaper(ctx, id) {
 	const work = [
 		h('p', {class: 'by', dir: 'auto'}, names),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract),
+		languagesView(said),
+		languageCorrection(ctx, paper, said),
 		notesView(kept) && h('details', {class: 'for-editor', open: paper.status === 'submitted'},
 			h('summary', {}, 'From the authors, for editors only'), notesView(kept)),
 		replies.sort((a, b) => b.round - a.round).map((r) => [

@@ -6,6 +6,8 @@
 // inclusion.html; developers.google.com/search/docs/appearance/structured-data/
 // article; signposting.org/FAIR (level 1).
 
+import {languageOf, translationsOf} from './languages.js';
+
 const day = (value) => (value ? new Date(value).toISOString().slice(0, 10) : '');
 const one = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
 const people = (article) => (article.author_details?.length ? article.author_details
@@ -29,6 +31,15 @@ export function structuredData(journal, article, title, address) {
 	let within = {'@type': 'Periodical', name: journal.name, ...(journal.issn ? {issn: journal.issn} : {})};
 	if (article.volume) within = {'@type': 'PublicationVolume', volumeNumber: article.volume, isPartOf: within};
 	if (article.issue) within = {'@type': 'PublicationIssue', issueNumber: article.issue, isPartOf: within};
+	const language = languageOf(article.language)?.code;
+	// Words in further languages, each saying which, as JSON-LD writes them
+	const added = translationsOf(article);
+	const said = (key) => added.flatMap((t) => [t[key]].flat().filter(Boolean)
+		.map((value) => ({'@value': key === 'abstract' ? one(value) : value, '@language': t.language.code})));
+	const titles = said('title');
+	const abstracts = [...(article.abstract ? [one(article.abstract)] : []), ...said('abstract')];
+	const words = [...(article.keywords?.length ? [article.keywords.join(', ')] : []), ...said('keywords')];
+	const either = (list) => (list.length === 1 && typeof list[0] === 'string' ? list[0] : list);
 	const data = {
 		'@context': 'https://schema.org', '@type': 'ScholarlyArticle', headline: title, url: address,
 		datePublished: day(article.published_at),
@@ -38,8 +49,10 @@ export function structuredData(journal, article, title, address) {
 			...(a.orcid ? {url: orcidAddress(a), identifier: orcidAddress(a)} : {}),
 			...(a.affiliation ? {affiliation: {'@type': 'Organization', name: a.affiliation}} : {})})),
 		isPartOf: within, isAccessibleForFree: true,
-		...(article.abstract ? {abstract: one(article.abstract)} : {}),
-		...(article.keywords?.length ? {keywords: article.keywords.join(', ')} : {}),
+		...(language ? {inLanguage: language} : {}),
+		...(titles.length ? {alternativeHeadline: titles} : {}),
+		...(abstracts.length ? {abstract: either(abstracts)} : {}),
+		...(words.length ? {keywords: either(words)} : {}),
 		...(article.first_page ? {pageStart: article.first_page} : {}),
 		...(article.last_page ? {pageEnd: article.last_page} : {}),
 		...(article.doi ? {sameAs: doiAddress(article), identifier: doiAddress(article)} : {}),
@@ -59,7 +72,9 @@ export function structuredData(journal, article, title, address) {
  * @param {(value: string) => string} escape
  */
 export function headLinks(journal, article, title, address, escape) {
-	const meta = (key, name, value) => (value ? `<meta ${key}="${name}" content="${escape(value)}">\n` : '');
+	const meta = (key, name, value, lang) => (value
+		? `<meta ${key}="${name}" content="${escape(value)}"${lang ? ` lang="${lang}"` : ''}>\n` : '');
+	const language = languageOf(article.language)?.code;
 	const link = (rel, href, type) => (href
 		? `<link rel="${rel}" href="${escape(href)}"${type ? ` type="${type}"` : ''}>\n` : '');
 	const publisher = one(String(journal.about?.publisher ?? '').split('\n')[0]);
@@ -68,7 +83,12 @@ export function headLinks(journal, article, title, address, escape) {
 		+ (article.full_text ? meta('name', 'citation_fulltext_html_url', address) : '')
 		+ meta('name', 'citation_online_date', day(article.published_at).replaceAll('-', '/'))
 		+ meta('name', 'citation_publisher', publisher)
-		+ meta('name', 'description', summary)
+		+ meta('name', 'citation_language', language)
+		// Only one citation_title and one author list are given: Scholar reads
+		// further ones as further articles' details
+		+ translationsOf(article).flatMap((t) => t.keywords.map((word) =>
+			meta('name', 'citation_keywords', word, t.language.code))).join('')
+		+ meta('name', 'description', summary, language)
 		+ meta('property', 'og:type', 'article') + meta('property', 'og:title', title)
 		+ meta('property', 'og:url', address) + meta('property', 'og:site_name', journal.name)
 		+ meta('property', 'og:description', summary) + meta('name', 'twitter:card', 'summary')
@@ -95,7 +115,8 @@ export function bibtex(journal, article, address) {
 	const rows = [['title', `{${safe(article.title)}}`], ['author', authors], ['journal', safe(journal.name)],
 		['year', year], ['volume', safe(article.volume)], ['number', safe(article.issue)],
 		['pages', article.first_page ? `${safe(article.first_page)}${article.last_page ? `--${safe(article.last_page)}` : ''}` : ''],
-		['doi', one(article.doi)], ['issn', safe(journal.issn)], ['url', address]]
+		['doi', one(article.doi)], ['issn', safe(journal.issn)], ['url', address],
+		['language', languageOf(article.language)?.code ?? '']]
 		.filter(([, value]) => value);
 	return `@article{${`a${year}_${String(article.submission_id).replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}`},\n${
 		rows.map(([key, value]) => `  ${key} = {${value}}`).join(',\n')}\n}\n`;
@@ -117,6 +138,7 @@ export function cslJson(journal, article, address) {
 		...(article.first_page ? {page: `${article.first_page}${article.last_page ? `-${article.last_page}` : ''}`} : {}),
 		...(article.doi ? {DOI: article.doi} : {}),
 		...(article.abstract ? {abstract: one(article.abstract)} : {}),
+		...(languageOf(article.language) ? {language: article.language} : {}),
 	};
 	return `${JSON.stringify([entry], null, 2)}\n`;
 }

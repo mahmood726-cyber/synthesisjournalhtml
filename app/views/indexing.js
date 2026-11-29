@@ -65,7 +65,7 @@ export async function indexingPage(ctx) {
 	const noticeLicence = option('noticeLicence', 'Licence of corrections and retractions (optional)',
 		'For notices that record no licence of their own: the one the journal publishes them under, for example CC BY 4.0.');
 	const language = option('language', 'Language of the articles (optional)',
-		'Two small letters, such as en. Left empty, the file is read as English.', {maxlength: 3});
+		'Two small letters, such as en, for articles that record no language of their own. Left empty, such a file is read as English.', {maxlength: 3});
 	const described = () => ({...journal, copyright_holder: holder.box.value.trim(),
 		language: language.box.value.trim().toLowerCase()});
 

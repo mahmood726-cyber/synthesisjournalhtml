@@ -165,12 +165,21 @@ const mutations = {
 		using (app.is_author(submission_id))`,
 	'unchecked copy accepted': without('public.record_screening(uuid,text,text,text,text,text)',
 		"p_anonymised = 'not_applicable' and", 'false and'),
+	'languages read by anyone signed in': `create policy weak on public.manuscript_languages for select to authenticated
+		using (true)`,
+	'unsent languages read': `create policy weak on public.manuscript_languages for select to authenticated
+		using (app.can_edit(submission_id))`,
+	'languages not carried to a revision': 'drop trigger carry_languages on public.submissions',
+	'languages not published': 'drop trigger languages_on_article on public.articles',
+	'published languages corrected': without('public.correct_languages(uuid,integer,text,jsonb)',
+		'and not app.is_published(s.id)'),
 };
 
 // Pass names as arguments to run only those
 const only = process.argv.slice(2);
 const FILES = ['tests/editorial.test.mjs', 'tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs',
-	'tests/hosted.test.mjs', 'tests/mail.test.mjs', 'tests/features.test.mjs', 'tests/crossref.test.mjs'];
+	'tests/hosted.test.mjs', 'tests/mail.test.mjs', 'tests/features.test.mjs', 'tests/crossref.test.mjs',
+	'tests/languages.test.mjs'];
 
 /** Runs one test file and stops as soon as the answer is known */
 const run = (file, sql) => new Promise((resolve) => {

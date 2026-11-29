@@ -23,13 +23,21 @@ export const doiAddress = (doi) => `https://doi.org/${encodeURIComponent(doi).re
 
 const stopped = (label) => (/[.:!?]$/.test(label) ? label : `${label}.`);
 
+/**
+ * The words this file says for itself; the website gives them in its own
+ * language, with `attributes` saying which where they sit inside the article's.
+ */
+export const WORDS = {acknowledgements: 'Acknowledgements', references: 'References',
+	back: 'Back to the text, citation {n} of reference {ref}', missing: 'The picture is not available.',
+	described: 'It was described as: {text}', attributes: ''};
+
 /** The headings a reader can jump to: [id, words] */
-export function contentsOf(fullText, {prefix = 'ft-'} = {}) {
+export function contentsOf(fullText, {prefix = 'ft-', words = WORDS} = {}) {
 	if (!fullText || validateFullText(fullText).length) return [];
 	return [
 		...fullText.sections.filter((s) => s.level === 1 && s.title).map((s) => [`${prefix}${s.id}`, s.title]),
-		...(fullText.acknowledgements ? [[`${prefix}acknowledgements`, 'Acknowledgements']] : []),
-		...(fullText.references.length ? [[`${prefix}references`, 'References']] : []),
+		...(fullText.acknowledgements ? [[`${prefix}acknowledgements`, words.acknowledgements]] : []),
+		...(fullText.references.length ? [[`${prefix}references`, words.references]] : []),
 	];
 }
 
@@ -38,13 +46,15 @@ export function contentsOf(fullText, {prefix = 'ft-'} = {}) {
  * must already have passed validateFullText.
  */
 export function renderer(fullText, {escape = escapeText, fileAddress = () => null, prefix = 'ft-',
-	classOf = () => '', lazy = true} = {}) {
+	classOf = () => '', lazy = true, words = WORDS, own = ''} = {}) {
 	const numbers = referenceNumbers(fullText);
 	const names = labels(fullText);
 	// Where each reference is cited, for the way back
 	const cited = new Map();
 	let citations = 0;
 	const at = (id) => `${prefix}${escape(id)}`;
+	/** The article's own words, marked; the headings added to them keep the page's */
+	const marked = (html) => (own ? `<div${own}>\n${html}\n</div>` : html);
 
 	function citation(ids) {
 		citations += 1;
@@ -110,7 +120,8 @@ ${b.notes.length ? `<p class="${prefix}notes" dir="auto">${inline(b.notes)}</p>`
 			const size = b.width && b.height ? ` width="${Number(b.width)}" height="${Number(b.height)}"` : '';
 			const image = address
 				? `<img src="${escape(address)}" alt="${escape(b.alt)}"${size}${lazy ? ' loading="lazy" decoding="async"' : ''}>`
-				: `<p class="${prefix}missing">The picture is not available.${b.alt ? ` It was described as: ${escape(b.alt)}` : ''}</p>`;
+				: `<p class="${prefix}missing"${words.attributes}>${escape(words.missing)}${
+					b.alt ? ` ${escape(words.described).replace('{text}', () => escape(b.alt))}` : ''}</p>`;
 			return `<figure class="${prefix}figure${classOf(b)}" id="${at(b.id)}">
 ${image}
 ${caption(b)}
@@ -129,21 +140,23 @@ ${caption(b)}
 			return `${heading}${section.blocks.map((b) => blocks[b.type](b)).join('\n')}`;
 		},
 		acknowledgements: () => (fullText.acknowledgements
-			? `<h2 id="${prefix}acknowledgements">Acknowledgements</h2>\n${fullText.acknowledgements.split(/\n\s*\n/)
-				.filter((part) => part.trim()).map((part) => `<p dir="auto">${escape(part.trim())}</p>`).join('\n')}` : ''),
+			? `<h2 id="${prefix}acknowledgements">${escape(words.acknowledgements)}</h2>\n${marked(fullText.acknowledgements.split(/\n\s*\n/)
+				.filter((part) => part.trim()).map((part) => `<p dir="auto">${escape(part.trim())}</p>`).join('\n'))}` : ''),
+		marked,
 		/** Written last, once every citation has been seen */
-		references({heading = 'References', back = true} = {}) {
+		references({heading = escape(words.references), back = true} = {}) {
 			if (!fullText.references.length) return '';
-			return `<h2 id="${prefix}references">${heading}</h2>\n<ol class="${prefix}references">${fullText.references.map((r) => {
+			return `<h2 id="${prefix}references">${heading}</h2>\n<ol class="${prefix}references"${own}>${fullText.references.map((r) => {
 				const links = [];
 				if (r.doi) links.push(`<a href="${escape(doiAddress(r.doi))}">${r.text.includes(r.doi) ? 'DOI' : `doi:${escape(r.doi)}`}</a>`);
 				if (r.pmid) links.push(`<a href="https://pubmed.ncbi.nlm.nih.gov/${escape(r.pmid)}/">PubMed</a>`);
 				const places = back ? cited.get(r.id) ?? [] : [];
-				const ways = places.map((place, i) => `<a href="#${place}" aria-label="Back to the text, citation ${i + 1} of reference ${numbers.get(r.id)}">${
+				const ways = places.map((place, i) => `<a href="#${place}" aria-label="${
+					escape(words.back).replace('{n}', i + 1).replace('{ref}', numbers.get(r.id))}">${
 					places.length > 1 ? i + 1 : '↩'}</a>`);
 				return `<li id="${at(r.id)}"><span dir="auto">${escape(r.text)}</span>${
 					links.length ? ` <span class="${prefix}links">${links.join(' ')}</span>` : ''}${
-					ways.length ? ` <span class="${prefix}back">${ways.length > 1 ? '<span aria-hidden="true">↩</span> ' : ''}${ways.join(' ')}</span>` : ''}</li>`;
+					ways.length ? ` <span class="${prefix}back"${words.attributes}>${ways.length > 1 ? '<span aria-hidden="true">↩</span> ' : ''}${ways.join(' ')}</span>` : ''}</li>`;
 			}).join('\n')}</ol>`;
 		},
 	};
@@ -154,14 +167,17 @@ ${caption(b)}
  * @param {object} [options]
  * @param {(value: string) => string} [options.escape]  makes text safe to place in the page
  * @param {(file: string) => string|null} [options.fileAddress]  where a figure's picture is
+ * @param {object} [options.words]  as WORDS, in the language of the page
+ * @param {string} [options.own]  attributes saying what language the article's
+ *   words are in, such as ' lang="fr" dir="ltr"'
  * @returns {string} the HTML of the article's body; '' if there is no sound full text
  */
-export function articleBody(fullText, {escape = escapeText, fileAddress} = {}) {
+export function articleBody(fullText, {escape = escapeText, fileAddress, words, own} = {}) {
 	if (!fullText || validateFullText(fullText).length) return '';
-	const made = renderer(fullText, {escape, fileAddress});
+	const made = renderer(fullText, {escape, fileAddress, words, own});
 	const sections = fullText.sections.map((s) => made.section(s)).join('\n');
 	return `<div class="fulltext">
-${sections}
+${made.marked(sections)}
 ${made.acknowledgements()}
 ${made.references()}
 </div>`;
@@ -188,7 +204,7 @@ export const ARTICLE_CSS = `
 .ft-tablefig figcaption{margin-block:0 .6rem}
 .ft-scroll{overflow-x:auto}
 .fulltext table{width:100%;border-collapse:collapse;font:.88rem/1.4 var(--sans);font-variant-numeric:tabular-nums lining-nums;border-block-end:2px solid var(--ink)}
-.fulltext th,.fulltext td{text-align:start;vertical-align:top;padding:.45rem .9rem .45rem 0;border:0;border-block-end:1px solid var(--rule)}
+.fulltext th,.fulltext td{text-align:start;vertical-align:top;padding-block:.45rem;padding-inline:0 .9rem;border:0;border-block-end:1px solid var(--rule)}
 .fulltext thead th{font-weight:650;vertical-align:bottom;border-block-end:1px solid var(--ink)}
 .fulltext thead tr:first-child th{border-block-start:1px solid var(--ink)}
 .fulltext thead tr:not(:last-child) th[colspan]{border-block-end-color:var(--rule)}

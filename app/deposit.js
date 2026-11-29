@@ -1,7 +1,8 @@
 // Files an editor uploads to DOAJ (article XML) and to Crossref (DOI deposit).
 // Both are built from the public record only. Missing facts are reported, never
 // filled in.
-import {nameParts, tidy, abstractParts, doiOf, orcidOf, licenceOf} from './xml/common.js';
+import {nameParts, tidy, abstractParts, keywordsOf, doiOf, orcidOf, licenceOf} from './xml/common.js';
+import {languageOf, translationsOf} from './languages.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all
@@ -37,7 +38,8 @@ function requireBase(base) {
  * DOAJ article XML (schema: https://doaj.org/static/doaj/doajArticles.xsd)
  * @param {object} data journal, articles, notices
  * @param {string} base address of the public website
- * @param {string} language three-letter code, for example "eng"
+ * @param {string} language three-letter code, for example "eng", for the
+ *   articles that record no language of their own
  */
 export function doajXml({journal, articles, notices = []}, base, language = 'eng') {
 	requireBase(base);
@@ -47,8 +49,13 @@ export function doajXml({journal, articles, notices = []}, base, language = 'eng
 	const records = ready.map((a) => {
 		const authors = authorsOf(a);
 		const places = [...new Set(authors.map((x) => x.affiliation).filter(Boolean))];
+		// DOAJ takes the bibliographic code of ISO 639-2; the main language first
+		const main = languageOf(a.language)?.b ?? language;
+		const spoken = [{code: main, title: a.title, abstract: a.abstract, keywords: keywordsOf(a)},
+			...translationsOf(a).map((t) => ({...t, code: t.language.b}))];
+		const each = (write) => spoken.map(write).filter(Boolean).join('\n');
 		return `<record>
-${element('language', language)}
+${element('language', main)}
 ${element('publisher', journal.about?.publisher?.split('\n')[0])}
 ${element('journalTitle', journal.name)}
 ${element('issn', journal.issn)}
@@ -57,15 +64,16 @@ ${element('volume', a.volume)}${element('issue', a.issue)}
 ${element('startPage', a.first_page)}${element('endPage', a.last_page)}
 ${element('doi', a.doi)}
 ${element('publisherRecordId', a.submission_id)}
-${element('title', a.title, ` language="${language}"`)}
+${each((s) => element('title', s.title, ` language="${s.code}"`))}
 <authors>
 ${authors.map((x) => `<author>${element('name', x.name)}${x.affiliation
 		? `<affiliationId>${places.indexOf(x.affiliation) + 1}</affiliationId>` : ''}${x.orcid
 		? element('orcid_id', `https://orcid.org/${x.orcid}`) : ''}</author>`).join('\n')}
 </authors>
 ${places.length ? `<affiliationsList>${places.map((p, i) => element('affiliationName', p, ` affiliationId="${i + 1}"`)).join('')}</affiliationsList>` : ''}
-${element('abstract', a.abstract, ` language="${language}"`)}
+${each((s) => element('abstract', s.abstract, ` language="${s.code}"`))}
 ${element('fullTextUrl', `${base}articles/${a.submission_id}/`, ' format="html"')}
+${each((s) => around('keywords', s.keywords.map((word) => element('keyword', word)).join(''), ` language="${s.code}"`))}
 </record>`;
 	});
 	if (!records.length) throw new Error('there are no articles to send');
@@ -116,10 +124,10 @@ function contributors(authors, say) {
 	return around('contributors', list.join(''));
 }
 
-function abstract(text) {
+function abstract(text, language) {
 	return around('jats:abstract', abstractParts(text).map((p) => (p.label
 		? `<jats:sec>${element('jats:title', p.label)}${element('jats:p', p.text)}</jats:sec>`
-		: element('jats:p', p.text))).join(''));
+		: element('jats:p', p.text))).join(''), language ? ` xml:lang="${language}"` : '');
 }
 
 /** Pages, or the article number (written e0123) */
@@ -230,10 +238,10 @@ export function crossrefXml({journal, articles, notices = [], settings = null, f
 	const issue = (record, published) => (record.volume || record.issue
 		? `<journal_issue>${date('publication_date', published)}${record.volume
 			? `<journal_volume>${element('volume', record.volume)}</journal_volume>` : ''}${element('issue', record.issue)}</journal_issue>` : '');
-	const journalRecord = (record, published, parts) => `<journal>
+	const journalRecord = (record, published, parts, language) => `<journal>
 <journal_metadata>${element('full_title', journal.name)}${element('issn', journal.issn, ' media_type="electronic"')}</journal_metadata>
 ${issue(record, published)}
-<journal_article publication_type="full_text">
+<journal_article publication_type="full_text"${language ? ` language="${language}"` : ''}>
 ${parts.filter(Boolean).join('\n')}
 </journal_article>
 </journal>`;
@@ -251,8 +259,17 @@ ${parts.filter(Boolean).join('\n')}
 		const file = /^[a-z0-9]{1,5}$/.test(a.file_extension ?? '') ? `${page}article.${a.file_extension}` : null;
 		const people = contributors(authorsOf(a), say);
 		if (!people) say('No author is recorded.');
-		const words = abstract(a.abstract);
+		const language = languageOf(a.language)?.code;
+		const added = translationsOf(a);
+		// One abstract for each language, each saying which
+		const words = [abstract(a.abstract, language),
+			...added.map((t) => abstract(t.abstract, t.language.code))].join('');
 		if (!words) say('There is no abstract.');
+		// Its only second title is for a work that is itself a translation
+		if (added.some((t) => t.title)) {
+			say('Titles in added languages are not sent: Crossref’s format has no place for a translation of an article’s title.');
+		}
+		if (added.some((t) => t.keywords.length)) say('Keywords are not part of Crossref’s format and are not sent.');
 		if (!a.volume) say('No volume is recorded.');
 		const own = funders.find((f) => f.submission_id === a.submission_id)?.funders ?? [];
 		if (!own.length) {
@@ -282,7 +299,7 @@ ${parts.filter(Boolean).join('\n')}
 			crossmark('', funding(own) + rights),
 			`<doi_data>${element('doi', doi)}${element('resource', page)}${full}</doi_data>`,
 			list,
-		]));
+		], language));
 		items.push({submission_id: a.submission_id, notice_id: null, doi});
 		keep();
 	}

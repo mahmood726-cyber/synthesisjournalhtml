@@ -108,6 +108,10 @@ manager.
   Reviewers read none of them under any review model. Notes to the editor are
   never published or e-mailed; the corresponding author's address is published
   only if the authors say so.
+- A version's languages (the main one, and titles, abstracts and keywords in
+  others) are read as its title and abstract are: authors, the paper's editors
+  once sent, and reviewers of that version. Authors save them while they may
+  change the paper; editors may correct them until publication.
 - Reviewer expertise is read by staff and its owner. Suggestions are ranked on the
   editor's screen from records that editor can already read.
 - A manuscript number (abbreviation, year, place in that year) is given when first
@@ -153,7 +157,9 @@ manager.
 - Linking a co-author's account to a paper (needs a verified e-mail).
 - Sending to Crossref has only met stand-ins (`docs/crossref.md`). DOAJ files
   are built for upload by hand.
-  JATS, HTML full text, translations, copyediting stages.
+  JATS, HTML full text, translation of full texts (titles, abstracts and
+  keywords in further languages are covered: `docs/languages.md`), copyediting
+  stages.
 - Importing reviews, user accounts or unpublished submissions. Import was tried
   on small test journals made with OJS 3.3, 3.4 and 3.5, not on a large one. Old
   links to file downloads are not redirected, only article pages, and only if the

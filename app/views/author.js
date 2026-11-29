@@ -2,6 +2,7 @@ import {h, field, track, statusMark, empty, day, NEXT, turn, goTo, step} from '.
 import {fileList, addFile, readFile, KIND, ACCEPT} from './files.js';
 import {classFields} from './classify.js';
 import {discussion} from './discussion.js';
+import {languageFields, languagesFor, languagesView} from './languages.js';
 import {noteFields, latestNotes, notesView} from './notes.js';
 import {statementFields, authorStatementFields, readAuthor, authorsPart, checklistFields, statementList,
 	statementsFor} from './statements.js';
@@ -73,9 +74,13 @@ function partsOf(box, fullName) {
 
 const part = (title, ...fields) => h('div', {class: 'group'}, h('h2', {}, title), fields);
 
+/** Said to authors beside the boxes for further languages */
+const READ_BY = 'Reviewers read them too, so leave out your names.';
+
 export async function newPaper(ctx) {
 	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 	const kind = classFields(sections.filter((x) => x.open));
+	const spoken = languageFields(null, {kept: ctx.savedDraft('new-submission').transLanguage?.length, note: READ_BY});
 	const rows = h('div', {class: 'coauthors'});
 	let draft;
 	const renumber = () => rows.querySelectorAll('legend')
@@ -123,6 +128,7 @@ export async function newPaper(ctx) {
 		const chosen = kind.read(form);
 		// Everything is checked before anything is saved
 		ctx.attempt(async () => {
+			const languages = spoken.empty() ? null : spoken.read();
 			const emails = [ctx.person.email, ...coauthors.map((c) => c.email.trim().toLowerCase())];
 			if (new Set(emails).size !== emails.length) {
 				throw new Error('an e-mail address is listed twice, or a co-author has your own address');
@@ -158,6 +164,7 @@ export async function newPaper(ctx) {
 							orcid: data.getAll('coOrcid')[i], ...names[i + 1]}))])});
 					await ctx.store.rpc('declare_statements', {p_submission: id, p_statements: statements});
 					if (toEditor) await ctx.store.rpc('save_editor_notes', {p_submission: id, ...toEditor});
+					if (languages) await ctx.store.rpc('save_languages', {p_submission: id, ...languages});
 				} catch (error) {
 					error.lead = 'Saved as a draft but not sent.';
 					location.hash = `#/author/${id}`;
@@ -187,7 +194,7 @@ export async function newPaper(ctx) {
 		part('The paper',
 		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto'})),
 		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto'})),
-		kind.view),
+		kind.view, spoken.view),
 		part('Authors', me, rows, add),
 		part('Statements',
 			h('p', {class: 'muted'}, 'These are published with the article. Reviewers do not see them.'),
@@ -202,6 +209,7 @@ export async function newPaper(ctx) {
 	for (let i = 0; i < earlier; i++) addRow();
 	draft = ctx.keepDraft(form, 'new-submission');
 	stated.refresh();
+	spoken.refresh();
 	refreshNames(form);
 	return [h('h1', {}, 'New submission'), form];
 }
@@ -281,7 +289,7 @@ function detailsForm(ctx, paper, authors, statement, current, kept) {
 	return {form, save, draft: () => draft, view: [h('h2', {}, 'Author details and statements'), form]};
 }
 
-function draftEditor(ctx, paper, authors, files, statement, sections, current, kept) {
+function draftEditor(ctx, paper, authors, files, statement, sections, current, kept, said) {
 	const id = paper.id;
 	const upload = (kind, hint) => {
 		const current = files.find((f) => f.kind === kind);
@@ -309,15 +317,30 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 		ctx.attempt(saveKind, {done: 'Saved.'});
 	}}, kind.view, h('button', {type: 'submit', class: 'quiet'}, sections.length ? 'Save section and keywords' : 'Save keywords'));
 	const saveKind = () => ctx.store.rpc('classify', {p_submission: id, ...kind.read(classForm)});
+	const key = `languages.${paper.id}`;
+	const spoken = languageFields(said, {kept: ctx.savedDraft(key).transLanguage?.length, note: READ_BY,
+		action: h('p', {}, h('button', {type: 'submit', class: 'quiet'}, 'Save language details'))});
+	const languageForm = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		ctx.attempt(saveLanguages, {done: 'Saved.'});
+	}}, spoken.view);
+	const languageDraft = ctx.keepDraft(languageForm, key);
+	spoken.refresh();
+	const saveLanguages = async () => {
+		if (!said && spoken.empty()) return;
+		await ctx.store.rpc('save_languages', {p_submission: id, ...spoken.read()});
+		languageDraft.clear();
+	};
 	// Sending saves what is in the boxes first, so nothing typed is left behind
 	const send = () => {
-		if (!classForm.reportValidity() || !details.form.reportValidity()) return;
+		if (!classForm.reportValidity() || !languageForm.reportValidity() || !details.form.reportValidity()) return;
 		ctx.confirm(
 			`Send “${paper.title}” to the journal with these authors: ${authors.map((a) => a.full_name).join(', ')}? You cannot change it after sending.`,
 			'Submit manuscript',
 			() => ctx.attempt(async () => {
 				await details.save();
 				await saveKind();
+				await saveLanguages();
 				await ctx.store.rpc('submit_submission', {p_submission: id});
 			}, {done: 'Submitted.', draft: details.draft()}));
 	};
@@ -325,6 +348,7 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 	return h('section', {},
 		h('h2', {}, sections.length ? 'Section and keywords' : 'Keywords'),
 		classForm,
+		languageForm,
 		h('h2', {}, 'Authors'),
 		h('ul', {class: 'rows'}, authors.map((a) => h('li', {},
 			h('span', {dir: 'auto'}, a.full_name), ` (${a.email}) `,
@@ -341,10 +365,12 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }
 
-function revisionForm(ctx, paper, authors, statement, sections, current, kept) {
+function revisionForm(ctx, paper, authors, statement, sections, current, kept, said) {
 	const id = paper.id;
 	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
 	const key = detailsKey('revision', paper, authors);
+	const spoken = languageFields(said, {kept: ctx.savedDraft(key).transLanguage?.length,
+		note: `${READ_BY} If you change the title or abstract, change these to match.`});
 	const details = detailFields(ctx, authors, statement, current, key);
 	// Who is suggested and opposed stays; a cover letter belongs to one version
 	const notes = noteFields(latestNotes(kept),
@@ -364,6 +390,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept) {
 			const statements = details.statements(form);
 			const listed = details.details(data);
 			const toEditor = notes.read();
+			const languages = said || !spoken.empty() ? spoken.read() : null;
 			ctx.confirm(`Send the revised version of \u201c${data.get('title')}\u201d with ${files[0].name} and ${files[1].name}? You cannot change it after sending.`,
 				'Send revised version',
 				() => ctx.attempt(async () => {
@@ -371,6 +398,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept) {
 					await addFile(ctx.store, id, 'anonymised_manuscript', files[1]);
 					await ctx.store.rpc('declare_statements', {p_submission: id, p_statements: statements});
 					await ctx.store.rpc('save_editor_notes', {p_submission: id, ...toEditor});
+					if (languages) await ctx.store.rpc('save_languages', {p_submission: id, ...languages});
 					await ctx.store.rpc('submit_revision', {p_submission: id, p_title: data.get('title'),
 						p_abstract: data.get('abstract'), p_response: data.get('response'),
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
@@ -383,6 +411,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept) {
 		field('Your reply to the editor and reviewers', h('textarea', {name: 'response', rows: 8, required: true, maxlength: 50000, dir: 'auto'}),
 			'Reviewers read this too, so leave out your names. Say what you changed.'),
 		kind.view,
+		spoken.view,
 		details.view,
 		field('Revised manuscript', fileInput('manuscript'), FILE_HINT),
 		field('Revised manuscript with names removed', fileInput('anonymised'), BLIND_HINT),
@@ -390,6 +419,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept) {
 		h('button', {type: 'submit'}, 'Check and send revision'));
 	draft = ctx.keepDraft(form, key);
 	details.refresh(form);
+	spoken.refresh();
 	return [h('h2', {}, 'Send your revised version'), form];
 }
 
@@ -402,6 +432,7 @@ export async function authorPaper(ctx, id) {
 	if (!paper) return [h('h1', {}, 'Manuscript not found'), h('a', {href: '#/author'}, 'Back to your manuscripts')];
 	const [statement] = await ctx.store.select('statements', {submission_id: id});
 	const replies = await ctx.store.select('revisions', {submission_id: id});
+	const languages = await ctx.store.select('manuscript_languages', {submission_id: id});
 	const [authors, files, feedback, declared, kept] = await Promise.all([
 		ctx.store.select('submission_authors', {submission_id: id}),
 		ctx.store.select('files', {submission_id: id}),
@@ -431,11 +462,12 @@ export async function authorPaper(ctx, id) {
 		return [top, reference, h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
 			draftEditor(ctx, paper, authors, files, statement,
 				await ctx.store.select('sections', {journal_id: ctx.journal.id}),
-				statementsFor(declared, paper.round), kept)];
+				statementsFor(declared, paper.round), kept, languagesFor(languages, paper.round))];
 	}
 	const work = [
 		h('p', {class: 'by', dir: 'auto'}, authors.map((a) => a.full_name).join(', ')),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
+		languagesView(languagesFor(languages, paper.round)),
 		h('details', {}, h('summary', {}, 'The statements you sent'),
 			statementList(statementsFor(declared, paper.round), authors)),
 		notesView(kept.filter((n) => n.round <= paper.round))
@@ -451,7 +483,9 @@ export async function authorPaper(ctx, id) {
 		// What to change comes first; the form to send it follows
 		// Starts from what was saved for the new version, or what went with the last
 		revising && h('div', {id: 'revise'}, revisionForm(ctx, paper, authors, statement,
-			await ctx.store.select('sections', {journal_id: ctx.journal.id}), statementsFor(declared), kept)),
+			await ctx.store.select('sections', {journal_id: ctx.journal.id}), statementsFor(declared), kept,
+			// What was saved for the new version, or what went with the last
+			languagesFor(languages))),
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),

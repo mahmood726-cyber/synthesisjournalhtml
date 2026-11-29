@@ -77,7 +77,7 @@ p{margin-block:0 1rem}
 .current h2{margin:0 0 .25rem;font:600 1rem/1.5 var(--sans)}
 .issue-name{font:700 clamp(1.6rem,3.5vw,2.4rem)/1.2 var(--serif);margin:0 0 .25rem;text-wrap:balance}
 .in-issue ul{list-style:none;display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0 0;padding:0;font:.92rem/1.4 var(--sans)}
-.in-issue a{display:inline-flex;gap:.55rem;align-items:center;background:var(--paper);border:1px solid var(--rule);border-radius:2rem;padding:.4rem .5rem .4rem 1rem;text-decoration:none;color:var(--ink)}
+.in-issue a{display:inline-flex;gap:.55rem;align-items:center;background:var(--paper);border:1px solid var(--rule);border-radius:2rem;padding-block:.4rem;padding-inline:1rem .5rem;text-decoration:none;color:var(--ink)}
 .in-issue a:hover{border-color:var(--deep);color:var(--deep)}
 .in-issue span{min-width:1.6rem;text-align:center;background:var(--mist);color:var(--deep);font-weight:700;border-radius:1rem;padding-inline:.35rem}
 .shelf{list-style:none;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(11rem,13rem);justify-content:start;gap:1.75rem;overflow-x:auto;scroll-snap-type:x proximity;margin:0;padding:.5rem .25rem 1.75rem}
@@ -167,7 +167,22 @@ p{margin-block:0 1rem}
 .foot::before{content:"";flex-basis:100%;border-block-start:1px solid var(--rule);margin-block:0 .75rem}
 .foot p{margin:0}
 
-@media (max-width:40rem){body{font-size:1.06rem}.route{flex-direction:column;gap:.9rem}.route li{padding:0 0 0 1.6rem}.route li::before{inset:.9rem auto -1.1rem .4rem;width:2px;height:auto}.route li::after{inset-block-start:.15rem}}
+@media (max-width:40rem){body{font-size:1.06rem}.route{flex-direction:column;gap:.9rem}.route li{padding-block:0;padding-inline:1.6rem 0}.route li::before{inset-block:.9rem -1.1rem;inset-inline:.4rem auto;width:2px;height:auto}.route li::after{inset-block-start:.15rem}}
+
+/* Titles and abstracts in further languages, and right-to-left scripts */
+.translated h3{font-size:1.2rem;margin-block:0 .6rem}
+.translated .keywords{margin-block-end:1rem}
+.translated .keywords li{background:var(--paper)}
+/* Joined scripts are pulled apart by letter spacing */
+[dir=rtl] :is(h1,h2,h3,.name),:is(h1,h2,h3)[dir=rtl],:lang(ar),:lang(fa),:lang(ur),:lang(ps){letter-spacing:0!important}
+/* Covers are drawn from left to right, whatever the page around them */
+.cover{direction:ltr}
+/* A letter shape for Arabic script where the book serifs have none, and more room */
+:lang(ar),:lang(fa),:lang(ur),:lang(ps){--serif:Constantia,Cambria,"Noto Naskh Arabic","Geeza Pro","Segoe UI",Tahoma,serif}
+.translated:lang(ar),.translated:lang(fa),.translated:lang(ur),.translated:lang(ps){font-family:var(--serif)}
+body:lang(ar),.translated[dir=rtl]{line-height:1.85}
+/* On a right-to-left page, short facts stay on the reading side whatever their language */
+html[dir=rtl] :is(.declarations dd,.affiliations li,.facts p),.fulltext div[dir=rtl] :is(th,td){text-align:right}
 @media print{
   :root{--paper:#fff;--ink:#000;--soft:#333;--deep:#000;--mist:#fff;--rule:#999;--bright:#555}
   body{font-size:10.5pt;line-height:1.4}.top nav,.contents,.actions,.skip,.foot nav,.pager,.shelf{display:none}.band{background:none;color:#000}.band a{color:#000}

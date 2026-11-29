@@ -2,6 +2,7 @@ import {h, field, due, day, empty, goTo, step, daysLeft, RECOMMENDATION} from '.
 import {fileList} from './files.js';
 import {questionFields, answerList} from './questions.js';
 import {expertiseForm} from './finding.js';
+import {languagesFor, languagesView} from './languages.js';
 
 async function myAssignments({store}) {
 	const [mine, rounds] = await Promise.all([
@@ -73,6 +74,7 @@ export async function reviewOne(ctx, id) {
 	const replies = await ctx.store.select('revisions', {submission_id: a.submission_id});
 	const hidden = ctx.journal.review_model === 'double_anonymous';
 	const asked = questionFields(await ctx.store.select('review_questions', {journal_id: ctx.journal.id}));
+	const said = languagesFor(await ctx.store.select('manuscript_languages', {submission_id: a.submission_id}), a.round);
 	const names = !hidden && (a.open || a.status === 'submitted')
 		? await ctx.store.rpc('author_names', {p_submission: a.submission_id}) : [];
 
@@ -112,6 +114,7 @@ export async function reviewOne(ctx, id) {
 		hidden && h('p', {class: 'muted'}, 'The authors’ names are hidden from you.'),
 		names.length > 0 && h('p', {class: 'by', dir: 'auto'}, `By ${names.map((n) => n.author_names ?? n).join(', ')}`),
 		h('p', {class: 'prose', dir: 'auto'}, a.paper.abstract),
+		languagesView(said),
 		replies.filter((r) => r.round <= a.round).sort((x, y) => y.round - x.round).map((r) => [
 			h('h2', {}, `The authors\u2019 reply with version ${r.round}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),

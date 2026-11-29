@@ -2,6 +2,7 @@
 // A name is written "family, given" only where both are recorded; otherwise as
 // the journal holds it: which part is the family name is not guessed.
 import {authorsOf, nameParts} from './xml/common.js';
+import {languageOf} from './languages.js';
 const line = (value) => String(value ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim();
 
 const author = (record) => {
@@ -25,6 +26,7 @@ export function ris(journal, article, address) {
 		['DA', date.replaceAll('-', '/')],
 		['DO', article.doi],
 		['SN', journal.issn],
+		['LA', languageOf(article.language)?.code],
 		...(article.keywords ?? []).map((word) => ['KW', word]),
 		['AB', article.abstract],
 		['UR', address],

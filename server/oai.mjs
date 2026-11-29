@@ -2,6 +2,7 @@
 // libraries and indexes collect a journal's article records. Built from what a
 // visitor may read.
 import {makeVerbs} from '../app/sql-verbs.js';
+import {languageOf, translationsOf} from '../app/languages.js';
 
 const PAGE = 100;
 const DATE = /^\d{4}-\d\d-\d\d$/;
@@ -10,7 +11,8 @@ const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all
 	.replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, '')
 	.replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'})[c]);
-const element = (name, value) => (value ? `<${name}>${escape(value)}</${name}>` : '');
+const element = (name, value, language) => (value
+	? `<${name}${language ? ` xml:lang="${language}"` : ''}>${escape(value)}</${name}>` : '');
 const day = (value) => new Date(value).toISOString().slice(0, 10);
 
 class Problem extends Error {
@@ -75,11 +77,21 @@ export function oai({data, base}) {
 			const where = [journal.name, article.volume && `vol. ${article.volume}`, article.issue && `no. ${article.issue}`,
 				article.first_page && `pp. ${article.first_page}${article.last_page ? `-${article.last_page}` : ''}`]
 				.filter(Boolean).join(', ');
+			const main = languageOf(article.language)?.code;
+			const added = translationsOf(article);
+			/** The same words in each further language, each saying which */
+			const also = (name, key) => added.map((t) => [t[key]].flat()
+				.map((value) => element(name, value, t.language.code)).join('')).join('');
 			return `<record>${header(article)}<metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd">`
-				+ element('dc:title', retracted ? `Retracted: ${article.title}` : article.title)
+				+ element('dc:title', retracted ? `Retracted: ${article.title}` : article.title, main)
+				// A retracted article's other titles are left out, so that none reads as in good standing
+				+ (retracted ? '' : also('dc:title', 'title'))
 				+ article.authors.map((a) => element('dc:creator', a)).join('')
-				+ (article.keywords ?? []).map((k) => element('dc:subject', k)).join('')
-				+ element('dc:description', article.abstract)
+				+ (article.keywords ?? []).map((k) => element('dc:subject', k, main)).join('')
+				+ also('dc:subject', 'keywords')
+				+ element('dc:description', article.abstract, main) + also('dc:description', 'abstract')
+				// ISO 639-3, as repository guidelines ask
+				+ element('dc:language', languageOf(article.language)?.t)
 				+ element('dc:publisher', journal.about?.publisher?.split('\n')[0])
 				+ element('dc:date', day(article.published_at))
 				+ element('dc:type', 'info:eu-repo/semantics/article')

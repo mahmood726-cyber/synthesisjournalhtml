@@ -5,6 +5,7 @@
 import {escape, tidy, element, holding, dateParts, paragraphsOf, abstractParts, keywordsOf, authorsOf,
 	nameParts, doiOf, orcidOf, issnOf, publisherOf, kindOf, licenceOf, packageName, SAY} from './common.js';
 import {rolesOf, creditAddress, CREDIT_VOCABULARY, trialAddress} from '../statements.js';
+import {languageOf, translationsOf} from '../languages.js';
 
 export const PUBLIC_ID = '-//NLM//DTD JATS (Z39.96) Journal Publishing DTD v1.3 20210610//EN';
 const DOCTYPE = `<!DOCTYPE article PUBLIC "${PUBLIC_ID}" "JATS-journalpublishing1-3.dtd">`;
@@ -173,15 +174,33 @@ function permissions({licence, holder, statement, date}, say) {
 	]);
 }
 
+const abstractBlocks = (text) => abstractParts(text).map((p) => (p.label
+	? element('sec', element('title', escape(p.label)) + element('p', escape(p.text)))
+	: element('p', escape(p.text))));
+
 function abstractXml(text, say) {
-	const parts = abstractParts(text);
+	const parts = abstractBlocks(text);
 	if (!parts.length) {
 		say(SAY.noAbstract);
 		return '';
 	}
-	return block('abstract', parts.map((p) => (p.label
-		? element('sec', element('title', escape(p.label)) + element('p', escape(p.text)))
-		: element('p', escape(p.text)))));
+	return block('abstract', parts);
+}
+
+/** The title, with those recorded in further languages beside it */
+function titleXml(article, added) {
+	return block('title-group', [element('article-title', escape(tidy(article.title))),
+		added.filter((t) => t.title).map((t) => block('trans-title-group', [holding('trans-title', t.title)],
+			{'xml:lang': t.language.code}))]);
+}
+
+/** Keywords: one group for each language, each saying which where there are several */
+function keywordsXml(article, keywords, added) {
+	const group = (words, language) => block('kwd-group', words.map((word) => holding('kwd', word)),
+		{'kwd-group-type': 'author', 'xml:lang': language});
+	const others = added.filter((t) => t.keywords.length);
+	return [keywords.length && group(keywords, others.length ? languageOf(article.language)?.code : null),
+		others.map((t) => group(t.keywords, t.language.code))];
 }
 
 /** Turns the full text into the body and reference list; anything unsound is reported */
@@ -372,8 +391,8 @@ export const figuresOf = (fullText) => (fullText?.sections ?? [])
 
 /**
  * @param {object} data
- * @param {object} data.journal  the journal record; `copyright_holder` and
- *   `language` are used if given
+ * @param {object} data.journal  the journal record; `copyright_holder` is used if
+ *   given, and `language` for an article that records none
  * @param {object} data.article  the public record
  * @param {object} [data.fullText]  see docs/fulltext-model.md
  * @param {object[]} [data.notices]  the article's corrections and retractions
@@ -400,6 +419,9 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 	const funding = paragraphsOf(article.funding).join(' ');
 	if (!funding) say(SAY.noFunding);
 
+	// What the article records comes before what was said for the whole journal
+	const language = languageOf(article.language)?.code ?? journal.language;
+	const added = translationsOf(article);
 	const journalXml = journalMeta(journal, say);
 	const history = [['received', article.received_on], ['accepted', article.accepted_on]]
 		.map(([type, value]) => [type, dateParts(value)]).filter(([, date]) => date)
@@ -409,7 +431,7 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 		holding('article-id', doiOf(article.doi), {'pub-id-type': 'doi'}),
 		tidy(article.section) && block('article-categories', [
 			block('subj-group', [holding('subject', article.section)], {'subj-group-type': 'heading'})]),
-		block('title-group', [element('article-title', escape(tidy(article.title)))]),
+		titleXml(article, added),
 		contributors(article, say),
 		publicationDate(article.published_at, say),
 		place(article, say),
@@ -418,7 +440,8 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 			statement: article.copyright_statement, date: article.published_at}, say),
 		trialXml(article.trial),
 		abstractXml(article.abstract, say),
-		keywords.length && block('kwd-group', keywords.map((word) => holding('kwd', word)), {'kwd-group-type': 'author'}),
+		added.map((t) => block('trans-abstract', abstractBlocks(t.abstract), {'xml:lang': t.language.code})),
+		keywordsXml(article, keywords, added),
 		fundingXml(article, funding),
 	]);
 
@@ -444,8 +467,7 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 	}
 
 	return {
-		xml: whole({type: kind.jats, front: block('front', [journalXml, meta]), body: text.body, back,
-			language: journal.language}),
+		xml: whole({type: kind.jats, front: block('front', [journalXml, meta]), body: text.body, back, language}),
 		problems: [...problems],
 	};
 }

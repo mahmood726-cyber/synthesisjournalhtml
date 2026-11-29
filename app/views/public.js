@@ -4,6 +4,8 @@ import {issuesOf, issueName} from '../issues.js';
 import {ris} from '../cite.js';
 import {declarationsOf} from '../statements.js';
 import {TYPES} from './files.js';
+import {languagesView} from './languages.js';
+import {languageOf} from '../languages.js';
 
 export async function journalHome({store, journal}) {
 	const [articles, notices, notes] = await Promise.all([
@@ -80,7 +82,8 @@ export async function articlePage(ctx, id) {
 	return [h('article', {class: 'reading'},
 		h('p', {}, h('a', {href: '#/'}, ctx.journal.name)),
 		article.section && h('p', {class: 'muted', dir: 'auto'}, article.section),
-		h('h1', {class: 'title', dir: 'auto'}, retracted ? `Retracted: ${article.title}` : article.title),
+		h('h1', {class: 'title', dir: 'auto', lang: languageOf(article.language)?.code},
+			retracted ? `Retracted: ${article.title}` : article.title),
 		notices.map((n) => h('div', {class: n.kind === 'retraction' ? 'alert' : 'note'},
 			h('h2', {}, `${n.kind === 'retraction' ? 'Retraction' : 'Correction'}, ${day(n.published_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, n.body))),
@@ -94,9 +97,10 @@ export async function articlePage(ctx, id) {
 			stops.map(([label, when]) => h('li', {}, h('strong', {}, label), day(when)))),
 		article.imported && h('p', {class: 'muted'}, 'Imported from the journal’s earlier system.'),
 		article.abstract && h('section', {class: 'abstract'}, h('h2', {}, 'Abstract'),
-			h('p', {class: 'prose', dir: 'auto'}, article.abstract)),
+			h('p', {class: 'prose', dir: 'auto', lang: languageOf(article.language)?.code}, article.abstract)),
 		article.keywords?.length > 0 && [h('h2', {}, 'Keywords'),
 			h('p', {class: 'prose', dir: 'auto'}, article.keywords.join(', '))],
+		languagesView(article, {published: true}),
 		declarationsOf(article).map(({title, lines, link, email}) => [h('h2', {}, title),
 			lines.length > 0 && h('p', {class: 'prose', dir: 'auto'}, lines.join('\n')),
 			link && h('p', {}, h('a', {href: link.address, rel: 'noopener'}, link.text)),

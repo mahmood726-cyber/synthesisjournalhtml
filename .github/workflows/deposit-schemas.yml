@@ -3,9 +3,9 @@ name: deposit-schemas
 # services publish
 on:
   push:
-    paths: ['app/deposit.js', 'app/xml/**', 'app/statements.js', 'server/oai.mjs', 'tests/deposit.test.mjs',
-      'tests/features.test.mjs', 'tests/xml.test.mjs', 'tests/crossref.test.mjs', 'tests/editorial.test.mjs',
-      '.github/workflows/deposit-schemas.yml']
+    paths: ['app/deposit.js', 'app/xml/**', 'app/statements.js', 'app/languages.js', 'server/oai.mjs',
+      'tests/deposit.test.mjs', 'tests/features.test.mjs', 'tests/xml.test.mjs', 'tests/crossref.test.mjs',
+      'tests/editorial.test.mjs', 'tests/languages.test.mjs', '.github/workflows/deposit-schemas.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,7 @@ jobs:
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/xml.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/crossref.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/editorial.test.mjs
+          XML_OUT="$RUNNER_TEMP/xml" node --test tests/languages.test.mjs
       - name: Fetch the official schemas
         run: |
           cd "$RUNNER_TEMP"
@@ -57,9 +58,12 @@ jobs:
           doaj=$(find doaj -name doajArticles.xsd | head -n 1)
           test -n "$doaj"
           xmllint --noout --schema "$doaj" xml/doaj.xml
+          # Titles, abstracts and keywords in several languages
+          xmllint --noout --schema "$doaj" xml/doaj-languages.xml
           # Deposits: a full article, a correction, a retraction and a journal
           # without Crossmark must all be among them
-          for f in crossref crossref-full crossref-correction crossref-retraction crossref-nocrossmark; do
+          for f in crossref crossref-full crossref-correction crossref-retraction crossref-nocrossmark \
+            crossref-languages; do
             test -s "xml/$f.xml"
           done
           for f in xml/crossref*.xml; do
@@ -83,7 +87,8 @@ jobs:
             <import namespace="http://www.openarchives.org/OAI/2.0/oai_dc/" schemaLocation="oai_dc.xsd"/>
           </schema>
           END
-          xmllint --noout --schema both.xsd xml/oai-identify.xml xml/oai-records.xml xml/oai-error.xml
+          xmllint --noout --schema both.xsd xml/oai-identify.xml xml/oai-records.xml xml/oai-error.xml \
+            xml/oai-languages.xml
 
       # Article XML: JATS Journal Publishing 1.3 (the version with MathML 2, whose
       # public identifier the files name) and PubMed's ArticleSet
@@ -113,7 +118,8 @@ jobs:
           # Full text, none, and corrections and retractions with and without
           # their own details must all be among them
           for f in jats-full jats-nofulltext jats-correction jats-retraction jats-correction-complete \
-            jats-retraction-complete pubmed-full; do test -s "xml/$f.xml"; done
+            jats-retraction-complete pubmed-full jats-full-languages jats-full-languages-french \
+            pubmed-languages; do test -s "xml/$f.xml"; done
           xmllint --noout --nonet --dtdvalid jats/JATS-Publishing-1-3-MathML2-DTD/JATS-journalpublishing1-3.dtd "${jats[@]}"
           xmllint --noout --nonet --dtdvalid pubmed/PubMed.dtd "${pubmed[@]}"
 

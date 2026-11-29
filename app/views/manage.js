@@ -4,6 +4,8 @@ import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
 import {COLOURS, COVERS, colourOf, coverOf} from '../site-theme.js';
 import {doajXml, crossrefXml} from '../deposit.js';
 import {expertiseForm} from './finding.js';
+import {SITE_LANGUAGES} from '../site-labels.js';
+import {languageOf} from '../languages.js';
 
 const GROUPS = [
 	['Daily work', [['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
@@ -226,7 +228,7 @@ export async function journalPage(ctx) {
 			p_contact: data.get('contact'),
 			// What other screens keep here, such as adopted policies, stays
 			p_about: JSON.stringify(Object.fromEntries(Object.entries({...journal.about,
-				...Object.fromEntries([...ABOUT, ['colour'], ['cover'], ['copyright_holder'], ['abbreviation']]
+				...Object.fromEntries([...ABOUT, ['colour'], ['cover'], ['copyright_holder'], ['abbreviation'], ['site_language']]
 					.map(([key]) => [key, data.get(key).trim()]))})
 				.filter(([, value]) => value)))}), {done: 'Journal details saved.', draft});
 	}},
@@ -245,6 +247,11 @@ export async function journalPage(ctx) {
 		field('Issue covers', h('select', {name: 'cover'},
 			Object.entries(COVERS).map(([value, label]) => h('option', {value, selected: value === coverOf(journal)}, label))),
 			'Drawn automatically for each issue.'),
+		field('Language of the public website’s own labels', h('select', {name: 'site_language'},
+			SITE_LANGUAGES.map(([value, own]) => h('option',
+				{value, selected: value === (journal.about?.site_language || 'en')},
+				value === 'en' ? own : `${languageOf(value)?.name} (${own})`))),
+			'Headings and buttons only. What you and your authors wrote, the built-in policies and the words drawn on covers are not translated. The French, Portuguese and Arabic wording was written by an AI system and no speaker has checked it.'),
 		ABOUT.map(([key, label]) => field(label,
 			h('textarea', {name: key, rows: ['board', 'guidelines'].includes(key) ? 6 : 3,
 				maxlength: key === 'guidelines' ? 20000 : 5000, dir: 'auto', value: journal.about?.[key] ?? ''}),

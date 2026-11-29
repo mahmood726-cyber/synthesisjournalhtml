@@ -108,12 +108,12 @@ const escape = (value) => String(value ?? '').replace(/[&<>"']/g,
  * record is escaped here, and the only links are to a trial registry and to the
  * corresponding author's address.
  */
-export function declarationsHtml(article) {
-	return declarationsOf(article).map(({title, lines, link, email}) => {
+export function declarationsHtml(article, {heading = (id, title) => title, attributes = ' dir="auto"'} = {}) {
+	return declarationsOf(article).map(({id, title, lines, link, email}) => {
 		const parts = lines.flatMap((line) => line.split('\n')).filter((line) => line.trim()).map(escape);
 		if (link) parts.push(`<a href="${escape(link.address)}">${escape(link.text)}</a>`);
 		if (email) parts.push(`<a href="mailto:${encodeURIComponent(email).replace('%40', '@')}">${escape(email)}</a>`);
-		return `<dt>${escape(title)}</dt><dd dir="auto">${parts.join('<br>')}</dd>`;
+		return `<dt>${escape(heading(id, title))}</dt><dd${attributes}>${parts.join('<br>')}</dd>`;
 	}).join('');
 }
 
