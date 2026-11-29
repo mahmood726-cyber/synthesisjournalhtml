@@ -7,6 +7,8 @@ const KINDS = {
 	invitation: 'Invitation to review', reminder: 'Reminder to a reviewer', decision: 'Decision to authors',
 	revision: 'Revised version received (to the editor)', withdrawal: 'Manuscript withdrawn (to the editor)',
 	discussion: 'New message on a manuscript',
+	proof: 'Proof to check (to authors)', proof_reminder: 'Reminder about a proof (to authors)',
+	proof_answer: 'Proof answered (to the editor)',
 };
 const QUESTION_KINDS = {text: 'Written answer', yesno: 'Yes or no', scale: 'Score from 1 to 5'};
 

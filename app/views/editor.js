@@ -10,6 +10,7 @@ import {suggestionList} from './finding.js';
 import {fillLetter, wordingFor, unfinished} from '../letters.js';
 import {screeningSection, screeningFor} from './screening.js';
 import {tabs} from './manage.js';
+import {newest, proofNeed, proofStep, proofSection, waiting as proofWaiting} from './proofs.js';
 
 const PAGE = 50;
 
@@ -21,7 +22,7 @@ const UNANSWERED_AFTER = 7;
 
 /** What a paper is waiting for the editor to do, most urgent first */
 function needs(s, reviews) {
-	if (s.shown === 'accepted') return {rank: 3, text: 'Ready to publish'};
+	if (s.shown === 'accepted') return proofNeed(s);
 	if (!LIVE.includes(s.status)) return null;
 	const round = reviews.filter((a) => a.round === s.round);
 	const open = round.filter((a) => OPEN.includes(a.status));
@@ -36,11 +37,12 @@ function needs(s, reviews) {
 
 /** The manuscripts this person edits: never their own, never ones they review */
 export async function desk({store, journal}) {
-	const [submissions, authors, assignments, articles] = await Promise.all([
+	const [submissions, authors, assignments, articles, proofs] = await Promise.all([
 		store.select('submissions', {journal_id: journal.id}),
 		store.select('submission_authors'),
 		store.select('review_assignments'),
 		store.select('articles'),
+		store.select('proofs'),
 	]);
 	const own = new Set(authors.filter((a) => a.user_id === store.userId).map((a) => a.submission_id));
 	for (const a of assignments) {
@@ -54,7 +56,8 @@ export async function desk({store, journal}) {
 			const shown = published.has(s.id) ? 'published' : s.status;
 			const names = authors.filter((a) => a.submission_id === s.id)
 				.sort((a, b) => a.position - b.position).map((a) => a.full_name);
-			return {...s, reviews, shown, names, need: needs({...s, shown}, reviews)};
+			const proof = newest(proofs.filter((p) => p.submission_id === s.id));
+			return {...s, reviews, shown, names, proof, need: needs({...s, shown, proof}, reviews)};
 		})
 		.sort((a, b) => (a.need?.rank ?? 9) - (b.need?.rank ?? 9) || a.created_at - b.created_at);
 }
@@ -142,20 +145,19 @@ export async function editorHome(ctx, filter) {
 function whose(paper) {
 	if (paper.need) return 'Your move';
 	if (paper.shown === 'revisions_requested') return 'With the authors';
+	if (paper.shown === 'accepted' && proofWaiting(paper, paper.proof)) return 'With the authors';
 	return LIVE.includes(paper.status) ? 'With reviewers' : null;
 }
 
 /** What the editor can do next on one manuscript */
-function nextStep(paper, unchecked) {
+function nextStep(paper, unchecked, proofStatus) {
 	const jump = (id, label) => h('button', {type: 'button', onclick: () => goTo(id)}, label);
 	const need = paper.need;
 	if (need?.late) {
 		return step(`${need.text}. Give more time, or cancel and ask someone else.`,
 			{urgent: true, action: jump('reviewers', 'See the reviewers')});
 	}
-	if (paper.shown === 'accepted') {
-		return step('Accepted. Upload the final file, then publish.', {action: jump('publish', 'Go to publishing')});
-	}
+	if (paper.shown === 'accepted') return proofStep(paper.proof, proofStatus, jump);
 	if (need?.rank === 2) return step('The reviews are in.', {action: jump('decide', 'Write the decision')});
 	if (need) {
 		return step(unchecked ? `${need.text}. Check it at the desk first.` : `${need.text}.`,
@@ -279,7 +281,7 @@ function classification(ctx, paper, sections) {
 	return form;
 }
 
-function publishForm(ctx, paper, files, fullText, rules) {
+function publishForm(ctx, paper, files, fullText, rules, proofStatus) {
 	const automatic = Boolean(rules?.on_publication);
 	// Only the full text made from the version being published goes out with it
 	const saved = fullText && fullText.round === paper.round;
@@ -300,6 +302,8 @@ function publishForm(ctx, paper, files, fullText, rules) {
 			`Volume ${details.volume || 'none'}, issue ${details.issue || 'none'}, pages ${details.first_page || '?'} to ${details.last_page || '?'}.`,
 			`DOI: ${details.doi || (automatic ? 'given by the journal’s pattern' : 'none')}. Licence: ${details.licence}.`,
 			saved ? 'The saved full text is published with it.' : 'No full text is saved.',
+			proofStatus.approved ? `The authors approved proof ${proofStatus.number}.`
+				: 'The authors have not approved a proof of it as it stands; your reason is recorded.',
 			'These cannot be changed afterwards, except by a public correction.'].join(' ');
 		ctx.confirm(summary, 'Publish article', () => ctx.attempt(() => ctx.store.rpc('publish',
 			{p_submission: paper.id, p_expected_version: paper.version, p_details: JSON.stringify(details)}),
@@ -313,7 +317,13 @@ function publishForm(ctx, paper, files, fullText, rules) {
 		field('DOI (optional)', h('input', {name: 'doi', placeholder: '10.1234/abcd'}),
 			automatic ? `Left empty, the journal gives one under ${rules.prefix}. A DOI is never changed.`
 				: 'A DOI is never changed. It is registered only when it is sent to Crossref.'),
-		field('Licence', h('input', {name: 'licence', required: true, value: 'CC BY 4.0', maxlength: 60})),
+		field('Licence', h('input', {name: 'licence', required: true,
+			value: paper.proof?.content?.licence ?? 'CC BY 4.0', maxlength: 60})),
+		field('Reason for publishing without the authors’ approval', h('textarea', {name: 'proof_reason', rows: 2,
+			maxlength: 1000, dir: 'auto', required: !proofStatus.approved}),
+		proofStatus.approved
+			? `Leave empty: the authors approved proof ${proofStatus.number}. If you change the licence, that approval no longer covers the article and a reason is needed.`
+			: 'Needed because the authors have not approved a proof of the article as it now stands. Recorded in the decision record.'),
 		h('button', {type: 'submit', disabled: !ready}, 'Publish article'));
 	// Kept while a file is uploaded or the page is redrawn
 	draft = ctx.keepDraft(form, `publish.${paper.id}`);
@@ -503,6 +513,11 @@ export async function editorPaper(ctx, id) {
 	const cleaned = h('input', {type: 'file', accept: ACCEPT});
 	const revisable = ['accepted', 'rejected', 'revisions_requested'].includes(paper.status) && paper.shown !== 'published';
 
+	const proofs = await ctx.store.select('proofs', {submission_id: id});
+	// Whether the newest proof still shows the article, which the database works out
+	const proofStatus = paper.shown === 'accepted'
+		? await ctx.store.rpc('proof_status', {p_submission: id}) : null;
+
 	const names = authors.sort((a, b) => a.position - b.position).map((a) => a.full_name).join(', ');
 	const heading = (text, id) => h('h2', {id}, text);
 
@@ -536,7 +551,11 @@ export async function editorPaper(ctx, id) {
 		canInvite && h('section', {id: 'decide'}, heading('Decide'), decisionForm(ctx, paper, received, templates)),
 		paper.status === 'revisions_requested'
 			&& [heading('Close this manuscript'), decisionForm(ctx, paper, received, templates)],
-		paper.shown === 'accepted' && h('div', {id: 'publish'}, publishForm(ctx, paper, files, fullText, doiRules)),
+		paper.shown === 'accepted' && proofSection(ctx, paper, proofs, proofStatus, authors),
+		paper.shown === 'accepted' && h('div', {id: 'publish'},
+			publishForm(ctx, paper, files, fullText, doiRules, proofStatus)),
+		paper.shown === 'published' && proofs.length > 0
+			&& h('p', {}, h('a', {href: `#/editor/${id}/proof`}, 'See the proofs sent to the authors')),
 		paper.shown === 'published' && noticeForm(ctx, paper, notices, article, doiRules),
 		paper.shown === 'published' && fullText
 			&& h('p', {}, h('a', {href: `#/editor/${id}/fulltext`}, 'See the full text and its PDF layout')),
@@ -585,7 +604,7 @@ export async function editorPaper(ctx, id) {
 		paper.manuscript_number && h('p', {class: 'muted'}, `Manuscript ${paper.manuscript_number}`),
 		track(paper.shown),
 		nextStep(paper, canInvite && !screeningFor(screenings, paper.round)
-			&& !paper.reviews.some((a) => a.round === paper.round)),
+			&& !paper.reviews.some((a) => a.round === paper.round), proofStatus),
 		h('div', {class: 'layout'}, h('div', {}, work), h('aside', {class: 'side', 'aria-label': 'Files and details'}, particulars)),
 	];
 }

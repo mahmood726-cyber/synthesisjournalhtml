@@ -136,7 +136,7 @@ const mutations = {
 		'declare who uuid;', 'declare who uuid := app.account(p_email);'),
 	'late files recorded': without('app.record_paper_upload(text,integer,text)',
 		'and app.may_fill(f.id, u.registered_by)'),
-	'late imports recorded': without('app.record_upload(text,integer,text)',
+	'late imports recorded': without('app.record_file_upload(text,integer,text)',
 		'r.user_id = i.registered_by', 'true'),
 	'questions read by anyone': 'create policy weak on public.review_questions for select to authenticated using (true)',
 	'unpublished issues read': 'create policy weak on public.issues for select to anon, authenticated using (true)',
@@ -165,12 +165,36 @@ const mutations = {
 		using (app.is_author(submission_id))`,
 	'unchecked copy accepted': without('public.record_screening(uuid,text,text,text,text,text)',
 		"p_anonymised = 'not_applicable' and", 'false and'),
+	'proofs read by anyone': 'create policy weak on public.proofs for select to authenticated using (true)',
+	'authors read figures unproofed': `create policy weak on public.full_text_figures for select to authenticated
+		using (app.is_author(submission_id))`,
+	'any author answers a proof': without('public.answer_proof(uuid,boolean,text)', 'and p.answerer = auth.uid()'),
+	'changed article approved': without('public.answer_proof(uuid,boolean,text)',
+		`raise exception 'the article has changed since this proof was sent; wait for the editor to send a new one';`,
+		'null;'),
+	'published without a reason': without('public.publish(uuid,integer,jsonb)', 'if app.blank(reason) then',
+		'if false then'),
+	'any approval counts': without('public.publish(uuid,integer,jsonb)',
+		'and p.fingerprint = app.proof_fingerprint(a)'),
+	'proofs survive a decision taken back': 'drop trigger close_proofs on public.submissions',
+	'competing interests not asked': 'drop trigger x_require_interests on public.submissions',
+	'copyright holder replaced': without('public.record_copyright(uuid,text)',
+		`raise exception 'this article already records who holds copyright; that is not changed';`, 'null;'),
+	'unpublished covers read': 'create policy weak on public.issue_covers for select to anon, authenticated using (true)',
+	'draft announcements read': 'create policy weak on public.announcements for select to anon, authenticated using (true)',
+	'anyone fills a cover': `create or replace function app.may_fill_cover(p_path text, p_user uuid) returns boolean
+		language sql stable security definer set search_path = pg_catalog, pg_temp as 'select true'`,
+	'anyone announces': without('public.save_announcement(uuid,uuid,text,text,text,date,text,boolean)',
+		"if app.has_role(p_journal, array['manager', 'editor']) is not true then", 'if false then'),
+	'anyone collects articles': without('public.set_collection(uuid[],text)',
+		'if (app.can_edit(s.id) and app.is_published(s.id)) is not true then', 'if false then'),
 };
 
 // Pass names as arguments to run only those
 const only = process.argv.slice(2);
 const FILES = ['tests/editorial.test.mjs', 'tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs',
-	'tests/hosted.test.mjs', 'tests/mail.test.mjs', 'tests/features.test.mjs', 'tests/crossref.test.mjs'];
+	'tests/hosted.test.mjs', 'tests/mail.test.mjs', 'tests/features.test.mjs', 'tests/crossref.test.mjs',
+	'tests/production.test.mjs', 'tests/presence.test.mjs'];
 
 /** Runs one test file and stops as soon as the answer is known */
 const run = (file, sql) => new Promise((resolve) => {

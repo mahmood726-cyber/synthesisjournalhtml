@@ -118,6 +118,19 @@ manager.
   title is never filled in, because the letter goes to every listed address.
 - The desk check is recorded by the paper's editors, read only by them, and
   written into the decision record.
+- A proof is sent by an editor of an accepted paper: a numbered copy of the
+  article as publication would record it (full text, or else the PDF, with the
+  statements and licence), with a due date. Its authors and the paper's editors
+  read it; reviewers do not. One author account answers, once for each proof: the
+  corresponding author where an account is linked to that name, otherwise the
+  author who submitted. An approval is refused if the article has changed.
+- Publishing without an approval of the article exactly as recorded needs a typed
+  reason, which goes into the decision record. Volume, issue, pages, DOI and date
+  are not part of a proof. Taking a decision back closes its proofs.
+- Competing interests are asked for every version sent. A revision that says
+  nothing new keeps the last statement.
+- The copyright holder of a published article is never changed. Where none was
+  recorded, a manager who may edit the article records it once.
 - Only a manager grants roles; each journal keeps a manager. A manager conflicted
   on a paper that is undecided or awaiting publication cannot change roles, the
   journal's name or contact address, e-mail wording or review questions.
@@ -189,6 +202,25 @@ manager.
   cannot be tested on a single-connection database.
 - The latest fixes (below) have had **no independent review**.
 
+## Proofs and EPUB: limits (added 2026-11-29)
+
+- Co-author accounts are not linked to papers, so in practice the submitting
+  author answers a proof even when someone else is named as corresponding; that
+  person is e-mailed and asked to send corrections to the submitter.
+- An answer cannot be changed. A mistake found after approving goes through the
+  messages, and the editor sends a new proof.
+- Saying whether a proof is still current builds the article again each time the
+  paper's page is opened; lists use a quicker test that treats any later save as a
+  change.
+- A file or picture replaced after a proof was sent is deleted, so the old proof
+  then shows without it.
+- A new migration that adds to the published record changes what a proof covers,
+  and proofs sent before it stop counting.
+- The EPUB has not been run through EPUBCheck or opened in e-reading programs; it
+  is tested for its ZIP layout, well-formed XML, and links that resolve. The
+  server builds it on first request and keeps it in memory until the site changes.
+- None of this was run on a hosted service or independently reviewed.
+
 ## Independent review of step 1 (2026-11-27)
 
 A separate AI reviewer proved these against the first version, now fixed with
@@ -213,6 +245,37 @@ items and the hosted upload's missing second check are addressed by migrations
 the change; the limits left are under "Not covered". These fixes have had **no
 independent review**, were not run on a hosted service, and the new locking
 cannot be tested on a single-connection database.
+
+## Covers, announcements and special collections
+
+Rules the store enforces:
+
+- Only a manager gives an issue a picture, changes its words or removes it. A
+  visitor can read a picture only once it has arrived and something is published
+  in its issue. A replaced picture stays until the new one has arrived.
+- The self-contained server and the hosted upload function accept a still PNG,
+  JPEG or WebP by its bytes, at most 5 MB, at least 400 by 500 pixels, at most
+  6000 on a side and 24 million in all, and from as tall as wide to 1.8 times as
+  tall. SVG is refused.
+- Managers and editors write announcements and calls for papers. Drafts are read
+  by the journal's staff only.
+- Only someone who may edit a published article puts it in a special collection.
+
+On the front page a call or announcement with a closing date shows until that day
+ends (UTC), a call without one until it is changed, and any other announcement
+for 60 days.
+
+Not covered:
+
+- A cover is checked by its headers; the server does not decode or re-encode it,
+  so a damaged picture can be accepted by it (the screen refuses one the browser
+  cannot open) and notes inside the file, such as place and time, are published.
+  A picture turned only by its camera notes is judged by its stored shape.
+- A downloaded website marks closed calls as of the day it was built.
+- Announcements are plain text without links, in one language, and are not sent
+  by e-mail. An article belongs to at most one collection, and a collection has
+  no description of its own.
+- Not tried on a real hosted service.
 
 ## Targets and how they are measured
 

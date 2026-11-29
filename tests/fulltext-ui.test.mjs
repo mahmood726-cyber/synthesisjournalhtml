@@ -126,6 +126,10 @@ test('the print view opens with its layout and pictures, and prints to a PDF', a
 	assert.match(words, /Volume 3/);
 	assert.match(words, /Published 11 June 2026/);
 	assert.match(words, new RegExp(PAPER));
+	// The authors' statements are in the layout before publication, as the web page will show them
+	for (const statement of ['Ethics approval and consent', 'Data availability', 'Competing interests', 'Author contributions']) {
+		assert.ok(words.includes(statement), statement);
+	}
 	pdf = await view.pdf({preferCSSPageSize: true, printBackground: true});
 	const raw = pdf.toString('latin1');
 	assert.ok(raw.startsWith('%PDF-'));
@@ -159,6 +163,7 @@ test('the details carry to publishing, and the PDF is uploaded with the usual co
 	await page.getByLabel('File readers will download').setInputFiles(path.join(work, 'final.pdf'));
 	await page.getByRole('button', {name: 'Upload published file'}).click();
 	await message('File saved.');
+	await page.getByLabel('Reason for publishing without the authors’ approval').fill('A made-up urgent article.');
 	await page.getByRole('button', {name: 'Publish article'}).click();
 	assert.match(await page.locator('#question').innerText(), /The saved full text is published with it/);
 	await page.locator('#yes').click();

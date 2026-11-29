@@ -4,9 +4,12 @@
 import path from 'node:path';
 import {buildSite, articlePath} from '../app/site.js';
 import {TYPES as FILE_TYPES, IMAGE_TYPES} from '../app/filetype.js';
+import {COVER_TYPES} from '../app/cover-image.js';
+import {readPresence} from '../app/presence.js';
 import {makeVerbs} from '../app/sql-verbs.js';
 
-const PAGE_TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+const PAGE_TYPES = {'.epub': 'application/epub+zip',
+	'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
 	'.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
 	'.bib': 'application/x-bibtex; charset=utf-8',
 	'.json': 'application/vnd.citationstyles.csl+json; charset=utf-8'};
@@ -15,6 +18,8 @@ const POLICY = "default-src 'none'; style-src 'self'; img-src 'self' data:; base
 
 export function publicSite({data, store, base}) {
 	let built = null;
+	// The day the pages were made: a call for papers closes when the day changes
+	let made = '';
 
 	async function build() {
 		// Read exactly as a visitor, so nothing private can reach these pages
@@ -30,7 +35,9 @@ export function publicSite({data, store, base}) {
 		// The pictures of each article's figures, by the names its full text gives them
 		const figures = new Map(articles.map((a) => [a.submission_id,
 			new Map(Object.entries(a.figure_places ?? {}).map(([name, place]) => [name, {place}]))]));
-		const pages = buildSite({journal, articles, notices, issues, files, figures}, base());
+		const own = await readPresence(select, journal.id);
+		const coverFiles = new Map(own.covers.map((c) => [c.storage_path, {place: c.storage_path}]));
+		const pages = buildSite({journal, articles, notices, issues, files, figures, coverFiles, ...own}, base());
 		// Each lies beside its article's page
 		for (const article of articles) {
 			for (const [name, content] of figures.get(article.submission_id)) {
@@ -42,12 +49,32 @@ export function publicSite({data, store, base}) {
 			[name, typeof content === 'string' ? Buffer.from(content) : content]));
 	}
 
+	/** A book is made when first asked for, from the pictures as stored, and kept */
+	function book(entry) {
+		entry.made ??= (async () => {
+			const files = new Map();
+			for (const [name, {place}] of entry.pictures) {
+				const parts = [];
+				for await (const part of (await store.download(null, place)).open()) parts.push(part);
+				files.set(name, new Uint8Array(Buffer.concat(parts)));
+			}
+			return Buffer.from(entry.make(files));
+		})().catch((error) => {
+			entry.made = null;
+			throw error;
+		});
+		return entry.made;
+	}
+
 	return {
 		changed() {
 			built = null;
 		},
 		/** One page or file of the public journal, or null */
 		async get(address) {
+			const today = new Date().toISOString().slice(0, 10);
+			if (made !== today) built = null;
+			made = today;
 			built ??= build().catch((error) => {
 				built = null;
 				throw error;
@@ -60,8 +87,12 @@ export function publicSite({data, store, base}) {
 			// What to count: an article page seen, or its file taken
 			const article = /^articles\/([0-9a-f-]{36})\/(index\.html|article\.[a-z]+)$/.exec(name);
 			const count = article && {id: article[1], kind: article[2] === 'index.html' ? 'views' : 'downloads'};
+			if (extension === '.epub') {
+				return {count, content: content.make ? await book(content) : content, type: PAGE_TYPES['.epub'],
+					headers: {'Content-Security-Policy': POLICY, 'Content-Disposition': 'attachment'}};
+			}
 			if (content.place) {
-				const picture = IMAGE_TYPES[extension.slice(1)];
+				const picture = IMAGE_TYPES[extension.slice(1)] ?? COVER_TYPES[extension.slice(1)];
 				return {count, content: await store.download(null, content.place),
 					type: picture ?? FILE_TYPES[extension.slice(1)],
 					headers: {'Content-Security-Policy': POLICY,

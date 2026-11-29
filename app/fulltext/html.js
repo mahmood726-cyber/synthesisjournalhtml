@@ -23,13 +23,25 @@ export const doiAddress = (doi) => `https://doi.org/${encodeURIComponent(doi).re
 
 const stopped = (label) => (/[.:!?]$/.test(label) ? label : `${label}.`);
 
+/**
+ * Names for the anchors the page makes itself, kept apart from those the full
+ * text brings: a section may be called "references" or "c1", and an id must not
+ * be used twice. A hyphen cannot appear in an id of the full text.
+ */
+function anchors(fullText) {
+	const taken = new Set([...fullText.sections, ...fullText.sections.flatMap((s) => s.blocks), ...fullText.references]
+		.map((part) => part.id).filter(Boolean));
+	return (name) => (taken.has(name) ? `${name}-own` : name);
+}
+
 /** The headings a reader can jump to: [id, words] */
 export function contentsOf(fullText, {prefix = 'ft-'} = {}) {
 	if (!fullText || validateFullText(fullText).length) return [];
+	const own = anchors(fullText);
 	return [
 		...fullText.sections.filter((s) => s.level === 1 && s.title).map((s) => [`${prefix}${s.id}`, s.title]),
-		...(fullText.acknowledgements ? [[`${prefix}acknowledgements`, 'Acknowledgements']] : []),
-		...(fullText.references.length ? [[`${prefix}references`, 'References']] : []),
+		...(fullText.acknowledgements ? [[`${prefix}${own('acknowledgements')}`, 'Acknowledgements']] : []),
+		...(fullText.references.length ? [[`${prefix}${own('references')}`, 'References']] : []),
 	];
 }
 
@@ -38,7 +50,8 @@ export function contentsOf(fullText, {prefix = 'ft-'} = {}) {
  * must already have passed validateFullText.
  */
 export function renderer(fullText, {escape = escapeText, fileAddress = () => null, prefix = 'ft-',
-	classOf = () => '', lazy = true} = {}) {
+	classOf = () => '', lazy = true, xml = false} = {}) {
+	const own = anchors(fullText);
 	const numbers = referenceNumbers(fullText);
 	const names = labels(fullText);
 	// Where each reference is cited, for the way back
@@ -48,7 +61,7 @@ export function renderer(fullText, {escape = escapeText, fileAddress = () => nul
 
 	function citation(ids) {
 		citations += 1;
-		const here = `${prefix}c${citations}`;
+		const here = `${prefix}${own(`c${citations}`)}`;
 		const chosen = ids.filter((id) => numbers.has(id));
 		for (const id of chosen) {
 			if (!cited.has(id)) cited.set(id, []);
@@ -109,7 +122,7 @@ ${b.notes.length ? `<p class="${prefix}notes" dir="auto">${inline(b.notes)}</p>`
 			const address = b.file && FIGURE_FILE.test(b.file) ? fileAddress(b.file) : null;
 			const size = b.width && b.height ? ` width="${Number(b.width)}" height="${Number(b.height)}"` : '';
 			const image = address
-				? `<img src="${escape(address)}" alt="${escape(b.alt)}"${size}${lazy ? ' loading="lazy" decoding="async"' : ''}>`
+				? `<img src="${escape(address)}" alt="${escape(b.alt)}"${size}${lazy ? ' loading="lazy" decoding="async"' : ''}${xml ? '/' : ''}>`
 				: `<p class="${prefix}missing">The picture is not available.${b.alt ? ` It was described as: ${escape(b.alt)}` : ''}</p>`;
 			return `<figure class="${prefix}figure${classOf(b)}" id="${at(b.id)}">
 ${image}
@@ -129,12 +142,12 @@ ${caption(b)}
 			return `${heading}${section.blocks.map((b) => blocks[b.type](b)).join('\n')}`;
 		},
 		acknowledgements: () => (fullText.acknowledgements
-			? `<h2 id="${prefix}acknowledgements">Acknowledgements</h2>\n${fullText.acknowledgements.split(/\n\s*\n/)
+			? `<h2 id="${prefix}${own('acknowledgements')}">Acknowledgements</h2>\n${fullText.acknowledgements.split(/\n\s*\n/)
 				.filter((part) => part.trim()).map((part) => `<p dir="auto">${escape(part.trim())}</p>`).join('\n')}` : ''),
 		/** Written last, once every citation has been seen */
 		references({heading = 'References', back = true} = {}) {
 			if (!fullText.references.length) return '';
-			return `<h2 id="${prefix}references">${heading}</h2>\n<ol class="${prefix}references">${fullText.references.map((r) => {
+			return `<h2 id="${prefix}${own('references')}">${heading}</h2>\n<ol class="${prefix}references">${fullText.references.map((r) => {
 				const links = [];
 				if (r.doi) links.push(`<a href="${escape(doiAddress(r.doi))}">${r.text.includes(r.doi) ? 'DOI' : `doi:${escape(r.doi)}`}</a>`);
 				if (r.pmid) links.push(`<a href="https://pubmed.ncbi.nlm.nih.gov/${escape(r.pmid)}/">PubMed</a>`);

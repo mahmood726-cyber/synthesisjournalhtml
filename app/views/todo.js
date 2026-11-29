@@ -2,6 +2,7 @@
 // their part in the journal, most pressing first.
 import {h, day, daysLeft, empty} from '../ui.js';
 import {desk} from './editor.js';
+import {newest, waiting} from './proofs.js';
 import {missingForIndexing} from '../site.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -18,7 +19,16 @@ async function authorTasks({store, journal}) {
 	if (!mine.length) return [];
 	const ids = new Set(mine.map((a) => a.submission_id));
 	const papers = (await store.select('submissions', {journal_id: journal.id})).filter((s) => ids.has(s.id));
+	const [proofs, articles] = await Promise.all([store.select('proofs'), store.select('articles')]);
+	const published = new Set(articles.map((a) => a.submission_id));
 	return papers.flatMap((s) => {
+		const proof = newest(proofs.filter((p) => p.submission_id === s.id));
+		if (proof?.answerer === store.userId && waiting(s, proof) && !published.has(s.id)) {
+			const left = daysLeft(proof.due_date);
+			return [task({rank: left < 0 ? 0 : 1, href: `#/author/${s.id}/proof`, title: s.title, action: 'Check',
+				why: `Proof ${proof.number} of your article ${left < 0 ? `is ${plural(-left, 'day')} late`
+					: `needs your answer by ${day(proof.due_date)}`}.`, urgent: left < 0})];
+		}
 		if (s.status === 'revisions_requested') {
 			return [task({rank: 1, href: `#/author/${s.id}`, title: s.title, action: 'Revise',
 				why: 'The editor asked for changes.'})];
@@ -47,8 +57,9 @@ async function reviewerTasks({store}) {
 async function editorTasks(ctx) {
 	const papers = await desk(ctx);
 	return papers.filter((p) => p.need).map((p) => task({rank: p.need.late ? 0 : 2 + p.need.rank,
-		href: `#/editor/${p.id}`, title: p.title, why: `${p.need.text}.`, urgent: Boolean(p.need.late),
-		action: p.need.rank === 3 ? 'Publish' : p.need.rank === 2 ? 'Decide' : 'Open'}));
+		href: `#/editor/${p.id}`, title: p.title, why: `${p.need.text}.`,
+		urgent: Boolean(p.need.late || p.need.proofLate),
+		action: p.need.action ?? (p.need.rank === 3 ? 'Publish' : p.need.rank === 2 ? 'Decide' : 'Open')}));
 }
 
 /** What a journal still needs before it can work well; for managers */
