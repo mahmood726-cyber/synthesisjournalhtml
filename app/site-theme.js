@@ -3,6 +3,8 @@
 
 /** Each colour: the band, an accent and a tint; then the same for dark screens */
 import {PALETTES, STYLES, random} from './cover-art.js';
+import {LOOKS, lookOf} from './looks.js';
+import {lookCover} from './cover-looks.js';
 
 export const COLOURS = {
 	teal: {name: 'Teal', light: ['#0b5963', '#00879e', '#eef5f6'], dark: ['#7cccd4', '#4fc1d3', '#17262c', '#0b454d']},
@@ -11,10 +13,13 @@ export const COLOURS = {
 	green: {name: 'Green', light: ['#1c5e3a', '#2f8a58', '#eef6f1'], dark: ['#8fd6ac', '#62c18b', '#16291f', '#14442a']},
 	navy: {name: 'Navy', light: ['#14315c', '#9a7418', '#eef2f8'], dark: ['#a9c4f0', '#e0b84e', '#17202f', '#102544']},
 	rust: {name: 'Rust', light: ['#8a3d12', '#b85f2b', '#faf1ea'], dark: ['#f2b08a', '#e08f5f', '#33211a', '#5c2a0e']},
+	crimson: {name: 'Crimson', light: ['#97102a', '#c4223d', '#f8f1ec'], dark: ['#ff9dab', '#ef6479', '#2b1c1d', '#6a0f21']},
+	plum: {name: 'Plum', light: ['#4d1f6b', '#8b47ad', '#f5f1f8'], dark: ['#d3aeea', '#b384d4', '#241c2c', '#38174f']},
+	blue: {name: 'Blue', light: ['#0a548a', '#1478b8', '#eef5fa'], dark: ['#8fc8f0', '#58a8e2', '#16222c', '#093a5e']},
 };
 
 export const colourOf = (journal) => (Object.hasOwn(COLOURS, journal.about?.colour ?? '')
-	? journal.about.colour : 'teal');
+	? journal.about.colour : LOOKS[lookOf(journal)]?.colour ?? 'teal');
 
 /** The style rules that give the site its journal's colour */
 export function colourRules(journal) {
@@ -70,15 +75,21 @@ function fit(text, width, most) {
 	return kept;
 }
 
-/** The two kinds of cover a journal can choose between */
-export const COVERS = {art: 'Illustrated', classic: 'Classic printed'};
-export const coverOf = (journal) => (journal.about?.cover === 'classic' ? 'classic' : 'art');
+/** The kinds of cover a journal can choose between; "look" only with a look */
+export const COVERS = {look: 'Made for the look', art: 'Illustrated', classic: 'Classic printed'};
+export const coverOf = (journal) => {
+	const chosen = journal.about?.cover;
+	if (lookOf(journal) && chosen !== 'art' && chosen !== 'classic') return 'look';
+	return chosen === 'classic' ? 'classic' : 'art';
+};
 /**
  * A cover for one issue, from the journal's records.
  * @param {(value: string) => string} escape  makes text safe to place in the page
  */
 export function cover(journal, issue, escape) {
-	return (coverOf(journal) === 'classic' ? classic : illustrated)(journal, issue, escape);
+	const kind = coverOf(journal);
+	if (kind === 'look') return lookCover(lookOf(journal), journal, issue, escape, COLOURS[colourOf(journal)].light);
+	return (kind === 'classic' ? classic : illustrated)(journal, issue, escape);
 }
 
 const monthOf = (issue) => new Date(Math.max(...issue.articles.map((a) => new Date(a.published_at).getTime())))

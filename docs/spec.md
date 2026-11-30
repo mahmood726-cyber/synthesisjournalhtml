@@ -376,6 +376,47 @@ Limits:
 Not built: a server shared by several journals, COAR Notify, DocMaps, DOIs for
 review reports, importing preprints from elsewhere, public comments.
 
+## Website looks
+
+A manager may choose a look for the public website under "Journal and website"
+and preview the built front, issue and article pages there before saving. With
+none chosen the website is built as before. The colour stays its own setting;
+each look suggests one.
+
+| Look on screen | In the manner of | Suggested colour |
+|---|---|---|
+| Serif weekly | a weekly general medical journal such as NEJM | Crimson |
+| Colour blocks | The Lancet | Navy |
+| Summary list | the JAMA Network journals | Plum |
+| Picture magazine | the Nature magazine | Blue |
+
+Those names appear here only. No page, screen or style sheet names a journal, and
+no logo, cover art or typeface of theirs is used: the style sheets and drawn
+covers are this project's own, from general knowledge of those families (their
+sites were not opened while making them), with faces a computer already has.
+
+How it is built: the choice is `about.look` (no database change);
+`app/site-looks.js` arranges the pieces `app/site.js` already makes,
+`app/look-styles.js` and `app/cover-looks.js` draw them, and the preview
+(`app/views/looks.js`) puts the built pages in a frame without scripts, giving it
+the style sheet as a constructed sheet, so the app's content rules are unchanged.
+"Summary list" shows, under a title, the first sentence of the aim, results and
+conclusions where the authors labelled their abstract; "Picture magazine" shows
+an article's own first figure, or else a drawing that says nothing about it.
+Neither is done for a retracted article.
+
+Not covered:
+
+- Faces differ between computers; the looks were seen only on Windows in Edge.
+  Safari and Firefox are untried, including the preview.
+- Covers are lettered in English and drawn left to right, as before; long titles
+  are cut with "…", and a cover's contents list shows as many articles as fit.
+- The article's print layout and EPUB do not follow the look; the print layout
+  takes the colour.
+- Not tried with readers or managers, and no accessibility audit has been run;
+  contrast, keyboard focus, narrow screens and print are checked by
+  `tests/looks.test.mjs` and `tests/looks-ui.test.mjs`.
+
 ## Targets and how they are measured
 
 | Target | Measure | Status |

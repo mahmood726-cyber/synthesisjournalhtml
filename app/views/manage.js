@@ -2,7 +2,7 @@
 import {h, field, day, empty} from '../ui.js';
 import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
 import {readPresence} from '../presence.js';
-import {COLOURS, COVERS, colourOf, coverOf} from '../site-theme.js';
+import {lookFields} from './looks.js';
 import {doajXml, crossrefXml} from '../deposit.js';
 import {expertiseForm} from './finding.js';
 import {SITE_LANGUAGES} from '../site-labels.js';
@@ -230,7 +230,7 @@ export async function journalPage(ctx) {
 			p_contact: data.get('contact'),
 			// What other screens keep here, such as adopted policies, stays
 			p_about: JSON.stringify(Object.fromEntries(Object.entries({...journal.about,
-				...Object.fromEntries([...ABOUT, ['colour'], ['cover'], ['copyright_holder'], ['abbreviation'], ['site_language']]
+				...Object.fromEntries([...ABOUT, ['look'], ['colour'], ['cover'], ['copyright_holder'], ['abbreviation'], ['site_language']]
 					.map(([key]) => [key, data.get(key).trim()]))})
 				.filter(([, value]) => value)))}), {done: 'Journal details saved.', draft});
 	}},
@@ -243,12 +243,7 @@ export async function journalPage(ctx) {
 		field('Copyright holder', h('input', {name: 'copyright_holder', maxlength: 300, dir: 'auto',
 			value: journal.about?.copyright_holder ?? '', placeholder: '{authors}'}),
 			'Recorded on each article published from now on, as “© year holder”. Write {authors} to name each article’s authors, or the name of the publisher or society. Say the same in your licence terms.'),
-		field('Colour of the public website', h('select', {name: 'colour'},
-			Object.entries(COLOURS).map(([value, c]) => h('option', {value, selected: value === colourOf(journal)}, c.name))),
-			'Used for the banner and headings, and for classic covers.'),
-		field('Issue covers', h('select', {name: 'cover'},
-			Object.entries(COVERS).map(([value, label]) => h('option', {value, selected: value === coverOf(journal)}, label))),
-			'Drawn automatically for each issue, unless you give an issue a picture of its own under “Sections and issues”.'),
+		lookFields(ctx, () => settings),
 		field('Language of the public website’s own labels', h('select', {name: 'site_language'},
 			SITE_LANGUAGES.map(([value, own]) => h('option',
 				{value, selected: value === (journal.about?.site_language || 'en')},

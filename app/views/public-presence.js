@@ -3,6 +3,7 @@
 import {h, day, empty} from '../ui.js';
 import {issuesOf, issueName, issueSlug} from '../issues.js';
 import {cover, colourOf, COLOURS, COVER_CSS} from '../site-theme.js';
+import {LOOK_COVER_CSS} from '../cover-looks.js';
 import {COVER_TYPES} from '../cover-image.js';
 import {siteLabels} from '../site-labels.js';
 import {readPresence, coverFor, publicAnnouncements, isCurrent, isClosed, collectionsOf,
@@ -16,7 +17,7 @@ let styled = false;
 function style() {
 	if (styled) return;
 	const sheet = new CSSStyleSheet();
-	sheet.replaceSync(COVER_CSS);
+	sheet.replaceSync(COVER_CSS + LOOK_COVER_CSS);
 	document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 	styled = true;
 }
