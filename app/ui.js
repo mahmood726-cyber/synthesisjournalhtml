@@ -13,6 +13,23 @@ export function h(tag, props = {}, ...children) {
 	return node;
 }
 
+let lists = 0;
+
+/**
+ * Statements to be read, and the one box that confirms all of them. The box is
+ * described by the list, so that a screen reader reads it with the box.
+ * @param {string[]} words
+ * @param {string} label  what ticking the box says
+ * @param {object} [props]  of the box
+ * @returns {{input: HTMLInputElement, view: Node[]}}
+ */
+export function confirmAll(words, label, props = {}) {
+	const id = `confirmed-${++lists}`;
+	const input = h('input', {type: 'checkbox', 'aria-describedby': id, ...props});
+	return {input, view: [h('ul', {class: 'confirmed', id}, words.map((text) => h('li', {}, text))),
+		h('label', {class: 'check consent'}, input, label)]};
+}
+
 export const STATUS = {
 	draft: 'Draft',
 	submitted: 'Looking for reviewers',
@@ -187,7 +204,7 @@ const FIELDS = [
 	[/added language|language is added/, 'transLanguage'], [/main language/, 'mainLanguage'],
 	[/ethics/, 'ethics'], [/where the data/, 'data'], [/AI tool/, 'ai'], [/trial/, 'trial'],
 	[/funded the work|funder/, 'fundingChoice'], [/corresponding author/, 'corresponding'],
-	[/contribution/, 'role'], [/checklist/, 'check'], [/only one name/, 'authorGiven'],
+	[/contribution/, 'role'], [/checklist/, 'checkAll'], [/only one name/, 'authorGiven'],
 	[/competing interests/, 'competing'], [/without that approval/, 'proof_reason'],
 	[/cover letter/, 'coverLetter'], [/suggested reviewer/, 'suggestedName'], [/opposed reviewer/, 'opposedName'],
 	[/desk check/, 'screen-scope'], [/free of names/, 'screen-anonymised'], [/still says/, 'letter'],
@@ -205,6 +222,12 @@ export function faultyField(form, error) {
 		const bad = [...form.querySelectorAll('input[name$="rcid"]')]
 			.find((c) => c.value.trim() && !ORCID.test(c.value.trim()));
 		if (bad) return bad;
+	}
+	// The first author with no role chosen
+	if (/contribution/.test(raw)) {
+		const lacking = [...form.querySelectorAll('fieldset.contribution')]
+			.find((f) => !f.querySelector('input[name="role"]:checked'));
+		if (lacking) return lacking.querySelector('select');
 	}
 	const match = FIELDS.find(([pattern, name]) => pattern.test(raw) && form.elements[name]);
 	if (!match) return null;

@@ -341,6 +341,7 @@ export async function journalPage(ctx) {
 		h('p', {}, journal.preprints
 			? 'On. Authors may ask for a version to be posted as a preprint; an editor releases or declines each one.'
 			: 'Off. Preprints already posted stay public.'),
+		journal.review_model === 'double_anonymous' && h('p', {class: 'note'}, 'This journal reviews double-anonymously, and a preprint names its authors. While the stream is on, or the journal holds a preprint or a request for one, reviewers must undertake not to look for public versions before they accept or send a review. No program can tell whether they keep to it.'),
 		h('p', {class: 'muted'}, 'Preprints are listed apart from articles, and are in no issue and no index file of the journal. Read the policy on preprints under Policies before switching this on.'),
 		manager && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
 			journal.preprints

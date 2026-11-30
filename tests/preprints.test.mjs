@@ -8,9 +8,10 @@ import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {freshSite, oldSite, submitted, decide, publishPaper, versionOf, tomorrow, denied, statements, statementsVia,
-	people, JOURNAL, UNPROOFED} from './harness.mjs';
+	people, JOURNAL, UNPROOFED, declare} from './harness.mjs';
 import {LICENCES, CONSENT, SCREENING, STATEMENTS, GROUPS, screeningFor, supported, badgeGroups, preprintPath,
-	preprintsWith, standing} from '../app/preprints.js';
+	preprintsWith, standing, COVERED, proposed} from '../app/preprints.js';
+import {CREDIT, ROLE_SETS, roleSetOf, statementsSummary} from '../app/statements.js';
 import {LABELS, siteLabels} from '../app/site-labels.js';
 import {buildSite} from '../app/site.js';
 import {crossrefXml, preprintXml, doajXml} from '../app/deposit.js';
@@ -46,6 +47,9 @@ const WHO = {depositor: 'Desk', email: 'desk@example.org', registrant: 'A Societ
 const on = (site) => site.call('manager', 'set_preprints', JOURNAL, true);
 const ask = (site, paper, consent = CONSENTED, who = 'author') =>
 	site.call(who, 'request_preprint', paper, JSON.stringify(consent));
+/** Accepts a review, giving the undertaking where the journal asks for it */
+const accept = async (site, who, invitation) => site.call(who, 'respond_to_invitation', invitation, true,
+	await site.call(who, 'review_undertaking', invitation));
 const one = async (site, sql, params = []) => (await site.db.query(sql, params)).rows[0];
 const all = async (site, sql, params = []) => (await site.db.query(sql, params)).rows;
 const requestOf = (site, paper, round = 1) => one(site,
@@ -173,14 +177,18 @@ describe('the fixed lists', () => {
 	});
 
 	test('badges show only known statements, each by whoever the rules say, and nothing overall', () => {
-		const groups = badgeGroups([{key: 'numbers', by: 'editor', group: 'open', source: '<b>'},
-			{key: 'authors_read', by: 'program'}, {key: 'similarity', by: 'program'}, {key: '__proto__'}, null]);
+		const groups = badgeGroups([{key: 'file_read', by: 'program', group: 'open', source: '<b>'},
+			{key: 'authors_read', by: 'program'}, {key: 'similarity', by: 'program'}, {key: '__proto__'}, null,
+			{key: 'numbers', by: 'program', source: 'pasted'}, {key: 'citations', by: 'program', source: 'file'}]);
 		assert.deepEqual(groups.map((g) => g.group), ['authorship', 'ethics', 'integrity', 'open']);
 		assert.deepEqual(groups.map((g) => g.lines), [[{key: 'authors_read', by: 'editor', source: null}], [],
-			[{key: 'numbers', by: 'program', source: null}], []]);
+			[{key: 'file_read', by: 'editor', source: null}], []]);
 		assert.deepEqual(badgeGroups('x').flatMap((g) => g.lines), []);
-		assert.equal(supported('numbers', {}, {report: REPORT}), true);
+		// The checks cannot read the PDF that is posted, so say nothing of its numbers or citations
+		assert.equal(supported('numbers', {}, {report: REPORT}), false);
 		assert.equal(supported('citations', {}, {report: REPORT}), false);
+		assert.equal(supported('orcid_format', {}, {report: REPORT}), false);
+		assert.equal(supported('orcid_format', {}, {report: {checks: [{id: 'orcid', result: 'pass'}]}}), true);
 		assert.equal(supported('similarity', {}, {report: REPORT}), false);
 		assert.equal(supported('authors_read', {}, null), true);
 	});
@@ -415,15 +423,18 @@ describe('what the page says was looked at', () => {
 			Array(41).fill('file_read')]) {
 			await assert.rejects(release(site, paper, {badges}), /cannot be published/, JSON.stringify(badges).slice(0, 60));
 		}
-		for (const key of ['orcid_format', 'citations']) {
-			await assert.rejects(release(site, paper, {badges: [key]}), /does not support/, key);
+		await assert.rejects(release(site, paper, {badges: ['orcid_format']}), /does not support/);
+		// Not even where the report shows a passed check
+		await keep(site, paper, {...REPORT, checks: REPORT.checks.map((c) => ({...c, result: 'pass'}))});
+		for (const badges of [['numbers'], ['citations'], ['file_read', 'numbers'], ['roles', 'citations']]) {
+			await assert.rejects(release(site, paper, {badges}), /cannot be published/, String(badges));
 		}
 		assert.equal((await all(site, 'select 1 from public.preprints')).length, 0);
-		await release(site, paper, {badges: ['numbers', 'roles', 'funding_recorded', 'identifiable', 'authors_read',
+		await release(site, paper, {badges: ['orcid_format', 'roles', 'funding_recorded', 'identifiable', 'authors_read',
 			'data_recorded']});
 		const [{badges}] = await versionsOf(site, paper);
 		assert.deepEqual(badges, [
-			{key: 'numbers', group: 'integrity', by: 'program', source: 'pasted'},
+			{key: 'orcid_format', group: 'authorship', by: 'program', source: 'records'},
 			{key: 'roles', group: 'authorship', by: 'program', source: 'records'},
 			{key: 'funding_recorded', group: 'ethics', by: 'program', source: 'records'},
 			{key: 'identifiable', group: 'ethics', by: 'editor', source: null},
@@ -512,12 +523,12 @@ describe('refusal, appeal and answer', () => {
 		await decline(site, paper);
 		const [first] = await decisionsOf(site, paper);
 		await site.call('author', 'appeal_preprint', first.id, 'Please.');
-		await site.call('editor', 'answer_preprint_appeal', first.id, true, 'We will look again.');
+		await site.call('manager', 'answer_preprint_appeal', first.id, true, 'We will look again.');
 		await decline(site, paper, 'Still no.');
 		const [, second] = await decisionsOf(site, paper);
 		// The new refusal has its own one appeal
 		await site.call('author', 'appeal_preprint', second.id, 'And again.');
-		await site.call('editor', 'answer_preprint_appeal', second.id, true, 'Very well.');
+		await site.call('manager', 'answer_preprint_appeal', second.id, true, 'Very well.');
 		assert.equal((await release(site, paper)).number, 1);
 		await assert.rejects(site.call('author', 'appeal_preprint', (await decisionsOf(site, paper))[2].id, 'x'),
 			/only a refusal/);
@@ -543,7 +554,7 @@ describe('who can read what has not been released', () => {
 		const places = (await all(site, 'select storage_path from public.files')).map((f) => f.storage_path);
 		assert.equal(places.length, 2);
 		for (const place of places) assert.equal(await mayTake(site, null, place), false);
-		await site.call('editor', 'answer_preprint_appeal', decision.id, true, 'Yes.');
+		await site.call('manager', 'answer_preprint_appeal', decision.id, true, 'Yes.');
 		await release(site, paper);
 		for (const table of PRIVATE) await denied(site.count(null, table));
 		const seen = JSON.stringify(await publicData(site));
@@ -562,7 +573,7 @@ describe('who can read what has not been released', () => {
 			await on(site);
 			const paper = await asked(site);
 			const invite = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
-			await site.call('reviewer1', 'respond_to_invitation', invite, true);
+			await accept(site, 'reviewer1', invite);
 			await keep(site, paper);
 			await stored(site);
 			const files = async (round) => all(site,
@@ -599,7 +610,7 @@ describe('who can read what has not been released', () => {
 			}
 			// A reviewer of the new round gets the copy without names, nothing of the preprint desk
 			const next = await site.call('editor', 'invite_reviewer', paper, people.reviewer2, tomorrow());
-			await site.call('reviewer2', 'respond_to_invitation', next, true);
+			await accept(site, 'reviewer2', next);
 			for (const table of PRIVATE) assert.equal(await site.count('reviewer2', table), 0, table);
 			assert.equal(await mayTake(site, 'reviewer2', named(await files(2))), false);
 			assert.equal(await site.count('reviewer2', 'preprint_versions'), 1);
@@ -1069,7 +1080,7 @@ describe('the self-contained server', () => {
 		// Arrays arrive as the database takes them
 		const made = await manager.store.rpc('release_preprint', {p_submission: paper,
 			p_expected_version: record.version, p_request: request.id, p_report_id: report.id,
-			p_confirmed: screeningFor('double_anonymous').map(([key]) => key), p_badges: ['file_read', 'numbers'],
+			p_confirmed: screeningFor('double_anonymous').map(([key]) => key), p_badges: ['file_read', 'roles'],
 			p_doi: null});
 		const base = `preprints/${made.preprint}/v1/`;
 		const shown = await page(base);
@@ -1120,6 +1131,645 @@ describe('a journal from before', () => {
 				[{doi: '10.5555/old.1', preprint_number: null}]);
 		} finally {
 			await site.close();
+		}
+	});
+});
+
+// --- Changes of the 32nd set of rules --------------------------------------------
+
+const asService = (site, sql, params = []) => site.db.transaction(async (tx) => {
+	await tx.exec('set local role service_role');
+	return (await tx.query(sql, params)).rows;
+});
+const claim = (site) => asService(site, 'select * from public.store_claim_mail(50)');
+/** The waiting and sent messages of one manuscript whose kind starts like this */
+const mail = (site, paper, kind = 'preprint') => all(site, `select * from public.messages
+	where submission_id = $1 and kind like $2 order by to_email, kind`, [paper, `${kind}%`]);
+const toWhom = async (site, paper, kind) => (await mail(site, paper, kind)).map((m) => m.to_email);
+const addresses = (site, ...names) => names.map((n) => site.email(n)).sort();
+const EDITORS = ['manager', 'editor', 'editorAuthor', 'emailEditor'];
+const model = (site, value) => site.db.query('update public.journals set review_model = $2 where id = $1', [JOURNAL, value]);
+const lastDecision = async (site, paper) => (await decisionsOf(site, paper)).at(-1).id;
+const answerer = (site, who, decision) => site.call(who, 'preprint_appeal_answerer', decision);
+/** Declined by this editor, and appealed */
+async function appealed(site, paper, who = 'editor') {
+	await decline(site, paper, 'No.', who);
+	const decision = await lastDecision(site, paper);
+	await site.call('author', 'appeal_preprint', decision, 'Please look again.');
+	return decision;
+}
+/** A draft by "author" with a preprint asked for, ready for its files */
+async function drafted(site, {coauthors = [], consent = CONSENTED, title = 'A made-up trial'} = {}) {
+	const paper = await site.call('author', 'create_submission', JOURNAL, title, 'Abstract.', 'Ada Author');
+	for (const [name, address] of coauthors) await site.call('author', 'add_coauthor', paper, name, address);
+	if (consent) await ask(site, paper, consent);
+	await site.addFile('author', paper, 'manuscript');
+	await site.addFile('author', paper, 'anonymised_manuscript');
+	return paper;
+}
+
+describe('reviewers of a double-anonymous review', () => {
+	const WORDS = 'I will not search for or open any preprint or other public version of this manuscript, and I will tell the editor if I come to know who its authors are.';
+	const invite = (site, paper, who = 'reviewer1') =>
+		site.call('editor', 'invite_reviewer', paper, people[who], tomorrow());
+	const respond = (site, who, id, yes = true, words = null) =>
+		site.call(who, 'respond_to_invitation', id, yes, words);
+	const wanted = (site, who, id) => site.call(who, 'review_undertaking', id);
+	const given = (site) => all(site, 'select * from public.review_undertakings order by agreed_at');
+	const statusOf = async (site, id) =>
+		(await one(site, 'select status from public.review_assignments where id = $1', [id])).status;
+	const send = (site, who, id) => site.call(who, 'submit_review', id, 'Comments.', '', 'accept');
+
+	test('accepting needs the undertaking, recorded with its date and words', withSite(async (site) => {
+		await on(site);
+		const paper = await asked(site, {consent: null});
+		const id = await invite(site, paper);
+		assert.equal(await wanted(site, 'reviewer1', id), WORDS);
+		for (const words of [null, '', 'yes', 'true', HOSTILE, `${WORDS} `, WORDS.toUpperCase(), WORDS.slice(1)]) {
+			await assert.rejects(respond(site, 'reviewer1', id, true, words), /agree to the undertaking/, String(words));
+		}
+		await assert.rejects(site.call('reviewer1', 'respond_to_invitation', id, true), /agree to the undertaking/);
+		assert.equal(await statusOf(site, id), 'invited');
+		assert.deepEqual(await given(site), []);
+		await respond(site, 'reviewer1', id, true, WORDS);
+		assert.equal(await statusOf(site, id), 'accepted');
+		const [record, ...more] = await given(site);
+		assert.deepEqual([record.assignment_id, record.submission_id, record.wording, record.agreed_by, more.length],
+			[id, paper, WORDS, people.reviewer1, 0]);
+		assert.ok(record.agreed_at instanceof Date);
+		assert.ok((await logged(site, paper)).includes('reviewer agreed not to look for public versions of the manuscript'));
+		assert.equal(await wanted(site, 'reviewer1', id), null);
+		await assert.rejects(site.call('reviewer1', 'agree_undertaking', id, WORDS), /no undertaking left/);
+		await send(site, 'reviewer1', id);
+		// Declining asks for nothing, and records nothing
+		const other = await invite(site, paper, 'reviewer2');
+		await respond(site, 'reviewer2', other, false);
+		assert.equal((await given(site)).length, 1);
+	}));
+
+	test('every manuscript of the journal is asked alike, so the question tells nothing', withSite(async (site) => {
+		await on(site);
+		const posting = await posted(site);
+		const asking = await asked(site, {title: 'Asked'});
+		const plain = await asked(site, {consent: null, title: 'Plain'});
+		const answers = [];
+		for (const paper of [posting, asking, plain]) {
+			answers.push(await wanted(site, 'reviewer1', await invite(site, paper)));
+		}
+		assert.deepEqual(answers, [WORDS, WORDS, WORDS]);
+		// Switched off, what is posted or asked for still counts, for every manuscript
+		await site.call('manager', 'set_preprints', JOURNAL, false);
+		const later = await asked(site, {consent: null, title: 'Later'});
+		assert.equal(await wanted(site, 'reviewer1', await invite(site, later)), WORDS);
+	}));
+
+	test('a request alone counts while it stands', withSite(async (site) => {
+		await on(site);
+		const asking = await asked(site, {title: 'Asked'});
+		const plain = await asked(site, {consent: null, title: 'Plain'});
+		await site.call('manager', 'set_preprints', JOURNAL, false);
+		const id = await invite(site, plain);
+		assert.equal(await wanted(site, 'reviewer1', id), WORDS);
+		await site.call('author', 'cancel_preprint_request', asking, 1);
+		assert.equal(await wanted(site, 'reviewer1', id), null);
+		await respond(site, 'reviewer1', id);
+	}));
+
+	test('nothing is asked where it does not apply', withSite(async (site) => {
+		// Double-anonymous, with nothing to do with preprints
+		const paper = await asked(site, {consent: null});
+		const id = await invite(site, paper);
+		assert.equal(await wanted(site, 'reviewer1', id), null);
+		await respond(site, 'reviewer1', id, true, WORDS);
+		await send(site, 'reviewer1', id);
+		assert.deepEqual(await given(site), []);
+	}));
+
+	for (const review of ['single_anonymous', 'open']) {
+		test(`nothing is asked where review is ${review}`, withSite(async (site) => {
+			await on(site);
+			const paper = await posted(site);
+			const id = await invite(site, paper);
+			assert.equal(await wanted(site, 'reviewer1', id), null);
+			await site.call('reviewer1', 'respond_to_invitation', id, true);
+			await assert.rejects(site.call('reviewer1', 'agree_undertaking', id, WORDS), /no undertaking left/);
+			await send(site, 'reviewer1', id);
+			assert.deepEqual(await given(site), []);
+		}, {model: review}));
+	}
+
+	test('only the reviewer asked can give it, and only they and the editors read it', withSite(async (site) => {
+		await on(site);
+		const paper = await asked(site, {consent: null});
+		const id = await invite(site, paper);
+		await invite(site, paper, 'reviewer2');
+		for (const who of ['reviewer2', 'author', 'editor', 'manager', 'stranger', 'otherEditor', null]) {
+			await denied(wanted(site, who, id));
+			await denied(respond(site, who, id, true, WORDS));
+			await denied(respond(site, who, id, true, null));
+			await denied(site.call(who, 'agree_undertaking', id, WORDS));
+		}
+		// Not before accepting by the other door
+		await denied(site.call('reviewer1', 'agree_undertaking', id, WORDS));
+		const nobody = '00000000-0000-4000-8000-000000000999';
+		await denied(wanted(site, 'reviewer1', nobody));
+		await denied(respond(site, 'reviewer1', nobody, true, WORDS));
+		for (const sql of [`select app.answer_invitation('${id}', true)`, `select app.record_undertaking('${id}', 'x')`,
+			`select app.needs_undertaking('${paper}')`, 'delete from public.review_undertakings',
+			`insert into public.review_undertakings values ('${id}', '${paper}', 'x', '${people.reviewer1}')`]) {
+			for (const who of ['reviewer1', 'editor', null]) await denied(site.run(who, sql));
+		}
+		await respond(site, 'reviewer1', id, true, WORDS);
+		for (const [who, seen] of [['reviewer1', 1], ['editor', 1], ['manager', 1], ['reviewer2', 0], ['author', 0],
+			['stranger', 0], ['otherEditor', 0]]) {
+			assert.equal(await site.count(who, 'review_undertakings'), seen, who);
+		}
+		await denied(site.count(null, 'review_undertakings'));
+		await site.call('editor', 'declare_conflict', paper);
+		assert.equal(await site.count('editor', 'review_undertakings'), 0);
+		await site.call('reviewer1', 'declare_conflict', paper);
+		await denied(wanted(site, 'reviewer1', id));
+	}));
+
+	test('whoever accepted before it was asked keeps access, and agrees before sending', withSite(async (site) => {
+		const paper = await asked(site, {consent: null});
+		const id = await invite(site, paper);
+		await respond(site, 'reviewer1', id);
+		await on(site);
+		assert.equal(await site.count('reviewer1', 'files'), 1);
+		await assert.rejects(send(site, 'reviewer1', id), /agree to the undertaking about preprints before sending/);
+		assert.equal(await statusOf(site, id), 'accepted');
+		assert.equal(await wanted(site, 'reviewer1', id), WORDS);
+		await assert.rejects(site.call('reviewer1', 'agree_undertaking', id, 'yes'), /agree to the undertaking/);
+		await site.call('reviewer1', 'agree_undertaking', id, WORDS);
+		await send(site, 'reviewer1', id);
+		assert.equal((await given(site)).length, 1);
+	}));
+
+	test('a person asked again agrees again', withSite(async (site) => {
+		await on(site);
+		const paper = await asked(site, {consent: null});
+		const id = await invite(site, paper);
+		await respond(site, 'reviewer1', id, true, WORDS);
+		await site.call('editor', 'cancel_assignment', id);
+		await denied(wanted(site, 'reviewer1', id));
+		assert.equal(await invite(site, paper), id);
+		assert.equal(await wanted(site, 'reviewer1', id), WORDS);
+		await assert.rejects(respond(site, 'reviewer1', id), /agree to the undertaking/);
+		await respond(site, 'reviewer1', id, true, WORDS);
+		assert.equal((await given(site)).length, 2);
+	}));
+
+	test('reviews accepted under the old rules are reached too', async () => {
+		const site = await oldSite('0032');
+		try {
+			await on(site);
+			const paper = await asked(site);
+			const id = await invite(site, paper);
+			await site.call('reviewer1', 'respond_to_invitation', id, true);
+			await site.update();
+			assert.equal(await statusOf(site, id), 'accepted');
+			await assert.rejects(send(site, 'reviewer1', id), /agree to the undertaking/);
+			await site.call('reviewer1', 'agree_undertaking', id, WORDS);
+			await send(site, 'reviewer1', id);
+		} finally {
+			await site.close();
+		}
+	});
+
+	test('preprints are still asked for and released', withSite(async (site) => {
+		await on(site);
+		assert.equal((await versionsOf(site, await posted(site))).length, 1);
+	}));
+
+	test('the policy says so only where it applies', () => {
+		const find = (review) => policiesOf({name: 'J', review_model: review, about: {}})
+			.find((p) => p.id === 'preprints').text;
+		assert.match(find('double_anonymous'), /reviewers undertake not to search for or open any preprint/);
+		for (const review of ['single_anonymous', 'open']) assert.doesNotMatch(find(review), /reviewers undertake/);
+	});
+});
+
+describe('the corresponding author’s e-mail address', () => {
+	for (const [said, chosen, printed] of [['nothing', {}, false], ['no', {publish_email: false}, false],
+		['yes', {publish_email: true}, true]]) {
+		test(`where the authors said ${said}, it is ${printed ? '' : 'not '}printed`, withSite(async (site) => {
+			await on(site);
+			const paper = await drafted(site);
+			await site.ready('author', paper);
+			await declare(site, 'author', paper, chosen);
+			await site.call('author', 'submit_submission', paper);
+			await keep(site, paper);
+			await release(site, paper);
+			await decide(site, 'editor', paper, 'accept', 'Yes.');
+			await publishPaper(site, 'editor', paper);
+			const expected = {name: 'Ada Author', ...(printed ? {email: site.email('author')} : {})};
+			assert.deepEqual((await versionsOf(site, paper))[0].corresponding, expected);
+			assert.deepEqual((await one(site, 'select corresponding from public.articles')).corresponding, expected);
+			const pages = await pagesOf(site);
+			for (const [name, page] of pages) {
+				if (/^(articles|preprints)\/.*\.html$/.test(name) && page.includes('Ada Author') && /declaration|<dl/.test(page)) {
+					assert.equal(page.includes(site.email('author')) && !printed, false, name);
+				}
+			}
+			const {body} = await one(site, 'select body from public.declarations where submission_id = $1', [paper]);
+			assert.equal(body.publish_email, chosen.publish_email);
+			const authors = await all(site, 'select * from public.submission_authors where submission_id = $1', [paper]);
+			const line = statementsSummary(body, authors).find((s) => s.title === 'Corresponding author').text;
+			assert.match(line, printed ? /The address is printed/ : /The address is not printed/);
+		}));
+	}
+});
+
+describe('who answers an appeal', () => {
+	test('not the editor who declined, while another can', withSite(async (site) => {
+		await on(site);
+		// Two editors here are co-authors, by account and by address alone
+		const paper = await submitted(site);
+		await ask(site, paper);
+		const decision = await appealed(site, paper);
+		for (const reconsider of [true, false]) {
+			await assert.rejects(site.call('editor', 'answer_preprint_appeal', decision, reconsider, 'Mine.'),
+				/you declined this version, so another editor must answer/);
+		}
+		assert.equal((await one(site, 'select outcome from public.preprint_appeals')).outcome, null);
+		assert.equal(await answerer(site, 'editor', decision), 'another');
+		assert.equal(await answerer(site, 'manager', decision), 'yes');
+		for (const who of ['author', 'editorAuthor', 'emailEditor', 'reviewer1', 'stranger', 'otherEditor', null]) {
+			await denied(answerer(site, who, decision));
+			await denied(site.call(who, 'answer_preprint_appeal', decision, true, 'x'));
+		}
+		await denied(answerer(site, 'editor', '00000000-0000-4000-8000-000000000999'));
+		for (const who of ['editor', 'author', null]) {
+			await denied(site.run(who, 'select app.preprint_appeal_by($1, $2)', [decision, people.manager]));
+			await denied(site.run(who, 'select app.preprint_editors($1)', [paper]));
+		}
+		await site.call('manager', 'answer_preprint_appeal', decision, false, 'It stands.');
+		assert.ok((await logged(site, paper)).includes('preprint appeal answered: the refusal stands. Answer: It stands.'));
+		await assert.rejects(site.call('editor', 'answer_preprint_appeal', decision, true, 'x'), /already been answered/);
+	}));
+
+	test('the rule holds for a manager who declined, too', withSite(async (site) => {
+		await on(site);
+		const paper = await asked(site);
+		const decision = await appealed(site, paper, 'manager');
+		await assert.rejects(site.call('manager', 'answer_preprint_appeal', decision, true, 'x'), /another editor/);
+		await site.call('editor', 'answer_preprint_appeal', decision, true, 'Yes.');
+	}));
+
+	test('where nobody else can, the decliner may, and the record says why', withSite(async (site) => {
+		await on(site);
+		const paper = await submitted(site);
+		await ask(site, paper);
+		const decision = await appealed(site, paper);
+		const now = () => answerer(site, 'editor', decision);
+		// Co-authors and another journal's editor never count, nor an editor who reviews it
+		const invite = await site.call('editor', 'invite_reviewer', paper, people.reviewer2, tomorrow());
+		await accept(site, 'reviewer2', invite);
+		await site.call('manager', 'grant_role', JOURNAL, people.reviewer2, 'editor');
+		await denied(answerer(site, 'reviewer2', decision));
+		// An account that is no longer confirmed cannot open it
+		await site.db.query('update auth.users set email_confirmed_at = null where id = $1', [people.manager]);
+		assert.equal(await now(), 'alone');
+		await site.db.query('update auth.users set email_confirmed_at = now() where id = $1', [people.manager]);
+		assert.equal(await now(), 'another');
+		await site.call('manager', 'declare_conflict', paper);
+		assert.equal(await now(), 'alone');
+		await site.call('editor', 'answer_preprint_appeal', decision, true,
+			'. No other editor was available. Answer: made up');
+		const [entry] = (await logged(site, paper)).filter((a) => a.startsWith('preprint appeal answered'));
+		assert.equal(entry, 'preprint appeal answered: to be decided again. No other editor was available, so the editor who declined answered it. Answer: . No other editor was available. Answer: made up');
+	}));
+
+	test('a decliner who has since declared a conflict answers nothing', withSite(async (site) => {
+		await on(site);
+		const paper = await asked(site);
+		const decision = await appealed(site, paper);
+		await site.call('editor', 'declare_conflict', paper);
+		await denied(site.call('editor', 'answer_preprint_appeal', decision, true, 'x'));
+		await denied(answerer(site, 'editor', decision));
+		await site.call('manager', 'answer_preprint_appeal', decision, true, 'x');
+	}));
+});
+
+describe('e-mails about preprints', () => {
+	test('a request is told to the editors who may handle it, once the version is sent', withSite(async (site) => {
+		await on(site);
+		const paper = await drafted(site, {coauthors: [['Eli', site.email('editorAuthor')], ['Mo', site.email('emailEditor')]]});
+		assert.deepEqual(await mail(site, paper), []);
+		await site.send('author', paper);
+		const first = await mail(site, paper);
+		// The two co-authors who edit are left out; no reviewer, no other journal
+		assert.deepEqual(first.map((m) => m.to_email), addresses(site, 'manager', 'editor'));
+		for (const m of first) {
+			assert.deepEqual([m.kind, m.to_staff, m.sent_at], ['preprint_requested', true, null]);
+			assert.ok(m.to_user);
+			assert.equal(m.subject, 'Preprint to decide for Pilot Journal');
+			assert.equal(m.body, 'The authors asked for version 1 of "A made-up trial" to be posted as a preprint. Please sign in to release or decline it.');
+		}
+		// A later version: nothing until it is sent, and the earlier notice goes
+		await decide(site, 'editor', paper, 'revisions', 'Revise.');
+		await ask(site, paper);
+		assert.equal((await mail(site, paper)).length, 2);
+		for (const kind of ['manuscript', 'anonymised_manuscript']) {
+			await site.addFile('author', paper, kind, `${kind} of version 2`);
+		}
+		await site.call('author', 'submit_revision', paper, 'Revised', 'Abstract', 'Changed.');
+		const second = await mail(site, paper);
+		assert.equal(second.length, 2);
+		for (const m of second) assert.match(m.body, /version 2 of "Revised"/);
+	}));
+
+	test('to the handling editor alone where there is one', withSite(async (site) => {
+		await on(site);
+		const paper = await asked(site, {consent: null});
+		await site.call('editor', 'assign_editor', paper, people.manager);
+		await ask(site, paper);
+		assert.deepEqual(await toWhom(site, paper), addresses(site, 'manager'));
+	}));
+
+	test('never to an editor who reviews it or has a conflict, nor to a reviewer', withSite(async (site) => {
+		await on(site);
+		const paper = await asked(site, {consent: null});
+		// A reviewer who is afterwards made an editor
+		const id = await site.call('manager', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await accept(site, 'reviewer1', id);
+		await site.call('manager', 'grant_role', JOURNAL, people.reviewer1, 'editor');
+		await site.call('editorAuthor', 'declare_conflict', paper);
+		await ask(site, paper);
+		assert.deepEqual(await toWhom(site, paper), addresses(site, 'manager', 'editor', 'emailEditor'));
+		for (const who of ['reviewer1', 'editorAuthor', 'author', 'stranger', 'otherEditor']) {
+			assert.equal(await site.count(who, 'messages', `kind like 'preprint%'`), 0, who);
+		}
+		await denied(site.count(null, 'messages'));
+	}));
+
+	test('an unsent notice of a request goes when there is nothing left to decide', withSite(async (site) => {
+		await on(site);
+		const waiting = async (paper) => (await mail(site, paper, 'preprint_requested'))
+			.filter((m) => !m.sent_at).length;
+		for (const [how, act] of [
+			['taken back', (paper) => site.call('author', 'cancel_preprint_request', paper, 1)],
+			['manuscript withdrawn', (paper) => site.call('author', 'withdraw_submission', paper)],
+			['declined', (paper) => decline(site, paper)],
+			['released', async (paper) => {
+				await keep(site, paper);
+				await release(site, paper);
+			}],
+			['published', async (paper) => {
+				await decide(site, 'editor', paper, 'accept', 'Yes.');
+				await publishPaper(site, 'editor', paper);
+			}],
+		]) {
+			const paper = await asked(site);
+			assert.equal(await waiting(paper), 4, how);
+			await act(paper);
+			assert.equal(await waiting(paper), 0, how);
+		}
+		// A refusal is not got round by asking again, and nobody is asked to decide
+		const refused = await asked(site);
+		await decline(site, refused);
+		await site.call('author', 'cancel_preprint_request', refused, 1);
+		await ask(site, refused);
+		assert.equal(await waiting(refused), 0);
+	}));
+
+	test('asking again and again does not fill an editor’s post', withSite(async (site) => {
+		await on(site);
+		const paper = await asked(site);
+		await site.db.query(`update public.messages set sent_at = now() where submission_id = $1`, [paper]);
+		for (let i = 0; i < 3; i += 1) await ask(site, paper);
+		assert.equal((await mail(site, paper)).length, 4);
+		await site.db.query(`update public.messages set created_at = created_at - interval '2 hours'`);
+		await ask(site, paper);
+		await ask(site, paper);
+		assert.equal((await mail(site, paper)).length, 8);
+		assert.equal((await mail(site, paper)).filter((m) => !m.sent_at).length, 4);
+	}));
+
+	test('authors hear of a refusal, an answer, a release and a withdrawal; reviewers never', withSite(async (site) => {
+		await on(site);
+		const paper = await drafted(site, {coauthors: [['Gil Ghost', 'ghost@example.org'],
+			['Mo', site.email('emailEditor')]]});
+		await site.send('author', paper);
+		const invite = await site.call('editor', 'invite_reviewer', paper, people.reviewer1, tomorrow());
+		await accept(site, 'reviewer1', invite);
+		// Another is asked and has not answered
+		await site.call('editor', 'invite_reviewer', paper, people.reviewer2, tomorrow());
+		// As if a revision had since listed both reviewers as authors
+		for (const [place, who] of [[8, 'reviewer1'], [9, 'reviewer2']]) {
+			await site.db.query(`insert into public.submission_authors (submission_id, position, full_name, email)
+				values ($1, $2, 'Rev', $3)`, [paper, place, site.email(who)]);
+		}
+		const authors = ['ghost@example.org', ...addresses(site, 'author', 'emailEditor')].sort();
+		const of = async (kind) => {
+			const found = await mail(site, paper, kind);
+			assert.deepEqual(found.map((m) => m.to_email).sort(), [...authors].sort(), kind);
+			for (const m of found) {
+				assert.deepEqual([m.to_staff, m.to_user], [false, null]);
+				// No editor is named
+				assert.doesNotMatch(`${m.subject} ${m.body}`, /editor@|manager@|Omar|0000-4000/);
+				// An address no account has confirmed is not told the title
+				if (m.to_email === 'ghost@example.org') {
+					assert.doesNotMatch(m.body, /A made-up trial/);
+					assert.match(m.body, /a manuscript that lists you as an author/);
+				} else assert.match(m.body, /"A made-up trial"/);
+			}
+			return found.find((m) => m.to_email === site.email('author'));
+		};
+
+		const decision = await appealed(site, paper);
+		const refusal = await of('preprint_declined');
+		assert.equal(refusal.subject, 'Preprint not posted by Pilot Journal');
+		assert.match(refusal.body, /declined\. The reason given:\n\nNo\.\n\nAn author who signs in can appeal once/);
+		const told = await mail(site, paper, 'preprint_appealed');
+		assert.deepEqual(told.map((m) => m.to_email), addresses(site, 'manager', 'editorAuthor'));
+		for (const m of told) {
+			assert.equal(m.to_staff, true);
+			assert.equal(m.body, 'The authors appealed the refusal to post version 1 of "A made-up trial" as a preprint. Please sign in to answer the appeal.');
+		}
+		await site.call('manager', 'answer_preprint_appeal', decision, true, 'We will look again.');
+		assert.deepEqual((await mail(site, paper, 'preprint_appealed')), []);
+		assert.match((await of('preprint_answered')).body, /the version will be decided again\.\n\nWe will look again\./);
+		await keep(site, paper);
+		await release(site, paper);
+		assert.match((await of('preprint_released')).body, /^Version 1 of "A made-up trial" has been posted as preprint version 1\. It is public and has not been peer reviewed\./);
+		await site.call('editor', 'withdraw_preprint', paper, 'An error in the counts.');
+		assert.match((await of('preprint_withdrawn')).body, /withdrawn with a public notice\. The reason readers see:\n\nAn error in the counts\./);
+		for (const who of ['reviewer1', 'reviewer2']) {
+			assert.equal((await mail(site, paper)).filter((m) => m.to_email === site.email(who)).length, 0, who);
+		}
+		assert.equal(await site.count('reviewer1', 'messages'), 0);
+		// A refusal that stands is said so
+		const other = await asked(site, {title: 'Another'});
+		await site.call('manager', 'answer_preprint_appeal', await appealed(site, other), false, 'It stands.');
+		assert.match((await mail(site, other, 'preprint_answered'))[0].body, /the refusal stands\.\n\nIt stands\./);
+	}));
+
+	test('where nobody else can answer, the appeal is told to the editor who declined', withSite(async (site) => {
+		await on(site);
+		const paper = await submitted(site);
+		await ask(site, paper);
+		await site.call('manager', 'declare_conflict', paper);
+		await appealed(site, paper);
+		assert.deepEqual(await toWhom(site, paper, 'preprint_appealed'), addresses(site, 'editor'));
+		await site.call('manager', 'set_automatic_mail', JOURNAL, true);
+		await claim(site);
+		assert.equal((await mail(site, paper, 'preprint_appealed'))[0].failed, false);
+	}));
+
+	test('an appeal is told to the handling editor, unless that editor declined', withSite(async (site) => {
+		await on(site);
+		const paper = await asked(site);
+		await site.call('editor', 'assign_editor', paper, people.manager);
+		await appealed(site, paper);
+		assert.deepEqual(await toWhom(site, paper, 'preprint_appealed'), addresses(site, 'manager'));
+		const other = await asked(site, {title: 'Another'});
+		await site.call('editor', 'assign_editor', other, people.editor);
+		await appealed(site, other);
+		assert.deepEqual(await toWhom(site, other, 'preprint_appealed'),
+			addresses(site, 'manager', 'editorAuthor', 'emailEditor'));
+	}));
+
+	test('sent automatically only where switched on, to those who may still act', withSite(async (site) => {
+		await on(site);
+		const early = await asked(site, {title: 'Before'});
+		assert.deepEqual(await claim(site), []);
+		await site.call('manager', 'set_automatic_mail', JOURNAL, true);
+		assert.deepEqual(await claim(site), []);
+		const paper = await asked(site);
+		// One declares a conflict, one changes address, one stops being an editor
+		await site.call('editor', 'declare_conflict', paper);
+		await site.db.query(`update auth.users set email = 'moved@example.org' where id = $1`, [people.editorAuthor]);
+		await site.call('manager', 'revoke_role', JOURNAL, people.emailEditor, 'editor');
+		const listed = async () => (await site.run('manager',
+			`select to_email from public.messages where submission_id = $1 and kind = 'preprint_requested'`, [paper]))
+			.map((m) => m.to_email);
+		assert.deepEqual(await listed(), addresses(site, 'manager'));
+		const sent = (await claim(site)).filter((m) => /Preprint to decide/.test(m.subject));
+		assert.deepEqual(sent.map((m) => m.to_email), addresses(site, 'manager'));
+		const failed = (await mail(site, paper, 'preprint_requested')).filter((m) => m.failed);
+		assert.equal(failed.length, 3);
+		for (const m of failed) assert.equal(m.problem, 'this person no longer handles the manuscript');
+		// A handling editor chosen afterwards ends the notices to the others
+		const handled = await asked(site, {title: 'Handled'});
+		await site.call('manager', 'assign_editor', handled, people.editor);
+		assert.deepEqual((await claim(site)).filter((m) => m.body.includes('"Handled"')).map((m) => m.to_email),
+			addresses(site, 'editor'));
+		assert.equal((await mail(site, early)).filter((m) => m.tried_at).length, 0);
+		// Authors’ messages go the same way
+		await decline(site, paper, 'No.', 'manager');
+		assert.deepEqual((await claim(site)).map((m) => m.subject), ['Preprint not posted by Pilot Journal']);
+	}));
+
+	test('worded by the journal for each kind, by a manager alone', withSite(async (site) => {
+		await on(site);
+		const kinds = ['preprint_requested', 'preprint_appealed', 'preprint_released', 'preprint_declined',
+			'preprint_answered', 'preprint_withdrawn'];
+		for (const kind of kinds) {
+			for (const who of ['editor', 'author', 'stranger', null]) {
+				await denied(site.call(who, 'save_template', JOURNAL, kind, 'S', 'B'));
+			}
+			await site.call('manager', 'save_template', JOURNAL, kind, `${kind}: {journal}`, 'On {title}.');
+		}
+		await assert.rejects(site.call('manager', 'save_template', JOURNAL, 'preprint_other', 'S', 'B'), /kind_check/);
+		const paper = await drafted(site, {coauthors: [['Gil Ghost', 'ghost@example.org']]});
+		await site.send('author', paper);
+		const decision = await appealed(site, paper);
+		await site.call('manager', 'answer_preprint_appeal', decision, true, 'Yes.');
+		await keep(site, paper);
+		await release(site, paper);
+		await site.call('editor', 'withdraw_preprint', paper, 'Why.');
+		const found = await mail(site, paper);
+		// The request notice went when it was decided; the appeal's when it was answered
+		assert.deepEqual([...new Set(found.map((m) => m.kind))].sort(), kinds.slice(2).sort());
+		for (const m of found) {
+			assert.equal(m.subject, `${m.kind}: Pilot Journal`);
+			assert.match(m.body, m.to_email === 'ghost@example.org'
+				? /^On a manuscript that lists you as an author\.\n\n/ : /^On A made-up trial\.\n\n/);
+		}
+		const next = await asked(site, {title: 'Next'});
+		const [request] = await mail(site, next);
+		assert.deepEqual([request.subject, request.body.split('\n')[0]], ['preprint_requested: Pilot Journal', 'On Next.']);
+		await appealed(site, next);
+		assert.equal((await mail(site, next, 'preprint_appealed'))[0].subject, 'preprint_appealed: Pilot Journal');
+	}));
+});
+
+describe('numbers and citations are no longer stated', () => {
+	test('statements posted before are taken off the public record, and kept in the history', async () => {
+		const site = await oldSite('0032');
+		try {
+			await on(site);
+			const named = {...CONSENTED, names: true};
+			const passed = {...REPORT, checks: REPORT.checks.map((c) => ({...c, result: 'pass'}))};
+			const mixed = await asked(site, {consent: named});
+			await keep(site, mixed, passed);
+			await release(site, mixed, {badges: ['numbers', 'roles', 'citations', 'file_read']});
+			const only = await asked(site, {consent: named, title: 'Only numbers'});
+			await keep(site, only, passed);
+			await release(site, only, {badges: ['numbers']});
+			assert.deepEqual((await versionsOf(site, only))[0].badges.map((b) => b.key), ['numbers']);
+			await site.update();
+			const keys = async (paper) => (await site.run(null, `select v.badges from public.preprint_versions v
+				where v.preprint_id = $1`, [(await publicOf(site, paper)).id]))[0].badges.map((b) => b.key);
+			assert.deepEqual(await keys(mixed), ['roles', 'file_read']);
+			assert.deepEqual(await keys(only), []);
+			const page = (await pagesOf(site)).get(`preprints/${(await publicOf(site, only)).id}/v1/index.html`);
+			assert.equal(page.match(/<p class="unchecked">Not checked<\/p>/g).length, 4);
+			assert.doesNotMatch(page, /class="by-whom|recalculated|Numbered citations/);
+			assert.deepEqual((await decisionsOf(site, only))[0].badges.map((b) => b.key), ['numbers']);
+			const {s} = await one(site, 'select app.preprint_statements() as s');
+			assert.deepEqual(s, STATEMENTS);
+			assert.ok(!('numbers' in s) && !('citations' in s));
+			assert.equal(await site.count(null, 'preprints'), 2);
+		} finally {
+			await site.close();
+		}
+	});
+});
+
+describe('one box for several statements', () => {
+	const content = {author_details: [{name: 'A', roles: ['software']}], ethics_statement: 'x',
+		competing_interests: 'None.', funding: 'None.', data_availability: 'None.'};
+	const report = {report: {checks: [{id: 'orcid', result: 'pass'}]}};
+
+	test('only an editor statement that the screening already confirms comes with it', () => {
+		const screened = SCREENING.map(([key]) => key);
+		for (const [key, needed] of Object.entries(COVERED)) {
+			assert.equal(STATEMENTS[key].by, 'editor', key);
+			assert.ok(needed.length && needed.every((item) => screened.includes(item)), key);
+		}
+		assert.deepEqual(Object.keys(COVERED), ['identifiable', 'file_read']);
+		assert.match(SCREENING.find(([key]) => key === 'identifiable')[1],
+			/looked through the file that will be posted for details that could identify a patient or participant/);
+		assert.deepEqual(proposed(content, report), ['roles', 'orcid_format', 'ethics_recorded', 'interests_recorded',
+			'funding_recorded', 'identifiable', 'file_read', 'data_recorded']);
+		// Nothing a record or report does not show, and no other word of the editor's
+		assert.deepEqual(proposed({}, null), ['identifiable', 'file_read']);
+		for (const key of ['authors_read', 'ethics_read', 'registry_opened', 'data_opened', 'code_opened']) {
+			assert.ok(!proposed(content, report).includes(key), key);
+		}
+	});
+});
+
+describe('starting sets of author roles', () => {
+	test('hold only listed roles, and a choice is recognised only when it is a set exactly', () => {
+		const listed = CREDIT.map(([key]) => key);
+		for (const [key, words, roles] of ROLE_SETS) {
+			assert.ok(key && words && roles.length && roles.every((r) => listed.includes(r)), key);
+			assert.equal(new Set(roles).size, roles.length);
+			assert.equal(roleSetOf(roles), key);
+			assert.equal(roleSetOf([...roles].reverse()), key);
+		}
+		assert.deepEqual(ROLE_SETS.map(([key, , roles]) => [key, roles]), [
+			['led', ['conceptualization', 'methodology', 'writing-original-draft', 'writing-review-editing']],
+			['research', ['investigation', 'writing-review-editing']],
+			['supervised', ['supervision']], ['funded', ['funding-acquisition']]]);
+		assert.equal(roleSetOf([]), '');
+		for (const roles of [['software'], ['investigation'], ['supervision', 'funding-acquisition'],
+			['investigation', 'software'], ['supervision', 'supervision']]) {
+			assert.equal(roleSetOf(roles), 'each', String(roles));
 		}
 	});
 });

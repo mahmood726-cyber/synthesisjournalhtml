@@ -9,6 +9,11 @@ const KINDS = {
 	discussion: 'New message on a manuscript',
 	proof: 'Proof to check (to authors)', proof_reminder: 'Reminder about a proof (to authors)',
 	proof_answer: 'Proof answered (to the editor)',
+	preprint_requested: 'Preprint asked for (to the editor)',
+	preprint_appealed: 'Preprint refusal appealed (to the editor)',
+	preprint_released: 'Preprint posted (to authors)', preprint_declined: 'Preprint declined (to authors)',
+	preprint_answered: 'Preprint appeal answered (to authors)',
+	preprint_withdrawn: 'Preprint withdrawn (to authors)',
 };
 const QUESTION_KINDS = {text: 'Written answer', yesno: 'Yes or no', scale: 'Score from 1 to 5'};
 

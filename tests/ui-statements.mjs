@@ -7,6 +7,7 @@ export async function fillStatements(page) {
 		}
 	}
 	for (const box of await page.getByRole('group', {name: /^What .* did/}).all()) {
+		await box.getByRole('combobox').selectOption('each');
 		await box.getByLabel('Writing – original draft').check();
 	}
 	const pick = (label, value) => page.getByLabel(label, {exact: true}).selectOption(value);
@@ -16,5 +17,5 @@ export async function fillStatements(page) {
 	await pick('Funding', 'none');
 	await pick('Use of AI tools', 'none');
 	await pick('Trial registration', 'not_a_trial');
-	for (const box of await page.locator('input[name="check"]').all()) await box.check();
+	for (const box of await page.locator('input[name="checkAll"]').all()) await box.check();
 }

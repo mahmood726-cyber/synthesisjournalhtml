@@ -103,11 +103,20 @@ manager.
   to be a single name. A revision for which nothing new was saved carries the
   statements of the version before. Imported and already accepted work is not
   asked.
+- On the screens, one box confirms the listed checklist items, and every item is
+  recorded. Each author's roles are picked from one box of starting sets, which
+  fills them only when somebody picks it, or ticked one by one in a list kept
+  closed; the roles that will be published are written out beside it. The sets:
+  "Led the work" (conceptualization, methodology, writing the original draft,
+  review and editing), "Did research and revised the text" (investigation, review
+  and editing), "Supervised the work" (supervision), "Obtained the funding"
+  (funding acquisition), and "Same as the author above".
 - Statements, cover letters, and suggested and opposed reviewers are read only by
   the authors and the paper's editors, who see them once that version is sent.
   Reviewers read none of them under any review model. Notes to the editor are
   never published or e-mailed; the corresponding author's address is published
-  only if the authors say so.
+  only if the authors say so. The box that says so starts unticked; a choice
+  saved earlier is kept, and no recorded choice means no.
 - A version's languages (the main one, and titles, abstracts and keywords in
   others) are read as its title and abstract are: authors, the paper's editors
   once sent, and reviewers of that version. Authors save them while they may
@@ -299,27 +308,65 @@ Rules the store enforces:
   licence and confirms that every author agrees, that a preprint stays public and
   citable and is withdrawn only with a public notice, and that research with
   people was approved or exempt and nothing identifies a patient. Where review is
-  double-anonymous it also acknowledges that the preprint names the authors. Who
-  agreed, when and to what is recorded for each version.
+  double-anonymous it also acknowledges that the preprint names the authors. The
+  author reads these as one list and agrees with one box. Who agreed, when and to
+  what is recorded for each version.
+- Preprints are allowed under double-anonymous review. There, in a journal that
+  has the stream on, holds a posted preprint or has a request for one that was not
+  taken back, accepting a review needs one tick: "I will not search for or open
+  any preprint or other public version of this manuscript, and I will tell the
+  editor if I come to know who its authors are." The database refuses acceptance
+  without it and records who agreed, when and to which words; the reviewer and the
+  paper's editors read that record, authors do not. A person asked again agrees
+  again. Whoever accepted before it was asked for (before this rule, or before the
+  stream was on) keeps access, is asked on the review's page, and cannot send the
+  review without agreeing. The question is the same for every manuscript of the
+  journal, so it never tells a reviewer whether this one has a preprint. Where it
+  does not apply nothing is asked.
 - What would be posted is fixed when the version is sent (or at the request, if
   it was sent already): title, abstract, keywords, languages, authors, statements
   and the manuscript with names. Later corrections by editors do not change it.
 - No program posts anything. An editor who may handle the manuscript releases the
   current version only, naming the request and the newest kept report of the
-  automated checks for that version, and confirming every screening item. Only a
-  PDF can be released.
+  automated checks for that version, and confirming every screening item. The
+  editor reads the items as one list and confirms them with one box; each is
+  recorded. Only a PDF can be released.
 - Or the editor declines with a reason. The authors read it, without the editor's
-  name, and may appeal once for each refusal; an editor answers. A declined
-  version can be released only after an answer reopens it. None of this changes
-  the submission. Reasons, appeals and answers are written into the decision
-  record.
+  name, and may appeal once for each refusal; an editor answers. Whoever declined
+  may not answer while another editor or manager of the journal can (able to open
+  the manuscript, not an author of it, not conflicted). Where nobody else can,
+  they may, and the decision record says that no other editor was available. A
+  declined version can be released only after an answer reopens it. None of this
+  changes the submission. Reasons, appeals and answers are written into the
+  decision record.
 - A preprint page can state only what is on a fixed list, only what the releasing
-  editor ticked, each marked "program" or "editor". A program's line needs the
-  record, or a passed check in the kept report, that it speaks of, and says what
-  the program was given to read. No line rests on the report's ethics and
-  integrity checks (similarity, retraction matches, AI wording, registration) or
-  on the browser's model. A group with nothing says "Not checked". There is no
-  overall result.
+  editor sent with the release, each marked "program" or "editor". A program's
+  line needs the record, or a passed check in the kept report (ORCID format), that
+  it speaks of. No line speaks of the manuscript's numbers or citations: the checks
+  cannot read the PDF that is posted. The database refuses those two statements,
+  and ones posted earlier were taken off the public record (the decision record
+  keeps what was chosen). No line rests on the report's ethics and integrity
+  checks (similarity, retraction matches, AI wording, registration) or on the
+  browser's model. A group with nothing says "Not checked". There is no overall
+  result.
+- The release screen starts with every program line that the record or report
+  supports, and with two editor lines that repeat screening items: the file was
+  looked through for identifying details ("identifiable"), and the file was opened
+  and held a complete manuscript ("file" with "complete"). It lists what the page
+  will show. Other editor lines are unticked, in a part kept closed, where the
+  proposed lines can also be taken off.
+- E-mails go through the journal's queue, in wording the manager can change, and
+  by themselves only where automatic e-mail is on. Every listed author with an
+  address is told of a release, a refusal (with its reason), the answer to an
+  appeal and a withdrawal (with the public reason); an address no confirmed
+  account holds is not told the title. Editors are told of a request, once the
+  version is sent, and of an appeal: the handling editor where that person may
+  act, otherwise every editor and manager who may; whoever declined is left out
+  of the notice of an appeal unless nobody else can answer. No message names the
+  person who decided, nobody asked to review the manuscript receives one, and a
+  notice to an editor is checked again when it is sent. An unsent notice of a
+  request goes when the request is taken back, decided or can no longer be
+  released. A request repeated within an hour of a notice about it adds no other.
 - Visitors read released versions and their files, and nothing else. Requests,
   decisions, appeals and reports are read by the authors (without who decided)
   and the paper's editors. Reviewers read none of them.
@@ -340,10 +387,16 @@ Rules the store enforces:
 
 Limits:
 
-- **A public preprint ends anonymity.** Anyone, reviewers included, can find it
-  by its title. Its file address also contains the manuscript's internal
-  identifier, which a reviewer of that manuscript has. The authors and editors are
-  warned; reviewers are told nothing.
+- **A public preprint ends anonymity** for whoever looks. Anyone, reviewers
+  included, can find it by its title, and its file address also contains the
+  manuscript's internal identifier, which a reviewer of that manuscript has. The
+  undertaking is a promise: nothing checks that it is kept, or stops a reviewer
+  reading the public pages. Authors and editors are warned; reviewers are told
+  nothing about a particular manuscript.
+- The undertaking is asked journal-wide, so also for manuscripts without a
+  preprint. A reviewer who accepted earlier may already have looked; the promise
+  speaks of what they do from then on, and the screen asks them to tell the editor
+  what they have seen. Reviews sent before this rule have no undertaking.
 - The file is posted exactly as uploaded, with whatever is hidden in it. The PDF
   itself carries no "not peer reviewed" notice: only the pages do. Files are not
   scanned for viruses, and only their opening bytes are checked.
@@ -356,14 +409,17 @@ Limits:
   posted. No new request is taken once a manuscript is accepted, and none after
   publication. A rejected manuscript's preprint can still be released; a
   withdrawn one cannot.
-- A program's line rests on a report made in the editor's browser, which the
-  database cannot recompute. PDF files are not read, so for a preprint the text
-  checks have normally seen pasted text, and the page says so.
-- The editor who declined may answer the appeal; the screen asks that another
-  one does.
-- No e-mail is sent about requests, decisions, appeals or withdrawals. Editors
-  see them under "To do"; authors see a refusal there and the rest on the
-  manuscript's page.
+- The line about ORCID format rests on a report made in the editor's browser, which
+  the database cannot recompute. A report must still be kept before every release.
+- One box confirms several statements, so it can claim more than a person checked;
+  the database records that each was confirmed, not that each was read.
+- Whoever declined, if also a manager, can leave themselves the only person able to
+  answer by removing the others' roles. Role changes are in the decision record.
+- A notice to editors is not made again if the people it was written to can no
+  longer act when it is sent. The request and the appeal stay under "To do".
+- No e-mail says that an appeal reopened a version, that a request was taken back,
+  or that a request reached the journal, and none asks a reviewer who accepted
+  earlier for the undertaking.
 - Preprint pages have no view or download counts and no RIS or BibTeX file. How
   Google Scholar and other indexes treat their tags has not been tried.
 - The French, Portuguese and Arabic wording of these pages was written by an AI
@@ -380,7 +436,7 @@ review reports, importing preprints from elsewhere, public comments.
 
 | Target | Measure | Status |
 |---|---|---|
-| Rules hold | `npm test`, `npm run test:teeth`, `npm run test:hosted`, independent review | local: 524 tests and 59 browser tests pass (2026-11-29); Supabase on a build server: sign-in, one manuscript, import, scheduled e-mail to a stand-in and the built site; not the whole local suite; no real hosted project |
+| Rules hold | `npm test`, `npm run test:teeth`, `npm run test:hosted`, independent review | local: 613 tests pass with 1 skipped, and 78 browser tests pass (2026-11-30); Supabase on a build server: sign-in, one manuscript, import, scheduled e-mail to a stand-in and the built site; not the whole local suite; no real hosted project |
 | Setup under 30 minutes | A non-technical person follows the guide, timed | guide written; nobody has followed it |
 | Submission under 5 minutes | Timed with new users, same task in OJS | not started |
 | Reviewer accepts in 2 actions, phone friendly | Browser test and user trial | not started |

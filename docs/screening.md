@@ -27,10 +27,11 @@ with the prompt it names. In a packet every point is held, never flagged: nobody
 has compared it with a source. Authors can run the same rules on their own draft;
 nothing about that is stored.
 
-A preprint page can repeat a few of these results, and only when the releasing
-editor ticks them: ORCID format, the recalculated numbers, and citations against
-the reference list, each only where the check passed (`docs/spec.md`, Preprints).
-Nothing else from a report is published.
+A preprint page can repeat one of these results, and only where the check passed:
+ORCID format, which comes from the submission record (`docs/spec.md`, Preprints).
+The release screen proposes that line, and the editor can take it off. Nothing
+about numbers or citations is published, because the checks cannot read the PDF
+that is posted, and nothing else from a report is published.
 
 What each finding calls for follows `docs/automation.md`: chatbot leftovers,
 placeholders, cited retracted work and long passages shared with published

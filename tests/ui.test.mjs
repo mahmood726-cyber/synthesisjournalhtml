@@ -246,6 +246,91 @@ test('every form control has a name', async () => {
 	assert.deepEqual(unnamed, []);
 });
 
+test('each author’s roles are chosen from one box, in words, and nothing is chosen for anyone', async () => {
+	await page.setViewportSize({width: 1280, height: 900});
+	await viewAs('Ben Author');
+	await page.getByRole('link', {name: 'Start a submission'}).click();
+	await heading('New submission').waitFor();
+	await page.getByLabel('Title').fill('Roles');
+	await page.getByRole('button', {name: 'Add a co-author'}).click();
+	await page.getByLabel('Name', {exact: true}).waitFor();
+	const me = page.getByRole('group', {name: 'What you did'});
+	const other = page.getByRole('group', {name: 'What this co-author did'});
+	const set = (who) => who.getByRole('combobox');
+	const words = (who) => who.locator('.role-words').innerText();
+	const ticked = (who) => who.locator('input[name="role"]:checked').evaluateAll((all) => all.map((c) => c.value));
+	for (const who of [me, other]) {
+		assert.equal(await set(who).inputValue(), '');
+		assert.deepEqual(await ticked(who), []);
+		assert.equal(await words(who), 'No role chosen yet.');
+		assert.equal(await who.getByLabel('Software').isVisible(), false);
+	}
+	// The first author has nobody above
+	assert.equal(await set(me).locator('option[value="same"]').count(), 0);
+	await set(me).selectOption({label: 'Led the work'});
+	assert.equal(await words(me), 'Will be published: Conceptualization, Methodology, Writing – original draft, Writing – review & editing.');
+	assert.equal(await set(me).evaluate((e) => document.getElementById(e.getAttribute('aria-describedby')).textContent),
+		await words(me));
+	await set(other).selectOption({label: 'Same as the author above'});
+	assert.deepEqual(await ticked(other), await ticked(me));
+	// Adjusted by hand, it is each role, and no longer the set
+	await other.getByText('Adjust the roles of this co-author').click();
+	await other.getByLabel('Software').check();
+	await other.getByLabel('Conceptualization').uncheck();
+	assert.equal(await set(other).inputValue(), 'each');
+	const adjusted = await ticked(other);
+	// The author above changing does not change this one
+	await set(me).selectOption({label: 'Supervised the work'});
+	assert.deepEqual(await ticked(me), ['supervision']);
+	assert.deepEqual(await ticked(other), adjusted);
+	// By keyboard: passing through the sets and back loses nothing ticked by hand
+	await set(other).focus();
+	for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowUp');
+	assert.equal(await set(other).inputValue(), 'research');
+	assert.deepEqual(await ticked(other), ['investigation', 'writing-review-editing']);
+	for (let i = 0; i < 6; i += 1) await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('Tab');
+	assert.equal(await set(other).inputValue(), 'each');
+	assert.deepEqual(await ticked(other), adjusted);
+	// Saved choices come back, as a set where they are one and role by role where not
+	await page.reload();
+	await page.getByLabel('Abstract').waitFor({timeout: 60000});
+	assert.equal(await set(me).inputValue(), 'supervised');
+	assert.equal(await set(other).inputValue(), 'each');
+	assert.deepEqual(await ticked(other), adjusted);
+	assert.match(await words(other), /^Will be published: .*Software/);
+	// The address is not printed unless the box is ticked
+	assert.equal(await page.getByLabel('Print the corresponding author’s e-mail address', {exact: false}).isChecked(), false);
+	// One box confirms the listed items, and is described by them
+	const confirm = page.getByRole('checkbox', {name: 'I confirm all of these'});
+	assert.equal(await page.locator('.checklist input').count(), 1);
+	assert.equal(await confirm.isChecked(), false);
+	const described = await confirm.evaluate((e) =>
+		[...document.getElementById(e.getAttribute('aria-describedby')).children].map((li) => li.textContent));
+	assert.equal(described.length, 3);
+	assert.match(described.join(' '), /has not been published[\s\S]*Every author has read[\s\S]*second file has no names/);
+	await confirm.focus();
+	await page.keyboard.press('Space');
+	assert.equal(await confirm.isChecked(), true);
+	await set(me).scrollIntoViewIfNeeded();
+	for (const [width, name] of [[1280, 'desktop'], [375, 'phone']]) {
+		await page.setViewportSize({width, height: 900});
+		await other.locator('details').evaluate((d) => (d.open = false));
+		await shot(`roles-${name}`);
+		await page.locator('.checklist').screenshot(shots ? {path: path.join(shots, `checklist-${name}.png`)} : {});
+		if (shots) await page.locator('div.me').screenshot({path: path.join(shots, `roles-me-${name}.png`)});
+		await other.locator('details').evaluate((d) => (d.open = true));
+		if (shots) await other.screenshot({path: path.join(shots, `roles-open-${name}.png`)});
+		const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+		assert.ok(over <= 0, `${name}: ${over}px too wide`);
+	}
+	await page.setViewportSize({width: 1280, height: 900});
+	// Leave nothing behind for the tests that follow
+	await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('pj.draft.'))
+		.forEach((k) => localStorage.removeItem(k)));
+	await page.goto(`${base}#/author`);
+});
+
 test('a refused form keeps everything that was typed', async () => {
 	await viewAs('Ben Author');
 	await page.getByRole('link', {name: 'Start a submission'}).click();

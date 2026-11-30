@@ -5,7 +5,7 @@ import {classFields} from './classify.js';
 import {discussion} from './discussion.js';
 import {languageFields, languagesFor, languagesView} from './languages.js';
 import {noteFields, latestNotes, notesView} from './notes.js';
-import {statementFields, authorStatementFields, readAuthor, authorsPart, checklistFields, statementList,
+import {statementFields, authorStatementFields, readAuthor, authorsPart, checklistFields, refreshRoles, statementList,
 	statementsFor} from './statements.js';
 import {authorProof, newest, waiting} from './proofs.js';
 import {consentFields, needsPdf, preprintRecords, authorPreprint, preparedChoice} from './preprints.js';
@@ -93,7 +93,8 @@ export async function newPaper(ctx) {
 	const spoken = languageFields(null, {kept: ctx.savedDraft('new-submission').transLanguage?.length, note: READ_BY});
 	const rows = h('div', {class: 'coauthors'});
 	let draft;
-	const renumber = () => rows.querySelectorAll('legend')
+	// The rows' own legends only: each row holds the legend of its roles too
+	const renumber = () => rows.querySelectorAll(':scope > fieldset > legend')
 		.forEach((legend, i) => { legend.textContent = `Co-author ${i + 1}`; });
 	const addRow = ({focus = false} = {}) => {
 		const name = h('input', {name: 'coName', maxlength: 200, required: true, dir: 'auto'});
@@ -124,7 +125,7 @@ export async function newPaper(ctx) {
 		h('div', {class: 'pair'},
 			field('Your affiliation (optional)', h('input', {name: 'myAffiliation', maxlength: 300, dir: 'auto'})),
 			field('Your ORCID (optional)', h('input', {name: 'myOrcid', placeholder: '0000-0000-0000-0000'}))),
-		authorStatementFields('you', {corresponding: true}));
+		authorStatementFields('you', {corresponding: true, first: true}));
 	const stated = statementFields(null, {funders: ctx.savedDraft('new-submission').funderName?.length,
 		interests: [competingField(), fundingField()]});
 	const checklist = checklistFields(ctx.journal.review_model);
@@ -225,6 +226,7 @@ export async function newPaper(ctx) {
 	const earlier = ctx.savedDraft('new-submission').coName?.length ?? 0;
 	for (let i = 0; i < earlier; i++) addRow();
 	draft = ctx.keepDraft(form, 'new-submission');
+	refreshRoles(form);
 	stated.refresh();
 	spoken.refresh();
 	refreshNames(form);
@@ -252,7 +254,7 @@ function detailFields(ctx, authors, statement, current, key) {
 			h('input', {name: 'affiliation', maxlength: 300, dir: 'auto', value: a.affiliation ?? ''})),
 		field(`ORCID of ${a.full_name} (optional)`,
 			h('input', {name: 'orcid', value: a.orcid ?? '', placeholder: '0000-0000-0000-0000'})),
-		authorStatementFields(a.full_name, {roles: current?.contributions?.[a.email],
+		authorStatementFields(a.full_name, {roles: current?.contributions?.[a.email], first: a === authors[0],
 			corresponding: current?.corresponding ? current.corresponding === a.email : a.position === 1})));
 	const stated = statementFields(current, {funders: ctx.savedDraft(key).funderName?.length,
 		interests: [competingField(statement?.competing_interests), fundingField(statement?.funding)]});
@@ -260,6 +262,7 @@ function detailFields(ctx, authors, statement, current, key) {
 	return {
 		view: [h('p', {class: 'muted'}, PARTS_HINT), boxes, stated.view],
 		refresh: (form) => {
+			refreshRoles(form);
 			stated.refresh();
 			refreshNames(form);
 		},

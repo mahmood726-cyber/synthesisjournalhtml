@@ -86,6 +86,34 @@ const mutations = {
 	'refused preprints released anyway': `create or replace function app.preprint_open(p_submission uuid,
 		p_round integer) returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp
 		as 'select true'`,
+	'review accepted without the undertaking': without('public.respond_to_invitation(uuid,boolean,text)',
+		'perform app.record_undertaking(p_assignment, p_undertaking);', 'null;'),
+	'any words taken as the undertaking': without('app.record_undertaking(uuid,text)',
+		'if p_words is distinct from app.undertaking_wording() then', 'if false then'),
+	'review sent without the undertaking': 'drop trigger require_undertaking on public.reviews',
+	'an old undertaking counts': without('app.has_undertaken(uuid)', 'and u.agreed_at >= a.invited_at'),
+	'undertakings readable': 'create policy weak on public.review_undertakings for select to authenticated using (true)',
+	'only preprinted manuscripts ask': `create or replace function app.needs_undertaking(p_submission uuid)
+		returns boolean language sql stable security definer set search_path = pg_catalog, pg_temp as
+		'select app.review_model(p_submission) = ''double_anonymous'' and exists (select 1 from public.preprint_requests q
+		where q.submission_id = p_submission and q.cancelled_at is null)'`,
+	'the editor who declined answers the appeal': without('public.answer_preprint_appeal(uuid,boolean,text)',
+		"if may = 'another' then", 'if false then'),
+	'no record of an appeal answered alone': without('public.answer_preprint_appeal(uuid,boolean,text)',
+		"when may = 'alone' then", 'when false then'),
+	'preprint notices to conflicted editors': `create or replace function app.preprint_editors(p_submission uuid)
+		returns setof uuid language sql stable security definer set search_path = pg_catalog, pg_temp
+		as 'select r.user_id from public.submissions s join public.journal_roles r on r.journal_id = s.journal_id
+		where s.id = p_submission'`,
+	'stale preprint notices sent': `create or replace function app.preprint_mail_ok(p_submission uuid, p_user uuid,
+		p_email text, p_decision uuid) returns boolean language sql stable security definer
+		set search_path = pg_catalog, pg_temp as 'select true'`,
+	'preprint mail to a reviewer': without('app.queue_preprint_authors(uuid,text,text,text,text)',
+		'(r.reviewer_id = a.user_id or lower(trim(u.email)) = a.email)', 'false'),
+	'unsent preprint notices kept': 'drop trigger drop_preprint_mail on public.submissions',
+	'program statements on numbers': `create or replace function app.preprint_statements() returns jsonb
+		language sql immutable set search_path = pg_catalog, pg_temp as $f$ select
+		'{"numbers": {"group": "integrity", "by": "program", "check": "numbers.arithmetic"}}'::jsonb $f$`,
 	'preprint requests readable': 'create policy weak on public.preprint_requests for select to authenticated using (true)',
 	'authors see who refused a preprint': `create policy weak on public.preprint_decisions for select to authenticated
 		using (app.is_author(submission_id))`,

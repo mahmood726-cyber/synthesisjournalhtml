@@ -1,9 +1,9 @@
 // Preprint screens: the authors' request and consent, the editor's release,
 // refusal, appeal answer and withdrawal, and the pages readers see in the app.
 // The database holds the rules; these screens ask it and say what it holds.
-import {h, field, day, empty, goTo} from '../ui.js';
-import {LICENCES, CONSENT, STATEMENTS, GROUPS, screeningFor, supported, badgeGroups, preprintsWith,
-	standing} from '../preprints.js';
+import {h, field, day, empty, goTo, confirmAll} from '../ui.js';
+import {LICENCES, CONSENT, STATEMENTS, GROUPS, COVERED, screeningFor, supported, proposed, badgeGroups,
+	preprintsWith, standing} from '../preprints.js';
 import {declarationsOf} from '../statements.js';
 import {siteLabels} from '../site-labels.js';
 import {reportView} from './assistant.js';
@@ -19,7 +19,7 @@ const WARNING = (journal) => say('ppNotice', {journal: journal.name});
 const warningBox = (journal) => h('div', {class: 'preprint-warning', role: 'note'},
 	h('p', {}, h('strong', {}, say('ppNoticeTitle'))), h('p', {dir: 'auto'}, WARNING(journal)));
 
-const NAMES_SHOWN = 'This journal reviews without telling reviewers who the authors are. A preprint is public and shows your names, so a reviewer may find it and learn who you are.';
+const NAMES_SHOWN = 'This journal reviews without telling reviewers who the authors are. A preprint is public and shows your names. Reviewers are asked to undertake not to look for it, but one may still come across it and learn who you are.';
 
 // --- The authors' request ------------------------------------------------------
 
@@ -33,15 +33,13 @@ export function consentFields(ctx, {label = 'Also post this version as a preprin
 	const want = h('input', {type: 'checkbox'});
 	const licence = h('select', {}, h('option', {value: ''}, 'Choose a licence'),
 		LICENCES.map((value) => h('option', {value}, value)));
-	const boxes = CONSENT.filter(([key]) => key !== 'names' || hidden).map(([key, text]) => {
-		const input = h('input', {type: 'checkbox'});
-		return {key, input, view: h('label', {class: 'check consent'}, input, text)};
-	});
+	const asked = CONSENT.filter(([key]) => key !== 'names' || hidden);
+	const agree = confirmAll(asked.map(([, text]) => text), 'I agree to all of these');
 	const details = h('div', {class: 'preprint-consent', hidden: true},
 		hidden && h('p', {class: 'alert'}, NAMES_SHOWN),
 		h('p', {class: 'muted'}, 'What is posted: the manuscript with names, which must be a PDF, exactly as you upload it, including anything hidden in it such as document properties or comments; and the title, abstract, keywords, languages, authors with affiliations and ORCID, and your statements. The corresponding author’s address is posted only if you chose to print it. Notes to the editor are never posted.'),
 		field('Licence of the preprint', licence, 'It cannot be taken back from copies others have made. Check that it suits the journal where you hope to publish.'),
-		boxes.map((b) => b.view));
+		agree.view);
 	want.addEventListener('change', () => (details.hidden = !want.checked));
 	return {
 		view: h('div', {class: 'preprint-choice'},
@@ -52,12 +50,10 @@ export function consentFields(ctx, {label = 'Also post this version as a preprin
 		/** The consent as the database takes it; refuses what is not complete */
 		read() {
 			if (!licence.value) throw new Error('choose a licence for the preprint');
-			const missing = boxes.find((b) => !b.input.checked);
-			if (missing) {
-				missing.input.focus();
-				throw new Error(`tick every box of the preprint consent, or untick the preprint: “${CONSENT.find(([k]) => k === missing.key)[1]}”`);
+			if (!agree.input.checked) {
+				throw new Error('tick “I agree to all of these” for the preprint, or untick the preprint');
 			}
-			return JSON.stringify({licence: licence.value, ...Object.fromEntries(boxes.map((b) => [b.key, true]))});
+			return JSON.stringify({licence: licence.value, ...Object.fromEntries(asked.map(([key]) => [key, true]))});
 		},
 	};
 }
@@ -223,47 +219,67 @@ function snapshot(ctx, content, licence) {
 /** Why a statement made by a program is not offered */
 const UNSUPPORTED = 'not offered: the record or the kept report does not show it';
 
+const maker = (key) => (STATEMENTS[key].by === 'program' ? 'Program: ' : 'Editor: ');
+/** Why a line is on the page, as the releasing editor is told */
+const origin = (key) => {
+	if (STATEMENTS[key].by === 'program') return 'from the record or the kept report';
+	return Object.hasOwn(COVERED, key) ? 'repeats what you confirm above' : 'added by you';
+};
+
+/** What the page will say was looked at, as the boxes now stand */
+function pagePreview(chosen) {
+	const group = (name, ...body) => h('div', {class: 'badge-group'}, h('dt', {}, say(`ppG_${name}`)), h('dd', {}, body));
+	return [...badgeGroups(chosen.map((key) => ({key}))).map(({group: name, lines}) => group(name,
+		lines.length ? h('ul', {}, lines.map(({key}) => h('li', {}, h('strong', {}, maker(key)), say(`ppS_${key}`),
+			h('span', {class: 'looked'}, ` (${origin(key)})`))))
+			: h('p', {class: 'unchecked'}, say('ppNotChecked')))),
+	group('peer', h('p', {}, say('ppPeerNot')))];
+}
+
 function releaseForm(ctx, paper, request, report) {
-	const screening = screeningFor(ctx.journal.review_model).map(([key, text]) => {
-		const input = h('input', {type: 'checkbox'});
-		return {key, input, view: h('label', {class: 'check consent'}, input, text)};
-	});
+	const screening = screeningFor(ctx.journal.review_model);
+	const confirmed = confirmAll(screening.map(([, text]) => text), 'I confirm all of these');
+	const first = new Set(proposed(request.content, report));
 	const chosen = [];
+	const preview = h('dl', {class: 'badges preview'});
+	const picked = () => chosen.filter((c) => c.input.checked).map((c) => c.key);
+	const show = () => preview.replaceChildren(...pagePreview(picked()));
 	const groups = GROUPS.filter((g) => g !== 'peer').map((group) => h('fieldset', {class: 'badge-choice'},
 		h('legend', {}, say(`ppG_${group}`)),
-		Object.entries(STATEMENTS).filter(([, rule]) => rule.group === group).map(([key, rule]) => {
+		Object.entries(STATEMENTS).filter(([, rule]) => rule.group === group).map(([key]) => {
 			const may = supported(key, request.content, report);
-			const input = h('input', {type: 'checkbox', disabled: !may});
+			const input = h('input', {type: 'checkbox', disabled: !may, checked: first.has(key), onchange: show});
 			chosen.push({key, input});
 			return h('label', {class: 'check consent'}, input, h('span', {},
-				h('strong', {}, rule.by === 'program' ? 'Program: ' : 'Editor: '), say(`ppS_${key}`),
+				h('strong', {}, maker(key)), say(`ppS_${key}`),
 				!may && h('span', {class: 'muted'}, ` (${UNSUPPORTED})`)));
 		})));
+	show();
 	const doi = h('input', {maxlength: 300, placeholder: '10.1234/abcd', dir: 'ltr'});
 	const release = () => {
-		const missing = screening.find((s) => !s.input.checked);
-		if (missing) {
-			missing.input.focus();
+		if (!confirmed.input.checked) {
 			ctx.attempt(async () => {
-				throw new Error('confirm every screening item before releasing');
+				throw new Error('tick “I confirm all of these” before releasing');
 			}, {stay: true});
 			return;
 		}
-		const badges = chosen.filter((c) => c.input.checked).map((c) => c.key);
+		const badges = picked();
 		ctx.confirm(`Post “${request.content.title}” as a public preprint? It will name its authors and stay public. It can only be withdrawn with a public notice. The page will list ${badges.length} ${badges.length === 1 ? 'statement' : 'statements'} about what was looked at.`,
 			'Release the preprint', () => ctx.attempt(() => ctx.store.rpc('release_preprint', {
 				p_submission: paper.id, p_expected_version: paper.version, p_request: request.id, p_report_id: report.id,
-				p_confirmed: screening.map((s) => s.key), p_badges: badges, p_doi: doi.value.trim() || null}),
+				p_confirmed: screening.map(([key]) => key), p_badges: badges, p_doi: doi.value.trim() || null}),
 			{done: 'Preprint released.'}));
 	};
 	return h('div', {class: 'release'},
 		h('h3', {}, 'Release it'),
-		h('p', {class: 'muted'}, 'Confirm each item from your own reading. The automated checks suggest where to look; they decide nothing.'),
-		h('fieldset', {class: 'screening'}, h('legend', {}, 'Screening, all needed'), screening.map((s) => s.view)),
-		h('h3', {}, 'What the preprint page may say was looked at (optional)'),
-		h('p', {class: 'muted'}, 'Tick only what was actually looked at; each line is published with “program” or “editor”. A group with nothing ticked says “Not checked”. Nothing about copied text, retraction matches, AI wording or the browser’s model can be published.'),
-		h('p', {class: 'muted'}, 'A program’s line rests on the report kept from this browser, and its page says what the program was given to read.'),
-		groups,
+		h('p', {class: 'muted'}, 'Confirm these from your own reading. The automated checks suggest where to look; they decide nothing.'),
+		h('fieldset', {class: 'screening'}, h('legend', {}, 'Screening, all needed'), confirmed.view),
+		h('h3', {}, 'What the preprint page will say was looked at'),
+		h('p', {class: 'muted'}, 'These lines are published when you release. An editor’s line listed here repeats part of what you confirm above. To take a line off, or to add one, open “Add more (optional)”.'),
+		preview,
+		h('details', {class: 'more-statements'}, h('summary', {}, 'Add more (optional)'),
+			h('p', {class: 'muted'}, 'Untick a line to leave it off. Tick another only for what you actually looked at. A program’s line rests on the submission record or on the report kept from this browser. Nothing about numbers, citations, copied text, retraction matches, AI wording or the browser’s model can be published.'),
+			groups),
 		field('DOI of this version (optional)', doi,
 			'Left empty, the journal gives one where it gives DOIs at publication. A DOI is never changed.'),
 		h('button', {type: 'button', onclick: release}, 'Release the preprint'));
@@ -282,13 +298,17 @@ function declineForm(ctx, paper, request) {
 			{done: 'Preprint declined.'}))}, 'Decline the preprint'));
 }
 
-function appealAnswer(ctx, decision, mine) {
+/** @param {'yes'|'another'|'alone'} may  as the database says of this person */
+function appealAnswer(ctx, decision, may) {
+	if (may === 'another') {
+		return h('p', {class: 'alert'}, 'You declined this version, so another editor must answer this appeal.');
+	}
 	const answer = h('textarea', {rows: 4, maxlength: 5000, dir: 'auto'});
 	const outcome = h('select', {}, h('option', {value: ''}, 'Choose one'),
 		h('option', {value: 'upheld'}, 'The refusal stands'),
 		h('option', {value: 'reconsider'}, 'Decide this version again'));
 	return h('div', {class: 'preprint-appeal'},
-		mine && h('p', {class: 'alert'}, 'You made the decision under appeal. Where another editor can handle this manuscript, that editor should answer.'),
+		may === 'alone' && h('p', {class: 'alert'}, 'You declined this version. No other editor can handle this manuscript, so you may answer; the decision record will say that no other editor was available.'),
 		field('Outcome of the appeal', outcome),
 		field('Answer to the authors', answer),
 		h('button', {type: 'button', class: 'quiet', onclick: () => {
@@ -317,11 +337,21 @@ function withdrawForm(ctx, paper) {
 }
 
 /**
- * The editor's part of a manuscript's page
- * @param {object} extra  reports (kept check reports), decisions (the rows,
- *   which say who decided), authors, rules (the DOI settings)
+ * For each appeal still waiting, whether this editor may answer it
+ * @returns {Promise<Map<string, 'yes'|'another'|'alone'>>} by the refusal's id
  */
-export function editorPreprint(ctx, paper, records, {reports = [], decisions = [], authors = [], rules = null}) {
+export async function appealStanding(ctx, records) {
+	const waiting = records.history.filter((d) => d.appeal && !d.appeal.outcome);
+	return new Map(await Promise.all(waiting.map(async (d) =>
+		[d.id, await ctx.store.rpc('preprint_appeal_answerer', {p_decision: d.id})])));
+}
+
+/**
+ * The editor's part of a manuscript's page
+ * @param {object} extra  reports (kept check reports), answering (see
+ *   appealStanding), authors, rules (the DOI settings)
+ */
+export function editorPreprint(ctx, paper, records, {reports = [], answering = new Map(), authors = [], rules = null}) {
 	const rounds = roundsOf(records);
 	if (!rounds.length && !records.preprint) return null;
 	const published = paper.shown === 'published';
@@ -337,8 +367,8 @@ export function editorPreprint(ctx, paper, records, {reports = [], decisions = [
 	return h('section', {id: 'preprint', class: 'preprint-panel'},
 		h('h2', {}, 'Preprint'),
 		hidden && h('p', {class: 'alert'}, preprint
-			? 'A preprint of this manuscript is public and names the authors. Reviewers may find it, so review may no longer be anonymous to them.'
-			: 'Posting a preprint names the authors while review is meant to be anonymous. Reviewers may find it.'),
+			? 'A preprint of this manuscript is public and names the authors. Reviewers are asked to undertake not to look for it, but one may come across it, so review may not be anonymous to them.'
+			: 'Posting a preprint names the authors while review is meant to be anonymous. Reviewers are asked to undertake not to look for it; no program can tell whether they do.'),
 		preprint && h('p', {}, publicLink(preprint)),
 		preprint?.withdrawn_at && h('p', {class: 'alert', dir: 'auto'},
 			`Withdrawn ${day(preprint.withdrawn_at)}. Public reason: ${preprint.withdrawal_reason}`),
@@ -368,7 +398,7 @@ export function editorPreprint(ctx, paper, records, {reports = [], decisions = [
 		],
 		!open && state === 'asked' && h('p', {class: 'muted'}, 'A preprint was asked for a version not yet sent.'),
 		unanswered.map((d) => [h('h3', {}, `Appeal about version ${d.round}`), decisionLines(d),
-			appealAnswer(ctx, d, decisions.find((x) => x.id === d.id)?.decided_by === ctx.person.id)]),
+			appealAnswer(ctx, d, answering.get(d.id))]),
 		records.history.length > 0 && h('details', {}, h('summary', {}, `Preprint decisions: ${records.history.length}`),
 			h('ul', {class: 'rows'}, [...records.history].reverse().map((d) => h('li', {},
 				h('p', {}, `Version ${d.round}`), decisionLines(d))))),
@@ -390,17 +420,22 @@ export function editorPreprint(ctx, paper, records, {reports = [], decisions = [
 export async function preprintTasks(ctx, papers) {
 	const [requests, decisions, appeals] = await Promise.all([ctx.store.select('preprint_requests'),
 		ctx.store.select('preprint_decisions'), ctx.store.select('preprint_appeals')]);
-	return papers.flatMap((paper) => {
+	const found = await Promise.all(papers.map(async (paper) => {
 		const own = decisions.filter((d) => d.submission_id === paper.id)
 			.map((d) => ({...d, appeal: appeals.find((a) => a.decision_id === d.id)}));
-		if (own.some((d) => d.appeal && !d.appeal.outcome)) {
-			return [{paper, why: 'An appeal about its preprint waits for an answer.', action: 'Answer appeal'}];
+		for (const d of own.filter((x) => x.appeal && !x.appeal.outcome)) {
+			// An appeal that somebody else must answer is no task of this person's
+			if (d.decided_by !== ctx.person.id
+				|| await ctx.store.rpc('preprint_appeal_answerer', {p_decision: d.id}) !== 'another') {
+				return [{paper, why: 'An appeal about its preprint waits for an answer.', action: 'Answer appeal'}];
+			}
 		}
 		const state = standing(requests.filter((q) => q.submission_id === paper.id), own, paper.round);
-		return ctx.journal.preprints && ['waiting', 'reopened'].includes(state)
-			&& !['published', 'withdrawn'].includes(paper.shown)
-			? [{paper, why: 'Its preprint waits for your decision.', action: 'Decide preprint'}] : [];
-	});
+		if (!ctx.journal.preprints || !['waiting', 'reopened'].includes(state)
+			|| ['published', 'withdrawn'].includes(paper.shown)) return [];
+		return [{paper, why: 'Its preprint waits for your decision.', action: 'Decide preprint'}];
+	}));
+	return found.flat();
 }
 
 // --- What readers see in the app -------------------------------------------------

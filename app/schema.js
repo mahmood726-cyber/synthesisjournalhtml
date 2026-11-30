@@ -38,6 +38,7 @@ export const TABLES = {
 	reference_dois: ['submission_id', 'reference_id'],
 	review_assignments: ['id'],
 	review_questions: ['id'],
+	review_undertakings: ['assignment_id', 'agreed_at'],
 	reviewer_expertise: ['journal_id', 'user_id'],
 	reviews: ['assignment_id'],
 	revisions: ['submission_id', 'round'],
@@ -51,7 +52,7 @@ export const TABLES = {
 
 /** Columns holding a date or a time; the screens expect Date values */
 export const DATE_COLUMNS = new Set([
-	'accepted_at', 'accepted_on', 'answered_at', 'appealed_at', 'at', 'cancelled_at', 'checked_at', 'closed_at',
+	'accepted_at', 'accepted_on', 'agreed_at', 'answered_at', 'appealed_at', 'at', 'cancelled_at', 'checked_at', 'closed_at',
 	'closes_on', 'confirmed_at', 'content_at', 'created_at', 'decided_at', 'due_date', 'first_posted_at', 'invited_at',
 	'reminded_at', 'mail_since', 'posted_at', 'published_at', 'received_on', 'recorded_at', 'requested_at', 'saved_at',
 	'send_after', 'sent_at', 'submitted_at', 'tried_at', 'updated_at', 'withdrawn_at',

@@ -1,22 +1,90 @@
 // The boxes for the statements an article needs, shared by a new submission, a
 // draft and a revision.
-import {h, field} from '../ui.js';
-import {CREDIT, CHOICES, REGISTRIES, CHECKLIST, checklistFor, statementsSummary} from '../statements.js';
+import {h, field, confirmAll} from '../ui.js';
+import {CREDIT, CHOICES, REGISTRIES, CHECKLIST, ROLE_SETS, checklistFor, rolesOf, roleSetOf,
+	statementsSummary} from '../statements.js';
 
 const check = (control, words) => h('label', {class: 'check'}, control, words);
+
+let roleLists = 0;
+
+/**
+ * What one author did: a starting set to pick, the roles it comes to in words,
+ * and every role in a closed list to adjust. Nothing is chosen for anybody. The
+ * select has no name, so that a draft keeps only the roles themselves; send
+ * "roles-restored" after putting a draft back.
+ * @param {string} whose  names the person in the labels
+ * @param {string[]} roles  as saved
+ * @param {boolean} first  whether no author comes before this one
+ */
+function contributionFields(whose, roles, first) {
+	const id = `role-words-${++roleLists}`;
+	const boxes = CREDIT.map(([key]) => h('input', {type: 'checkbox', name: 'role', value: key,
+		checked: roles.includes(key)}));
+	const select = h('select', {class: 'role-set', 'aria-describedby': id},
+		h('option', {value: ''}, 'Choose a starting set'),
+		ROLE_SETS.map(([key, words]) => h('option', {value: key}, words)),
+		!first && h('option', {value: 'same'}, 'Same as the author above'),
+		h('option', {value: 'each'}, 'Choose each role'));
+	const said = h('p', {class: 'role-words', id, 'aria-live': 'polite'});
+	const list = h('details', {class: 'role-list'}, h('summary', {}, whose === 'you' ? 'Adjust your roles' : `Adjust the roles of ${whose}`),
+		h('div', {class: 'role-boxes'}, CREDIT.map(([, term], i) => check(boxes[i], term))));
+	const view = h('fieldset', {class: 'roles contribution'},
+		h('legend', {dir: 'auto'}, `What ${whose} did`),
+		field(`Starting set for ${whose}`, select), said, list);
+
+	// What the person ticked by hand, kept while they look through the sets
+	let own = [];
+	const chosen = () => boxes.filter((box) => box.checked).map((box) => box.value);
+	const fill = (keys) => boxes.forEach((box) => (box.checked = keys.includes(box.value)));
+	const say = () => {
+		const terms = rolesOf(chosen()).map(([, term]) => term);
+		said.textContent = terms.length ? `Will be published: ${terms.join(', ')}.` : 'No role chosen yet.';
+	};
+	/** Shows the boxes as they stand: a set they match exactly, or each role */
+	const show = () => {
+		select.value = roleSetOf(chosen());
+		say();
+	};
+	const restored = () => {
+		own = chosen();
+		show();
+	};
+	select.addEventListener('change', () => {
+		const set = ROLE_SETS.find(([key]) => key === select.value);
+		if (set) fill(set[2]);
+		else if (select.value === 'same') {
+			const all = [...view.closest('form').querySelectorAll('fieldset.contribution')];
+			fill([...all[all.indexOf(view) - 1].querySelectorAll('input[name="role"]:checked')].map((box) => box.value));
+		} else {
+			// Passing through the sets with the arrow keys loses nothing ticked by hand
+			fill(own);
+			if (select.value === 'each') list.open = true;
+		}
+		say();
+	});
+	// "Same as above" is something done once, not a link between two authors
+	select.addEventListener('blur', () => select.value === 'same' && show());
+	list.addEventListener('change', restored);
+	view.addEventListener('roles-restored', restored);
+	restored();
+	return view;
+}
+
+/** After text kept in this browser is put back */
+export const refreshRoles = (form) => form.querySelectorAll('fieldset.contribution')
+	.forEach((fields) => fields.dispatchEvent(new Event('roles-restored')));
 
 /**
  * What belongs in one author's own box: what they did, and whether readers
  * write to them. `box` is any element holding these; readAuthor() reads it.
  * @param {string} whose  names the person in the labels
  */
-export function authorStatementFields(whose, {roles = [], corresponding = false} = {}) {
+export function authorStatementFields(whose, {roles = [], corresponding = false, first = false} = {}) {
 	return [
 		check(h('input', {type: 'radio', name: 'corresponding', value: whose, checked: corresponding}),
 			`Corresponding author: ${whose}`),
-		h('fieldset', {class: 'roles'}, h('legend', {dir: 'auto'}, `What ${whose} did (tick all that apply)`),
-			CREDIT.map(([key, term]) => check(h('input', {type: 'checkbox', name: 'role', value: key,
-				checked: roles.includes(key)}), term))),
+		contributionFields(whose, roles ?? [], first),
 	];
 }
 
@@ -65,7 +133,9 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 	const number = line('trialNumber', now.trial?.number, {maxlength: 100});
 	const trialText = words('trialText', now.trial?.text);
 	const funding = choose('fundingChoice', 'funding', now.funding?.choice);
-	const printed = h('input', {type: 'checkbox', name: 'publishEmail', checked: now.publish_email ?? true});
+	// Off unless the authors say so. (Named anew, so that a draft kept while it
+	// started ticked does not tick it again.)
+	const printed = h('input', {type: 'checkbox', name: 'printAddress', checked: now.publish_email === true});
 
 	const rows = h('div', {class: 'coauthors'});
 	const renumber = () => rows.querySelectorAll('legend').forEach((l, i) => { l.textContent = `Funder ${i + 1}`; });
@@ -154,13 +224,15 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 		}};
 }
 
-/** The short checklist before a first submission */
+/** The short checklist before a first submission: listed, and confirmed by one box */
 export function checklistFields(model, ticked = []) {
+	const keys = checklistFor(model);
+	// The box has a name of its own: a draft of the separate boxes must not tick it
+	const all = confirmAll(keys.map((key) => CHECKLIST[key]), 'I confirm all of these',
+		{name: 'checkAll', required: true, checked: keys.every((key) => ticked.includes(key))});
 	return {
-		view: h('fieldset', {class: 'checklist'}, h('legend', {}, 'Please confirm'),
-			checklistFor(model).map((key) => check(h('input', {type: 'checkbox', name: 'check', value: key,
-				required: true, checked: ticked.includes(key)}), CHECKLIST[key]))),
-		read: (form) => [...form.querySelectorAll('input[name="check"]:checked')].map((c) => c.value),
+		view: h('fieldset', {class: 'checklist'}, h('legend', {}, 'Please confirm'), all.view),
+		read: (form) => (form.querySelector('input[name="checkAll"]').checked ? keys : []),
 	};
 }
 
