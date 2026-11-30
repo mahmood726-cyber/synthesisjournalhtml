@@ -319,6 +319,9 @@ dialog::backdrop { background: rgb(10 15 30 / 0.55); }
 /* The right-to-left preview still holds English text: keep each line readable */
 [dir="rtl"] :is(h1, h2, h3, p, label, small, summary, .title) { unicode-bidi: plaintext; text-align: right; }
 [hidden] { display: none !important; }
+/* API keys: room under a new key, and the page for trying one */
+#new-key:not(:empty) { margin-block: 1rem 2rem; }
+#answer { max-width: 100%; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 40rem) {
   .demo p { width: 100%; }

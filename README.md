@@ -29,7 +29,11 @@ Try it with invented people and papers.**
   edition: the journal's own machine checks each submission, returns it with the
   points to correct, asks the sending author to promise reviews and invites
   reviewers for papers that pass. Nothing is rejected automatically. No accuracy
-  has been measured and no real model has been tried (`docs/automation.md`).
+  has been measured, and the real model has had only a first trial on an invented
+  paper (`docs/automation.md`).
+- API keys, only in the self-contained server edition: a program or a page of your
+  own acts as one person, either only reading or doing all that person can
+  (`docs/api.md`). Server settings, backups and updates are not reachable by key.
 
 What OJS and Janeway do that this does not is listed in `docs/benchmark.md`.
 

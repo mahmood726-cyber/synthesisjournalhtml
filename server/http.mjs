@@ -9,7 +9,8 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {makeVerbs, name} from '../app/sql-verbs.js';
 import {MAX_STORED_BYTES} from '../app/filetype.js';
-import {accounts, address as checkAddress, checkPassword, hashPassword, limiter, place, Refused}
+import {TABLES} from '../app/schema.js';
+import {accounts, address as checkAddress, checkPassword, hashPassword, limiter, place, Refused, KEY_PREFIX}
 	from './accounts.mjs';
 import {crossref} from './crossref.mjs';
 import {brief} from './database.mjs';
@@ -26,6 +27,14 @@ const MAX_JSON_BYTES = 1024 * 1024;
 const VISITOR_BYTES = 16 * 1024;
 const ACCOUNT_BYTES = 8 * 1024;
 const DATA_ROUTES = new Set(['POST select', 'POST rpc']);
+// An API key cannot change the password or manage keys: a key that leaks must not
+// be able to make itself last, or lock its owner out
+const NOT_BY_KEY = new Set(['POST password', 'POST keys', 'POST keys/make', 'POST keys/revoke']);
+// All that a key which may only read can ask for. Its "rpc" runs where the
+// database refuses changes.
+const READING = new Set(['POST select', 'POST rpc', 'GET file', 'POST usage', 'POST crossref/status',
+	'POST functions']);
+const KEY_ENDED = 'this API key is not valid: it may have been revoked or have run out';
 // How long to wait, in milliseconds: for the whole of a small request; between two
 // pieces of a larger one; and for a reader to take more of an answer
 const PATIENCE = {small: 15_000, stall: 30_000, send: 120_000};
@@ -175,13 +184,35 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		|| request.socket.remoteAddress);
 	const linkFor = (token) => `${home}#/link/${token}`;
 
-	/** The signed-in person, or null for a visitor; a stale token is refused */
+	/**
+	 * The person asking, signed in or holding an API key, or null for a visitor.
+	 * A stale token or key is refused, and so is a key asking for more than a key
+	 * may.
+	 */
 	async function who(request) {
 		const header = request.headers.authorization;
 		if (!header) return null;
-		const user = header.startsWith('Bearer ') ? await people.session(header.slice(7)) : null;
-		if (!user) throw new Refused('your sign-in has ended; sign in again', 401);
+		const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+		const byKey = token.startsWith(KEY_PREFIX);
+		const user = !token ? null : await (byKey ? people.apiKey(token) : people.session(token));
+		if (!user) throw new Refused(byKey ? KEY_ENDED : 'your sign-in has ended; sign in again', 401);
+		if (byKey) {
+			const route = `${request.method} ${new URL(request.url, home).pathname.slice(5)}`;
+			if (NOT_BY_KEY.has(route)) throw new Refused('sign in with your password to do this', 403);
+			if (user.readOnly && !READING.has(route)) throw new Refused('this API key may only read', 403);
+		}
 		return user;
+	}
+	/** The database as this person may use it */
+	const verbs = (user) => makeVerbs((sql, params) =>
+		data.asUser(user?.id, sql, params, {readOnly: Boolean(user?.readOnly)}));
+	/** Notes in the journal's history what was done to somebody's keys */
+	async function noted(user, action) {
+		const found = await journal();
+		if (found) {
+			await data.own('insert into public.audit_log (actor, journal_id, action) values ($1, $2, $3)',
+				[user.id, found.id, action]);
+		}
 	}
 	const signedIn = async (request) => {
 		const user = await who(request);
@@ -263,6 +294,32 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		'POST password': async ({request, input}) => {
 			const user = await signedIn(request);
 			return people.changePassword(user.id, input.current, input.next);
+		},
+
+		'POST keys': async ({request}) => ({keys: await people.apiKeys((await signedIn(request)).id)}),
+		'POST keys/make': async ({request, input}) => {
+			const user = await signedIn(request);
+			const made = await people.makeApiKey(user.id, input.password,
+				{name: input.name, days: input.days, readOnly: input.readOnly});
+			await noted(user, `API key made${made.record.read_only ? ' (may only read)' : ''}: ${made.record.name}`);
+			return made;
+		},
+		'POST keys/revoke': async ({request, input}) => {
+			const user = await signedIn(request);
+			await noted(user, `API key revoked: ${await people.revokeApiKey(user.id, input.id)}`);
+			return {};
+		},
+
+		// What "select" and "rpc" will take, so that a program can find out
+		'POST functions': async ({request}) => {
+			const user = await signedIn(request);
+			const functions = await data.asUser(user.id, `select p.proname as name,
+					pg_get_function_arguments(p.oid) as arguments, pg_get_function_result(p.oid) as returns
+				from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+				where n.nspname = 'public' and p.prokind = 'f' and p.prorettype <> 'trigger'::regtype
+					and has_function_privilege(p.oid, 'execute')
+				order by p.proname, 2`);
+			return {tables: Object.keys(TABLES), functions};
 		},
 
 		'POST invite': async ({request, input}) => {
@@ -351,13 +408,11 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		'POST crossref/lookup': async ({request, input}) => doi.lookup(await signedIn(request), input),
 
 		'POST select': async ({request, input}) => {
-			const user = await who(request);
-			const {select} = makeVerbs((sql, params) => data.asUser(user?.id, sql, params));
+			const {select} = verbs(await who(request));
 			return {rows: await select(input.table, input.where ?? {})};
 		},
 		'POST rpc': async ({request, input}) => {
-			const user = await who(request);
-			const {rpc} = makeVerbs((sql, params) => data.asUser(user?.id, sql, params));
+			const {rpc} = verbs(await who(request));
 			Object.keys(input.args ?? {}).forEach(name);
 			return {value: await rpc(input.fn, input.args ?? {})};
 		},
@@ -510,6 +565,8 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			return json(200, result);
 		} catch (error) {
 			if (error instanceof Refused) return json(error.status, {message: error.message});
+			// A key that may only read tried to change something
+			if (error.code === '25006') return json(403, {message: 'this API key may only read', code: error.code});
 			if (TELLABLE.test(error.code ?? '') || /^bad name/.test(error.message)) {
 				const status = error.code === '42501' ? 403 : error.code === '40001' ? 409 : 400;
 				return json(status, {message: error.message, code: error.code});

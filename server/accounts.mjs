@@ -20,6 +20,11 @@ const USED = 'this link has been used or has run out; ask for a new one';
 const LIMITS = {place: 100, pair: 8, careful: 60, few: 3, ceiling: 300};
 // How many keys a limiter keeps before it makes room
 const KEPT = 10_000;
+/** Every API key starts with this, so that it is never taken for a sign-in */
+export const KEY_PREFIX = 'pjk_';
+// How long a new API key lasts, in days, and how many one person may hold
+const KEY_DAYS = {usual: 90, most: 365};
+const MOST_API_KEYS = 20;
 
 /** A refusal the person can be told about */
 export class Refused extends Error {
@@ -287,6 +292,8 @@ export function accounts({own, db}, {now, limits} = {}) {
 				[userId, hash, kept.hash]);
 				if (!user) throw new Refused(NOT_PRESENT, 403);
 				await tx.query('delete from local.sessions where user_id = $1', [userId]);
+				// Whoever knew the old password may have made keys
+				await tx.query('delete from local.api_keys where user_id = $1', [userId]);
 				// Links stay: otherwise someone who knows the old password could keep
 				// cancelling the owner's way back
 				return sessionIn(tx, user);
@@ -294,6 +301,64 @@ export function accounts({own, db}, {now, limits} = {}) {
 			guesses.forget(userId);
 			unfamiliar(session.user.email.trim().toLowerCase());
 			return session;
+		},
+
+		/** Who holds this API key, or null. `readOnly` says it may change nothing. */
+		async apiKey(token) {
+			const [row] = await own(`
+				update local.api_keys k set used_at = now() from auth.users u
+				where k.token_sha = $1 and u.id = k.user_id and k.expires_at > now()
+				returning u.id, u.email, k.read_only as "readOnly"`, [sha(token)]);
+			return row ?? null;
+		},
+
+		/** This person's keys that still work, oldest first; never the keys themselves */
+		apiKeys: (userId) => own(`select id, name, hint, read_only, created_at, expires_at, used_at
+			from local.api_keys where user_id = $1 and expires_at > now() order by created_at, id`, [userId]),
+
+		/**
+		 * Makes a key, which is returned once and cannot be shown again. The
+		 * password is asked for, so that a computer left signed in cannot be used to
+		 * make a lasting way in.
+		 */
+		async makeApiKey(userId, password, {name, days = KEY_DAYS.usual, readOnly = false} = {}) {
+			const label = typeof name === 'string' ? name.trim() : '';
+			if (!label || label.length > 100) throw new Refused('name the key, in at most 100 characters');
+			if (!Number.isInteger(days) || days < 1 || days > KEY_DAYS.most) {
+				throw new Refused(`a key lasts from 1 to ${KEY_DAYS.most} days`);
+			}
+			if (typeof readOnly !== 'boolean') throw new Refused('say whether the key may only read');
+			if (!short(password)) throw new Refused(NOT_PRESENT, 403);
+			guesses.take(userId);
+			const [kept] = await own('select hash from local.passwords where user_id = $1', [userId]);
+			if (!kept || !await matches(password, kept.hash)) throw new Refused(NOT_PRESENT, 403);
+			guesses.forget(userId);
+			const key = KEY_PREFIX + newToken();
+			return db.transaction(async (tx) => {
+				await tx.query('delete from local.api_keys where expires_at <= now()');
+				const {rows: [{held}]} = await tx.query(
+					'select count(*)::int as held from local.api_keys where user_id = $1', [userId]);
+				if (held >= MOST_API_KEYS) {
+					throw new Refused(`you have ${MOST_API_KEYS} keys; revoke one you no longer use`, 409);
+				}
+				// Only if the password has not been changed since it was checked
+				const {rows: [made]} = await tx.query(`insert into local.api_keys
+					(user_id, name, token_sha, hint, read_only, expires_at)
+					select user_id, $3, $4, $5, $6, now() + make_interval(days => $7)
+					from local.passwords where user_id = $1 and hash = $2
+					returning id, name, hint, read_only, created_at, expires_at`,
+				[userId, kept.hash, label, sha(key), key.slice(-4), readOnly, days]);
+				if (!made) throw new Refused(NOT_PRESENT, 403);
+				return {key, record: made};
+			});
+		},
+
+		/** Ends one of this person's keys at once */
+		async revokeApiKey(userId, id) {
+			const gone = await own('delete from local.api_keys where user_id = $1 and id::text = $2 returning name',
+				[userId, String(id ?? '')]);
+			if (!gone.length) throw new Refused('there is no such key', 404);
+			return gone[0].name;
 		},
 
 		/** Whether a manager's invitation is waiting for this address */
@@ -309,8 +374,9 @@ export function accounts({own, db}, {now, limits} = {}) {
 			const token = newToken();
 			const life = purpose === 'join' ? '7 days' : '1 hour';
 			await db.transaction(async (tx) => {
-				if (session !== undefined && !(await tx.query('select 1 from local.sessions where token_sha = $1',
-					[sha(session)])).rows.length) {
+				if (session !== undefined && !(await tx.query(`select 1 from local.sessions where token_sha = $1
+					union all select 1 from local.api_keys where token_sha = $1 and expires_at > now()`,
+				[sha(session)])).rows.length) {
 					throw new Refused('your sign-in has ended; sign in again', 401);
 				}
 				const {rows} = await tx.query(`delete from local.links where email = $1 and purpose = $2
@@ -358,6 +424,7 @@ export function accounts({own, db}, {now, limits} = {}) {
 					await tx.query(`insert into local.passwords (user_id, hash) values ($1, $2)
 						on conflict (user_id) do update set hash = excluded.hash`, [existing.id, hash]);
 					await tx.query('delete from local.sessions where user_id = $1', [existing.id]);
+					await tx.query('delete from local.api_keys where user_id = $1', [existing.id]);
 					// Whoever knew the old password may have made, or be waiting for, links
 					await tx.query(`delete from local.links where used_at is null and (email = $1 or invited_by = $2)`,
 						[link.email, existing.id]);

@@ -59,6 +59,12 @@ export function createServerSite({base = '', storage = browserStorage(), fetch =
 		emailLink: (email) => ask('email-link', {email}),
 		invite: (email, {role = 'author', name = ''} = {}) => ask('invite', {email, role, name}),
 		usage: async () => (await ask('usage')).rows,
+		// Keys for programs. Making one gives its text once: it is not kept here.
+		keys: {
+			list: async () => (await ask('keys')).keys,
+			make: (password, {name, days, readOnly}) => ask('keys/make', {password, name, days, readOnly}),
+			revoke: (id) => ask('keys/revoke', {id}),
+		},
 		// Only this server sends to Crossref; it holds the account, the screens never do
 		crossref: {
 			status: () => ask('crossref/status'),

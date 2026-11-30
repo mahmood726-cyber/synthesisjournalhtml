@@ -221,6 +221,41 @@ test('the editor changes the keywords and reads the reports', async () => {
 	await shot(manager, '9-reports');
 });
 
+test('an API key is made, used on its own page and revoked', async () => {
+	await manager.getByRole('link', {name: 'manager@example.org'}).click();
+	await manager.getByRole('heading', {name: 'API keys'}).waitFor();
+	await manager.getByText('You have no keys.').waitFor();
+	await manager.getByLabel('What it is for').fill('Backup script');
+	await manager.getByLabel('Your password').fill(PASSWORD);
+	await manager.getByRole('button', {name: 'Make a key'}).click();
+	await message(manager, 'Key made.');
+	const key = await manager.getByLabel('Your new key').inputValue();
+	assert.match(key, /^pjk_/);
+	// The careful choice is the one already made
+	await manager.getByRole('cell', {name: 'Only read'}).waitFor();
+	assert.equal(await manager.getByLabel('Your password').inputValue(), '');
+	await shot(manager, '11-api-key');
+
+	// Somebody with nothing but the key
+	const page = await person();
+	await page.goto(`${running.address}app/api.html`);
+	await page.getByLabel('API key').fill('my password');
+	await page.getByRole('button', {name: 'Send'}).click();
+	await message(page, 'starts with pjk_');
+	await page.getByLabel('API key').fill(key);
+	await page.getByLabel('Ask for').selectOption('select');
+	await page.getByLabel('Name of the table or action').fill('journals');
+	await page.getByRole('button', {name: 'Send'}).click();
+	await message(page, 'Done.');
+	assert.match(await page.locator('#answer').innerText(), /Journal of Local Trials/);
+	assert.ok(!page.url().includes(key));
+	assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie]),
+		[0, 0, '']);
+	await shot(page, '12-api-page');
+	await page.setViewportSize({width: 360, height: 800});
+	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+});
+
 test('it fits a phone screen', async () => {
 	await manager.setViewportSize({width: 360, height: 800});
 	for (const route of ['#/', '#/todo', '#/editor', '#/editor/people', '#/editor/contents', '#/editor/reports',
@@ -229,6 +264,10 @@ test('it fits a phone screen', async () => {
 		await manager.getByRole('heading', {level: 1}).waitFor();
 		assert.equal(await manager.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);
 	}
+	await manager.goto(`${running.address}#/account`);
+	await manager.getByRole('button', {name: 'Revoke the key Backup script'}).click();
+	await message(manager, 'no longer works');
+	await manager.getByText('You have no keys.').waitFor();
 });
 
 test('no script errors, warnings or requests to other places', () => {

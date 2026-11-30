@@ -130,8 +130,13 @@ export async function openDatabase(dataDir, {log = console.log, rules, freeBytes
 		throw error;
 	}
 
-	/** Runs one statement exactly as this person (null: a visitor) */
-	const asUser = (userId, sql, params = []) => db.transaction(async (tx) => {
+	/**
+	 * Runs one statement exactly as this person (null: a visitor). With
+	 * `readOnly`, the database itself refuses anything that would change a record.
+	 */
+	const asUser = (userId, sql, params = [], {readOnly = false} = {}) => db.transaction(async (tx) => {
+		// Must come first: it cannot be turned back once anything has been asked
+		if (readOnly) await tx.exec('set transaction read only');
 		await tx.exec(`set local role ${userId ? 'authenticated' : 'anon'}`);
 		await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [userId ?? '']);
 		return (await tx.query(sql, params)).rows;
