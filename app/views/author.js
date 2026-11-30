@@ -44,7 +44,8 @@ export async function authorHome(ctx) {
 			h('li', {},
 				h('a', {class: 'title', dir: 'auto', href: `#/author/${s.id}`}, s.title),
 				statusMark(s.shown),
-				['submitted', 'under_review', 'revisions_requested'].includes(s.shown) && stateMark(checksOf(s)),
+				(['submitted', 'under_review'].includes(s.shown)
+					|| (s.shown === 'revisions_requested' && checksOf(s)?.state === 'returned')) && stateMark(checksOf(s)),
 				turn(asked(s) ? 'Your move' : WHOSE[s.shown]),
 				s.shown !== 'draft' && track(s.shown),
 				h('p', {class: 'muted'}, s.manuscript_number && `Manuscript ${s.manuscript_number}. `,
@@ -157,8 +158,9 @@ export async function newPaper(ctx) {
 	const pledge = auto?.auto_invite ? pledgeFields() : null;
 	const checklist = checklistFields(ctx.journal.review_model, [], {pledge: Boolean(pledge), subjects: pledge?.view});
 	const notes = noteFields(null, '', ctx.savedDraft('new-submission'));
-	// Off until ticked, and never kept with the draft
-	const early = ctx.journal.preprints ? consentFields(ctx) : null;
+	// Off until ticked, and never kept with the draft. A preprint is the PDF
+	// manuscript, so none is offered where a PDF cannot be sent
+	const early = ctx.journal.preprints && !readableOnly(auto) ? consentFields(ctx) : null;
 
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();

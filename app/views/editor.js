@@ -47,14 +47,14 @@ function needs(s, reviews) {
 }
 
 /** Whether the journal will ask this manuscript's reviewers without being asked */
-const invitesItself = (s, reviews) => s.checks?.state === 'passed' && Boolean(s.inviting)
+const invitesItself = (s, reviews) => s.checks?.state === 'passed' && Boolean(s.inviting) && !s.decided
 	&& !reviews.some((a) => a.round < s.round && a.status === 'submitted');
 
 /** The manuscripts this person edits: never their own, never ones they review */
 export async function desk(ctx) {
 	const {store, journal} = ctx;
 	const auto = await automationOn(ctx);
-	const [submissions, authors, assignments, articles, proofs, states, gaps, automatic] = await Promise.all([
+	const [submissions, authors, assignments, articles, proofs, states, gaps, automatic, decisions] = await Promise.all([
 		store.select('submissions', {journal_id: journal.id}),
 		store.select('submission_authors'),
 		store.select('review_assignments'),
@@ -63,6 +63,7 @@ export async function desk(ctx) {
 		auto ? store.select('screening_states') : [],
 		auto ? store.select('invitation_gaps') : [],
 		auto ? store.select('automatic_invitations') : [],
+		auto ? store.select('decisions') : [],
 	]);
 	const asked = new Set(automatic.map((a) => a.assignment_id));
 	const own = new Set(authors.filter((a) => a.user_id === store.userId).map((a) => a.submission_id));
@@ -82,7 +83,10 @@ export async function desk(ctx) {
 			const gap = checks?.state === 'passed'
 				? ofRound(gaps.filter((x) => x.submission_id === s.id), s.round) : null;
 			const paper = {...s, reviews, shown, names, proof, checks, gap, automatic: asked,
-				inviting: Boolean(auto?.auto_invite)};
+				inviting: Boolean(auto?.auto_invite),
+				// A person has decided on this version before: who reviews it is theirs
+				decided: decisions.some((d) => d.submission_id === s.id && d.round === s.round
+					&& !d.automatic && !d.from_report)};
 			return {...paper, need: needs(paper, reviews)};
 		})
 		.sort((a, b) => (a.need?.rank ?? 9) - (b.need?.rank ?? 9) || a.created_at - b.created_at);

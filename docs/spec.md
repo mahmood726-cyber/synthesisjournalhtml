@@ -159,6 +159,26 @@ manager.
   since the editor looked, or if the version is stale. The comments released to
   authors are fixed at that moment.
 
+## Automatic steps
+
+Off until a manager switches them on, and only in the self-contained server
+edition. The rules, switches, states and limits are in `docs/automation.md`. In
+short:
+
+- The database refuses to switch them on where no server has announced that it
+  runs the checks.
+- The program's own steps (taking a report, returning, inviting, ending an
+  unanswered invitation) can be run by the server alone, and again without doing
+  anything twice.
+- An automatic return is a request for revisions made by nobody; no automatic step
+  can reject or accept. An editor can overrule each outcome.
+- Authors read the authors' report only. Editors read the editors' report for
+  manuscripts they may handle, and learn the title of another manuscript in it
+  only if they may open that one.
+- A first submission under automatic invitations needs the promise to review, in
+  the words shown, recorded with its date. A person who pauses or leaves the
+  reviewer list cannot be invited by anyone.
+
 ## Not covered
 
 - A real hosted project: not yet tried. Two-step verification and backups: not

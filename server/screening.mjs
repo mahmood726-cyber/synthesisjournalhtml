@@ -433,7 +433,7 @@ export async function screeningEngine({data, settings = null, log = console.log,
 		status,
 		/** Unfinished screening of manuscripts */
 		unfinished: () => [...store.index].filter(([, e]) => e.kind === 'screen' && pending(e))
-			.map(([id, e]) => ({id, submission: e.submission, round: e.round})),
+			.map(([id, e]) => ({id, submission: e.submission, round: e.round, state: e.state, waiting: e.waiting})),
 		/** Gives up a job whose manuscript has moved on, withdrawing its question */
 		async drop(id) {
 			latest.delete(id);

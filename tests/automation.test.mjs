@@ -529,6 +529,22 @@ describe('an author who disagrees, and an editor who overrules', () => {
 		assert.equal((await system(site, 'select * from public.screening_disputes')).length, 0);
 	});
 
+	test('once an editor has answered a point, the next version is judged afresh; checking again keeps it with the editor', async () => {
+		await dispute([{key: ITEM.key, why: 'It is of those analysed.'}]);
+		await overrule('again');
+		assert.deepEqual((await system(site, 'select disputed from app.system_wanted()'))[0].disputed, [ITEM.key]);
+		await report(site, paper, 'HOLD');
+		await decide(site, 'editor', paper, 'revisions', 'I have read your answer; please correct it all the same.');
+		await revise(site, paper);
+		assert.deepEqual((await system(site, 'select disputed from app.system_wanted()'))[0].disputed, []);
+	});
+
+	test('answers written to a return and never sent are dropped when it is taken back', async () => {
+		await dispute([{key: ITEM.key, why: 'It is of those analysed.'}], false);
+		await overrule('pass');
+		assert.equal((await system(site, 'select * from public.screening_disputes')).length, 0);
+	});
+
 	test('kept for the next version, it goes with it to the engine, and editors see it only then', async () => {
 		await dispute([{key: ITEM.key, why: 'It is of those analysed.'}], false);
 		assert.equal(await site.count('editor', 'screening_disputes'), 0);
@@ -908,6 +924,15 @@ describe('inviting, replacing and telling the editor', () => {
 		assert.equal((await system(site, `select * from public.messages where kind = 'invitation' and sent_at is null`)).length, 0);
 	});
 
+	test('a decision taken back does not set the journal inviting again', async () => {
+		await report(site, paper, 'PASS');
+		await inviteChecked(site, paper);
+		await decide(site, 'editor', paper, 'reject', 'No.');
+		await site.call('editor', 'reopen_decision', paper, await versionOf(site, paper));
+		assert.deepEqual(await invite(site, paper), {state: 'not_waiting'});
+		assert.equal((await system(site, 'select * from app.system_invitable()')).length, 0);
+	});
+
 	test('a version that follows reviews is left to the editor', async () => {
 		await report(site, paper, 'PASS');
 		await inviteChecked(site, paper);
@@ -1153,6 +1178,19 @@ describe('the self-contained server', () => {
 			return s.model === 'ready' && s;
 		});
 		assert.deepEqual([service.running, service.model_name, service.retraction], [true, 'invented', true]);
+	});
+
+	test('nobody signed in reaches the program’s own steps or records through the server', async () => {
+		for (const fn of ['system_expire', 'system_service', 'candidates', 'app.system_expire']) {
+			await assert.rejects(manager.store.rpc(fn, {}), undefined, fn);
+		}
+		for (const table of ['editor_reports', 'screening_jobs', 'screening_told']) {
+			await assert.rejects(manager.store.select(table), undefined, table);
+		}
+		await assert.rejects(visitor().store.rpc('screening_service', {p_journal: journal}), /not allowed|permission/);
+		await assert.rejects(visitor().store.select('screening_states'), /not allowed|permission/);
+		await assert.rejects(author.store.rpc('save_automation', {p_journal: journal, p_settings: '{"active": false}'}),
+			/not allowed/);
 	});
 
 	test('a paper with a figure that does not agree is returned to its author by itself', async () => {

@@ -60,6 +60,9 @@ export function automation({data, engine, log = console.log, every = EVERY_MS, p
 	let probed = 0;
 	let probe = null;
 	const faults = new Map(); // so that one lasting fault is not logged at every turn
+	// What has been done about each unfinished job, so that its text is not read
+	// again until something about it changes
+	const looked = new Map();
 
 	/** One manuscript's fault must not stop the others */
 	async function attempt(what, work) {
@@ -101,9 +104,13 @@ export function automation({data, engine, log = console.log, every = EVERY_MS, p
 		return done;
 	}
 
-	async function screenOne(wanted) {
+	async function screenOne(wanted, held) {
 		// Read first: the database refuses a report if the manuscript changes after this
 		const [paper] = await data.own('select version from public.submissions where id = $1', [wanted.submission_id]);
+		const key = `${wanted.submission_id} ${wanted.round}`;
+		const now = held && JSON.stringify([paper.version, wanted, held.state, held.waiting]);
+		if (held && looked.get(key) === now) return;
+		looked.delete(key);
 		const status = await engine.request({submission: wanted.submission_id, round: wanted.round,
 			disputed: wanted.disputed, policy: {modelMayReturn: wanted.model_returns}, tag: wanted.attempt});
 		if (status.state === 'done' || status.state === 'failed') {
@@ -111,6 +118,7 @@ export function automation({data, engine, log = console.log, every = EVERY_MS, p
 			return;
 		}
 		if (status.state !== 'reading' && status.state !== 'waiting') return;
+		if (held?.state === 'reading') looked.set(key, now);
 		await data.own('select app.system_waiting($1, $2, $3)',
 			[wanted.submission_id, wanted.round, status.state === 'waiting']);
 		if (wanted.return_early && status.early?.outcome === 'RETURN') {
@@ -147,9 +155,11 @@ export function automation({data, engine, log = console.log, every = EVERY_MS, p
 	async function turn() {
 		const [{working}] = await data.own('select exists (select 1 from public.automation where active) as working');
 		await attempt('say that it is here', () => beat(working));
+		const held = new Map(engine.unfinished().map((j) => [`${j.submission} ${j.round}`, j]));
 		for (const wanted of await data.own('select * from app.system_wanted()')) {
 			if (stopped) return;
-			await attempt(`screen ${wanted.submission_id}`, () => screenOne(wanted));
+			await attempt(`screen ${wanted.submission_id}`,
+				() => screenOne(wanted, held.get(`${wanted.submission_id} ${wanted.round}`)));
 		}
 		for (const job of engine.unfinished()) {
 			if (stopped) return;

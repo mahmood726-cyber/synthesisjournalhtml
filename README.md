@@ -25,6 +25,11 @@ Try it with invented people and papers.**
   an editor releases or declines it, and its page says what was and was not
   looked at. Under double-anonymous review, reviewers undertake not to look for
   it (`docs/spec.md`, Preprints).
+- Optional automatic steps, off by default and only in the self-contained server
+  edition: the journal's own machine checks each submission, returns it with the
+  points to correct, asks the sending author to promise reviews and invites
+  reviewers for papers that pass. Nothing is rejected automatically. No accuracy
+  has been measured and no real model has been tried (`docs/automation.md`).
 
 What OJS and Janeway do that this does not is listed in `docs/benchmark.md`.
 

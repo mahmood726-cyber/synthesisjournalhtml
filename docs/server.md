@@ -75,6 +75,10 @@ sudo plainjournal restore /var/lib/plainjournal/moved
 
 - One journal per server; the database does one thing at a time, so it suits a
   small or mid-sized journal. This has not been load tested.
+- With the automatic steps on (`docs/automation.md`), choosing reviewers for one
+  manuscript took about 0.3 seconds with an invented list of 500 reviewers and
+  1,000 manuscripts, on the computer used to write this; other requests wait that
+  long.
 - No second sign-in factor. No automatic copy of backups to another machine.
 - Wrong passwords are limited, per 15 minutes, to 8 for one account from one
   address (an IPv6 /64 counts as one) and 100 from one address. When many

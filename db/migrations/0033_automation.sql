@@ -122,6 +122,8 @@ create table public.screening_disputes (
   title text not null,
   why text not null check (app.typed(to_jsonb(why), 500) and not app.blank(why)),
   sent boolean not null default false,
+  -- True where it went with a new version, which therefore goes to an editor
+  forward boolean not null default false,
   disputed_at timestamptz not null default clock_timestamp(),
   primary key (submission_id, round, key)
 );
@@ -518,8 +520,8 @@ begin
   select * into a from public.automation x where x.journal_id = new.journal_id and x.active;
   if not found then return new; end if;
   -- What the authors dispute goes with the version that answers it
-  update public.screening_disputes set sent = true
-    where submission_id = new.id and round < new.round;
+  update public.screening_disputes set sent = true, forward = true
+    where submission_id = new.id and round < new.round and not sent;
   insert into public.screening_states (submission_id, round) values (new.id, new.round)
     on conflict do nothing;
   if a.auto_invite and old.status = 'draft' then
@@ -716,6 +718,9 @@ begin
      and (new.automatic or new.from_report) then
     delete from public.messages
       where submission_id = new.submission_id and kind = 'returned' and sent_at is null;
+    -- Answers written to it and never sent go with it
+    delete from public.screening_disputes
+      where submission_id = new.submission_id and round = new.round and not sent;
     update public.screening_states set state = 'held', automatic = false, since = clock_timestamp()
       where submission_id = new.submission_id and round = new.round and state = 'returned';
   end if;
@@ -770,6 +775,9 @@ begin
      and exists (select 1 from public.decisions d
                  where d.submission_id = new.id and d.round = old.round and d.automatic
                    and d.withdrawn_at is null)
+     -- Once reviews have come in, a later version is the editor's again
+     and not exists (select 1 from public.review_assignments r
+                     where r.submission_id = new.id and r.status = 'submitted')
   then return new; end if;
   insert into public.messages (submission_id, to_email, to_user, to_staff, kind, subject, body)
     select new.id, u.email, u.id, true, what,
@@ -836,16 +844,20 @@ begin
   end loop;
   if p_send is not true then return; end if;
   if n = 0 then raise exception 'say which point does not apply, and why'; end if;
+  -- Marked as sent first: taking the return back removes what was not
+  update public.screening_disputes set sent = true where submission_id = s.id and round = s.round;
   update public.decisions set withdrawn_at = clock_timestamp() where id = d.id;
   update public.submissions set status = 'submitted', version = version + 1 where id = s.id;
-  update public.screening_disputes set sent = true where submission_id = s.id and round = s.round;
   update public.screening_states set state = 'held', automatic = true, disputed = true,
       since = clock_timestamp()
     where submission_id = s.id and round = s.round;
   perform app.log(s.journal_id, s.id, 'an author says ' || n
     || ' point(s) of the automated checks do not apply; sent to an editor');
+  -- Told again even if this version was held before: an author is now waiting
+  delete from app.screening_told
+    where submission_id = s.id and round = s.round and kind = 'screening_held';
   perform app.tell_editors(s.id, 'screening_held', 'Manuscript waiting for an editor',
-    'was returned by the automated checks, and an author says a point does not apply.');
+    'was returned after the automated checks, and an author says a point does not apply.');
 end $$;
 
 -- --- What editors read and do ------------------------------------------------------------
@@ -1038,7 +1050,8 @@ begin
   return query
     select st.submission_id, st.round, st.attempt,
       array(select d.key from public.screening_disputes d
-        where d.submission_id = st.submission_id and d.round = st.round - 1 and d.sent
+        where d.submission_id = st.submission_id
+          and ((d.round = st.round - 1 and d.forward) or (d.round = st.round and d.sent))
         order by d.key),
       a.model_returns, a.return_early and a.auto_return and st.state = 'reading'
     from public.screening_states st
@@ -1236,8 +1249,10 @@ $$;
 -- is a rule of docs/automation.md; each errs towards leaving a person out.
 create function app.candidates(p_submission uuid) returns setof uuid
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
-  with paper as (
-    select s.*, a.open_limit from public.submissions s
+  with paper as materialized (
+    select s.id, s.journal_id, a.open_limit, app.plain(s.title || ' ' || s.abstract) as words,
+      array(select app.plain(w) from unnest(s.keywords) w) as topics
+    from public.submissions s
     join public.automation a on a.journal_id = s.journal_id
     where s.id = p_submission),
   authors as materialized (
@@ -1268,52 +1283,67 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
         join public.submissions q on q.id = o.submission_id
         where q.journal_id = s.journal_id and o.reviewer_id = r.user_id
           and o.status in ('invited', 'accepted')) < s.open_limit),
-  -- Every manuscript sent here that lists the person, and how it lists them
+  -- Everyone listed on a manuscript sent to this journal
+  listed as materialized (
+    select x.submission_id, x.user_id, app.address_key(x.email) as address,
+      app.plain(x.full_name) as name, x.affiliation
+    from paper s
+    join public.submissions q on q.journal_id = s.journal_id and q.status <> 'draft'
+    join public.submission_authors x on x.submission_id = q.id),
+  -- The manuscripts that list each person, and how they list them
   theirs as materialized (
-    select p.user_id, x.submission_id, x.affiliation, app.plain(x.full_name) as name
-    from pool p
-    join public.submission_authors x
-      on x.user_id = p.user_id or app.address_key(x.email) = p.address
-    join public.submissions q on q.id = x.submission_id
-    join paper s on s.journal_id = q.journal_id
-    where q.status <> 'draft'),
+    select p.user_id, l.submission_id, l.affiliation, l.name
+    from pool p join listed l on l.user_id = p.user_id
+    union
+    select p.user_id, l.submission_id, l.affiliation, l.name
+    from pool p join listed l on l.address = p.address),
   names as materialized (
     select p.user_id, p.name from pool p
     union
     select t.user_id, t.name from theirs t),
   places as materialized (
-    select t.user_id, t.affiliation from theirs t where t.submission_id <> p_submission)
+    select distinct t.user_id, t.affiliation from theirs t
+    where t.submission_id <> p_submission and t.affiliation is not null),
+  -- Manuscripts on which somebody listed also lists an author of this one
+  shared as materialized (
+    select distinct l.submission_id from listed l
+    join authors w on w.user_id = l.user_id or w.address = l.address
+      or (l.address is null and w.name = l.name)
+    where l.submission_id <> p_submission),
+  -- Current manuscripts that an author of this one is reviewing
+  reviewed as materialized (
+    select q.id from public.review_assignments back
+    join public.submissions q on q.id = back.submission_id
+    join paper s on s.journal_id = q.journal_id
+    where back.reviewer_id in (select accounts.id from accounts)
+      and back.status in ('invited', 'accepted', 'submitted')
+      and q.id <> p_submission
+      and q.status not in ('draft', 'rejected', 'withdrawn')
+      and not exists (select 1 from public.articles done where done.submission_id = q.id))
   select p.user_id
   from pool p
   cross join paper s
   left join public.reviewer_expertise e on e.journal_id = s.journal_id and e.user_id = p.user_id
   cross join lateral (
-    select
-      (select count(*) from unnest(e.keywords) k
-        where app.plain(k) in (select app.plain(w) from unnest(s.keywords) w))
-        as exact,
-      (select count(*) from unnest(e.keywords) k
-        where app.plain(k) not in (select app.plain(w) from unnest(s.keywords) w)
-          and length(btrim(app.plain(k))) > 2
-          and strpos(app.plain(s.title || ' ' || s.abstract), app.plain(k)) > 0)
-        as mentioned) m
+    -- Subjects that are among the keywords, and others found in title or abstract
+    select count(*) filter (where k.word = any (s.topics)) as exact,
+      count(*) filter (where k.word <> all (s.topics) and length(btrim(k.word)) > 2
+        and strpos(s.words, k.word) > 0) as mentioned
+    from (select app.plain(x) as word from unnest(e.keywords) x) k) m
   where 2 * m.exact + m.mentioned > 0
     -- The same address or the same name as an author
     and not exists (select 1 from authors w, names n
       where n.user_id = p.user_id and (w.name = n.name or w.address = p.address))
     -- Has written with an author, in this journal
-    and not exists (
-      select 1 from theirs t
-      join public.submission_authors other on other.submission_id = t.submission_id
-      join authors w on w.user_id = other.user_id or w.address = app.address_key(other.email)
-        or (other.email is null and w.name = app.plain(other.full_name))
-      where t.user_id = p.user_id and t.submission_id <> p_submission)
+    and not exists (select 1 from theirs t join shared c on c.submission_id = t.submission_id
+      where t.user_id = p.user_id)
     -- The same institution, as far as the affiliations and addresses show it
     and not exists (select 1 from authors w, places l
       where l.user_id = p.user_id and app.same_institution(w.affiliation, l.affiliation))
     and not exists (select 1 from authors w
       where w.domain is not null and p.domain is not null
-        and (w.domain = p.domain or w.domain like '%.' || p.domain or p.domain like '%.' || w.domain))
+        and (w.domain = p.domain or right(w.domain, length(p.domain) + 1) = '.' || p.domain
+          or right(p.domain, length(w.domain) + 1) = '.' || w.domain))
     -- Somebody the authors ask not to review
     and not exists (
       select 1 from public.editor_notes z
@@ -1323,21 +1353,24 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
           or exists (select 1 from names n
             where n.user_id = p.user_id and n.name = app.plain(o.value ->> 'name'))))
     -- Two people reviewing each other's current manuscripts
-    and not exists (
-      select 1 from public.review_assignments back
-      join public.submissions q on q.id = back.submission_id
-      join public.submission_authors x on x.submission_id = q.id
-      where back.reviewer_id in (select accounts.id from accounts)
-        and back.status in ('invited', 'accepted', 'submitted')
-        and q.id <> p_submission and q.journal_id = s.journal_id
-        and q.status not in ('draft', 'rejected', 'withdrawn')
-        and not exists (select 1 from public.articles done where done.submission_id = q.id)
-        and (x.user_id = p.user_id or app.address_key(x.email) = p.address))
+    and not exists (select 1 from theirs t join reviewed r on r.id = t.submission_id
+      where t.user_id = p.user_id)
   order by 2 * m.exact + m.mentioned desc,
     (select count(*) from public.review_assignments o
       where o.reviewer_id = p.user_id and o.status in ('invited', 'accepted')),
     (select count(*) from public.review_assignments o where o.reviewer_id = p.user_id),
     md5(p_submission::text || p.user_id::text)
+$$;
+
+-- Whether who reviews this version is already an editor's matter: reviews of an
+-- earlier version have come in, or a person has decided on this one
+create function app.editors_matter(p_submission uuid, p_round integer) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select exists (select 1 from public.review_assignments r
+      where r.submission_id = p_submission and r.round < p_round and r.status = 'submitted')
+    or exists (select 1 from public.decisions d
+      where d.submission_id = p_submission and d.round = p_round
+        and not d.automatic and not d.from_report)
 $$;
 
 -- Papers that passed and wait for their first reviewers
@@ -1358,9 +1391,7 @@ begin
             where r.submission_id = s.id and r.round = s.round
               and r.status in ('invited', 'accepted', 'submitted')) < a.reviewers
         else g.tried_at < clock_timestamp() - interval '1 minute' end
-      -- Once reviews have come in, what happens to a revision is the editor's
-      and not exists (select 1 from public.review_assignments r
-        where r.submission_id = s.id and r.round < s.round and r.status = 'submitted')
+      and not app.editors_matter(s.id, s.round)
     order by st.since, s.id;
 end $$;
 
@@ -1389,8 +1420,7 @@ begin
   if not found then return jsonb_build_object('state', 'off'); end if;
   if s.status not in ('submitted', 'under_review') or not exists (select 1 from public.screening_states st
       where st.submission_id = s.id and st.round = s.round and st.state = 'passed')
-     or exists (select 1 from public.review_assignments r
-      where r.submission_id = s.id and r.round < s.round and r.status = 'submitted')
+     or app.editors_matter(s.id, s.round)
   then return jsonb_build_object('state', 'not_waiting'); end if;
   select a.reviewers - count(*) into missing from public.review_assignments r
     where r.submission_id = s.id and r.round = s.round
@@ -1495,7 +1525,8 @@ revoke execute on function
   public.dispute_screening(uuid, jsonb, boolean), public.screening_report(uuid, integer),
   app.copy_sha(uuid, integer), public.overrule_screening(uuid, integer, text),
   public.confirm_anonymised(uuid), app.plain(text), app.address_key(text), app.work_domain(text),
-  app.institutions(text), app.same_institution(text, text), app.candidates(uuid)
+  app.institutions(text), app.same_institution(text, text), app.candidates(uuid),
+  app.editors_matter(uuid, integer)
   from public, anon, authenticated;
 -- The server's own steps: not even the hosted service's key may run them
 revoke all on function

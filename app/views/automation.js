@@ -163,6 +163,8 @@ const passage = (p) => h('li', {dir: 'auto'}, h('strong', {}, `${p.where}: `), p
 export function authorChecks(ctx, paper, {state, report, disputes}) {
 	if (!state) return null;
 	const returned = paper.status === 'revisions_requested' && state.state === 'returned';
+	// Once a person has decided, what the checks said is past
+	if (!returned && !['submitted', 'under_review'].includes(paper.status)) return null;
 	const mine = disputes.filter((d) => d.round === paper.round);
 	const boxes = [];
 	const items = returned ? report?.report.items ?? [] : [];
@@ -290,7 +292,7 @@ export async function editorChecks(ctx, paper) {
 	const view = h('section', {class: 'checks', id: 'checks', 'aria-label': HEADING},
 		h('h2', {}, HEADING),
 		h('p', {}, stateMark(state), !state.automatic && h('span', {class: 'muted'}, ' Set by an editor.')),
-		state.state === 'reading' && [alerts(serviceProblems(service)),
+		state.state === 'reading' && open && [alerts(serviceProblems(service)),
 			h('p', {}, state.waiting ? 'The rules have run; the language model is not answering.'
 				: 'Still being read. This is not a pass.')],
 		disputes.filter((d) => d.round >= paper.round - 1).length > 0 && [

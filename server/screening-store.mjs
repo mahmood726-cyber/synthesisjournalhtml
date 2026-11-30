@@ -10,7 +10,9 @@ const ID = /^(?:screen|review|revision)-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12
 const STATES = ['queued', 'reading', 'done', 'failed'];
 
 /** What is remembered of each job without reading it */
-const summary = ({state, kind, submission, round, created, order}) => ({state, kind, submission, round, created, order});
+const summary = ({state, kind, submission, round, created, order, waiting}) =>
+	({state, kind, submission, round, created, order, waiting: Boolean(waiting)});
+const unfinished = (job) => job.state === 'queued' || job.state === 'reading';
 
 /** A model or a file may hold characters a database refuses to keep */
 const clean = (key, value) => (typeof value === 'string' ? value.toWellFormed().replaceAll('\u0000', '\uFFFD') : value);
@@ -19,8 +21,8 @@ export const packed = (value) => JSON.stringify(value, clean);
 /** @param {{own: Function, db: object}} data  from openDatabase */
 export async function jobStore(data, {log = console.log} = {}) {
 	const index = new Map();
-	// What is already written of each job, so that a long text is not written again
-	// after every answer
+	// What is already written of each unfinished job, so that a long text is not
+	// written again after every answer
 	const written = new Map();
 
 	const read = async (id) => {
@@ -33,8 +35,6 @@ export async function jobStore(data, {log = console.log} = {}) {
 			if (row.prepared !== null) job.prepared = JSON.parse(row.prepared);
 			const kept = await data.own('select name, answer from app.screening_answers where job_id = $1', [id]);
 			job.answers = Object.fromEntries(kept.map((a) => [a.name, JSON.parse(a.answer)]));
-			written.set(id, {order: job.order, prepared: job.prepared,
-				answers: new Map(kept.map((a) => [a.name, a.answer]))});
 			return job;
 		} catch (error) {
 			if (!(error instanceof SyntaxError)) throw error;
@@ -88,7 +88,8 @@ export async function jobStore(data, {log = console.log} = {}) {
 							on conflict (job_id, name) do update set answer = excluded.answer`, [job.id, name, answer]);
 					}
 				});
-				written.set(job.id, {order, prepared, answers: now});
+				if (unfinished(job)) written.set(job.id, {order, prepared, answers: now});
+				else written.delete(job.id);
 				index.set(job.id, kept);
 			});
 		},

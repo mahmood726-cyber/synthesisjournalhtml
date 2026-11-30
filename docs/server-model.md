@@ -6,10 +6,11 @@ tests use a stand-in that only speaks the same interface. No accuracy has been
 measured for the rules or for any model. The installer downloads nothing and has
 not been changed.
 
-**Not yet connected.** The engine can be run, and a server with a `screening`
-setting takes up unfinished work when it starts, but no screen or submission step
-asks it to screen anything, and it sends nothing to anyone. To try it on real
-papers use the command line (below).
+The journal asks the engine to read manuscripts only where a manager has switched
+the automatic steps on (`docs/automation.md`). The engine always runs with the
+server; without a `screening` setting it runs the rules alone, and then nothing
+passes by itself. To try it on real papers without sending anything to anyone, use
+the command line (below).
 
 ## What runs where
 
@@ -17,7 +18,7 @@ papers use the command line (below).
 |---|---|
 | Rules (`app/screen/`) | The journal's server, in a separate thread |
 | The model | A program of its own on the same machine, reached on 127.0.0.1 only |
-| Unfinished work and results | `screening/jobs/` in the journal's data folder |
+| Unfinished work and results | The journal's database |
 
 ## The model
 
@@ -121,7 +122,7 @@ A setting that is misspelt or out of range stops the journal from starting.
 | Under `screening` | Default | Meaning |
 |---|---|---|
 | `retractionWatch` | none | Path of the CSV file; a bare name is looked for in the data folder |
-| `modelMayReturn` | false | Whether a model's points may send a manuscript back by themselves |
+| `modelMayReturn` | false | For the command line. For the journal's submissions its own switch decides instead |
 | `passWithoutModel` | false | Whether anything may pass where **no model is set up** |
 | `passWithoutRetractionFile` | false | Whether anything may pass where no file is named |
 | `minimumWords` | 200 | Fewer words of text than this never pass |
@@ -162,7 +163,8 @@ passes until the file is put right.
 - Rules that fail or overrun leave the job recorded as failed, for an editor. It
   is not tried again unless asked.
 - Until a job is done it is **still being read**: never a pass, and authors are
-  told only that. Editors can already see what the rules found.
+  told only that. Editors see the rules' findings once the report arrives, or at
+  once where the journal sends rule problems back without waiting.
 - Each answer is written down before the next question. After a restart no
   finished passage is read again, unless its text, the instructions or the
   model's name has changed.
@@ -193,21 +195,23 @@ passes until the file is put right.
   otherwise to an editor. ODT and RTF files are treated the same way. Under
   double-anonymous review a PDF as the file without names also stops a pass.
 
-## The files in the data folder
+## Where the work is kept
 
-`screening/jobs/` holds one file for each job. While a job is unfinished it holds
-the manuscript's text; afterwards it holds the reports, which can name
-unpublished manuscripts and people. They are readable by the journal's user only
-(on Linux), **are not in the database backups**, and are not deleted by the
-program. Removing the folder while the journal is stopped forgets all screening;
-nothing then counts as passed.
+In the database (`app.screening_jobs` and `app.screening_answers`), which no app
+user can read. While a job is unfinished it holds the manuscript's text;
+afterwards the reports, which name people but call an unpublished manuscript by a
+mark only. **Database backups include them**, and the program does not delete
+finished jobs. The folder `screening/jobs/` used before is no longer read; nothing
+in the journal ever asked for screening then, so only trials by hand are in it.
 
-For the next phase, these belong in the database, under its read rules: the jobs
-and their state (including "still being read", which kept reports do not yet
-allow), each answer, the two reports, disputed points, review points with who
-wrote what, revision results, and the switches above. The editors' report must be
-shown only to editors who may handle that manuscript, and the names of other
-manuscripts in it only to editors who may see those.
+The reports the journal shows are copied to their own records: the authors' report
+(`public.author_reports`) and the editors' report, read only through
+`public.screening_report`, which gives the title of another manuscript only to
+somebody who may open it.
+
+The server tries the model about once a minute while automation is on (a request
+for its list of models, with no manuscript in it), and the screens say when it
+does not answer.
 
 ## Trying it on a paper
 
