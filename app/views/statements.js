@@ -1,7 +1,7 @@
 // The boxes for the statements an article needs, shared by a new submission, a
 // draft and a revision.
 import {h, field, confirmAll} from '../ui.js';
-import {CREDIT, CHOICES, REGISTRIES, CHECKLIST, ROLE_SETS, checklistFor, rolesOf, roleSetOf,
+import {CREDIT, CHOICES, REGISTRIES, CHECKLIST, ROLE_SETS, PLEDGE, checklistFor, rolesOf, roleSetOf,
 	statementsSummary} from '../statements.js';
 
 const check = (control, words) => h('label', {class: 'check'}, control, words);
@@ -224,15 +224,26 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 		}};
 }
 
-/** The short checklist before a first submission: listed, and confirmed by one box */
-export function checklistFields(model, ticked = []) {
+/**
+ * The short checklist before a first submission: listed, and confirmed by one box
+ * @param {object} [promise]  where reviewers are invited automatically
+ * @param {boolean} [promise.pledge]  adds the promise to review as one more line of
+ *   the same list; the journal records it apart
+ * @param {boolean} [promise.promised]  it was already given for this draft
+ * @param {Node} [promise.subjects]  the box for subjects that goes with it
+ */
+export function checklistFields(model, ticked = [], {pledge = false, promised = false, subjects = null} = {}) {
 	const keys = checklistFor(model);
-	// The box has a name of its own: a draft of the separate boxes must not tick it
-	const all = confirmAll(keys.map((key) => CHECKLIST[key]), 'I confirm all of these',
-		{name: 'checkAll', required: true, checked: keys.every((key) => ticked.includes(key))});
+	// The box has a name of its own: a draft of the separate boxes must not tick it,
+	// nor a draft ticked before the promise was part of the list
+	const name = pledge ? 'checkAllPledge' : 'checkAll';
+	const words = [...keys.map((key) => CHECKLIST[key]), ...(pledge ? [PLEDGE] : [])];
+	const all = confirmAll(words, 'I confirm all of these',
+		{name, required: true, checked: keys.every((key) => ticked.includes(key)) && (!pledge || promised)});
 	return {
-		view: h('fieldset', {class: 'checklist'}, h('legend', {}, 'Please confirm'), all.view),
-		read: (form) => (form.querySelector('input[name="checkAll"]').checked ? keys : []),
+		view: h('fieldset', {class: 'checklist'}, h('legend', {}, 'Please confirm'), all.view, subjects),
+		read: (form) => (form.querySelector(`input[name="${name}"]`).checked ? keys : []),
+		ticked: (form) => form.querySelector(`input[name="${name}"]`).checked,
 	};
 }
 

@@ -5,6 +5,7 @@ import {readPresence} from '../presence.js';
 import {lookFields} from './looks.js';
 import {doajXml, crossrefXml} from '../deposit.js';
 import {expertiseForm} from './finding.js';
+import {commitments} from './automation.js';
 import {SITE_LANGUAGES} from '../site-labels.js';
 import {languageOf} from '../languages.js';
 
@@ -16,7 +17,8 @@ const GROUPS = [
 		['#/editor/indexing', 'Indexing files'], ['#/editor/crossref', 'DOIs and Crossref'],
 		['#/editor/trail', 'Decision record']]],
 	['Setting up', [['#/editor/journal', 'Journal and website'], ['#/editor/contents', 'Sections and issues'],
-		['#/editor/wording', 'Review form and e-mails'], ['#/editor/import', 'Import']]],
+		['#/editor/wording', 'Review form and e-mails'], ['#/editor/automation', 'Automatic steps'],
+		['#/editor/import', 'Import']]],
 ];
 const tabs = (current) => h('div', {class: 'desk-tabs'}, GROUPS.map(([name, pages]) =>
 	h('div', {}, h('strong', {}, name), h('p', {class: 'tabs'}, pages.map(([href, label]) =>
@@ -162,6 +164,7 @@ export async function peoplePage(ctx) {
 	const reviewers = people.filter((p) => p.role === 'reviewer');
 	const expertise = new Map((await ctx.store.select('reviewer_expertise', {journal_id: ctx.journal.id}))
 		.map((e) => [e.user_id, e.keywords]));
+	const promised = await commitments(ctx);
 	const knows = (p) => {
 		const words = expertise.get(p.user_id) ?? [];
 		return h('details', {class: 'expertise'},
@@ -206,6 +209,7 @@ export async function peoplePage(ctx) {
 						{p_journal: ctx.journal.id, p_user: p.user_id, p_role: p.role}), {done: 'Role removed.'}))}, 'Remove')))),
 		manager && !ctx.accounts && appoint,
 		h('h2', {}, `Reviewers: ${reviewers.length}`),
+		promised && h('p', {class: 'muted'}, 'What each promised, sent and has open counts only manuscripts you may open.'),
 		!(manager && ctx.accounts) && reviewer,
 		h('ul', {class: 'rows people'}, reviewers.map((p) => h('li', {},
 			h('span', {dir: 'auto'}, p.name), ` (${p.email}) `,
@@ -213,6 +217,7 @@ export async function peoplePage(ctx) {
 				onclick: () => ctx.confirm(`Remove ${p.name} from the reviewer list? Existing review requests stay.`, 'Remove reviewer',
 					() => ctx.attempt(() => ctx.store.rpc('remove_reviewer',
 						{p_journal: ctx.journal.id, p_user: p.user_id}), {done: 'Reviewer removed.'}))}, 'Remove'),
+			promised?.(p.user_id),
 			knows(p)))),
 	];
 }

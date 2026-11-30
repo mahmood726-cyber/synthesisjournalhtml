@@ -22,6 +22,7 @@ import {trailPage} from './views/trail.js';
 import {statcheckPage} from './views/statcheck.js';
 import {indexingPage} from './views/indexing.js';
 import {crossrefPage} from './views/crossref.js';
+import {automationPage} from './views/automation.js';
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -59,9 +60,10 @@ export function say(message, kind = 'ok', extra) {
  * @param {{invite: (email: string, as?: object) => Promise<object>}} [site.accounts]  on sites
  *   that keep their own accounts
  * @param {() => Promise<object[]>} [site.usage]  readers' figures, where counted
+ * @param {boolean} [site.automation]  whether this site runs the automatic checks
  */
 export function createShell({viewer, journalKey, name, page = () => null, links: ownLinks = () => [],
-	halted = () => false, mail = false, accounts, usage}) {
+	halted = () => false, mail = false, accounts, usage, automation = false}) {
 	// The link must move to the content, not change the address the pages are read from
 	$('.skip').addEventListener('click', (event) => {
 		event.preventDefault();
@@ -95,7 +97,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 				? (await store.select('journal_roles', {user_id: person.id, journal_id: journal.id})).map((r) => r.role)
 				: [];
 			const key = (name) => `${person?.id}.${name}`;
-			const ctx = {store, journal, person, roles, confirm, attempt, memory, mail, accounts, usage,
+			const ctx = {store, journal, person, roles, confirm, attempt, memory, mail, accounts, usage, automation,
 				keepDraft: (form, name) => keepDraft(form, key(name)),
 				savedDraft: (name) => savedDraft(key(name))};
 			const [, area = '', part, extra] = location.hash.split('/');
@@ -122,7 +124,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 					contents: contentsPage, reports: reportsPage, wording: wordingPage, indexing: indexingPage,
 					crossref: crossrefPage, announcements: announcementsDesk,
 					policies: policiesPage, readiness: readinessPage, trail: trailPage,
-					statistics: statcheckPage};
+					statistics: statcheckPage, automation: automationPage};
 				view = part === 'stage' ? editorHome(ctx, extra) : pages[part] ? pages[part](ctx)
 					: !part ? editorHome(ctx) : extra === 'fulltext' ? fullTextPage(ctx, part)
 						: extra === 'proof' ? proofPage(ctx, part, 'editor') : editorPaper(ctx, part);

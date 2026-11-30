@@ -47,6 +47,8 @@ async function start() {
 		journalKey: {slug: about.journal.slug},
 		name: about.journal.name,
 		mail: about.mail,
+		// This edition runs the checks that the automatic steps need
+		automation: true,
 		accounts: auth,
 		usage: () => (auth.user() ? auth.usage() : []),
 		viewer: () => {

@@ -22,7 +22,9 @@ export async function trailPage(ctx) {
 	const titles = new Map(submissions.map((s) => [s.id,
 		[s.manuscript_number, s.title].filter(Boolean).join(' ')]));
 	const names = new Map(people.map((p) => [p.user_id, p.name ?? p.email]));
-	const who = (id) => names.get(id) ?? (id === ctx.person.id ? 'You' : `Account ${String(id).slice(0, 8)}`);
+	// An entry with no account was made by the program itself
+	const who = (id) => (id === null ? 'The journal, automatically'
+		: names.get(id) ?? (id === ctx.person.id ? 'You' : `Account ${String(id).slice(0, 8)}`));
 	const about = (e) => (e.submission_id ? titles.get(e.submission_id) ?? e.submission_id.slice(0, 8) : '');
 
 	const body = h('tbody', {});

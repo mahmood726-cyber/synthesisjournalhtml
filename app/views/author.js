@@ -9,6 +9,8 @@ import {statementFields, authorStatementFields, readAuthor, authorsPart, checkli
 	statementsFor} from './statements.js';
 import {authorProof, newest, waiting} from './proofs.js';
 import {consentFields, needsPdf, preprintRecords, authorPreprint, preparedChoice} from './preprints.js';
+import {automationOn, authorChecks, pledgeFields, ofRound, stateMark, readableOnly, checkReadable, READABLE_ACCEPT,
+	READABLE_HINT} from './automation.js';
 
 async function myPapers({store, journal}) {
 	const mine = await store.select('submission_authors', {user_id: store.userId});
@@ -27,6 +29,8 @@ const WHOSE = {draft: 'Your move', revisions_requested: 'Your move', submitted: 
 export async function authorHome(ctx) {
 	const papers = await myPapers(ctx);
 	const proofs = await ctx.store.select('proofs');
+	const states = await automationOn(ctx) ? await ctx.store.select('screening_states') : [];
+	const checksOf = (s) => ofRound(states.filter((c) => c.submission_id === s.id), s.round);
 	/** A proof of this paper waiting for this person's answer */
 	const asked = (s) => {
 		const proof = newest(proofs.filter((p) => p.submission_id === s.id));
@@ -40,14 +44,34 @@ export async function authorHome(ctx) {
 			h('li', {},
 				h('a', {class: 'title', dir: 'auto', href: `#/author/${s.id}`}, s.title),
 				statusMark(s.shown),
+				['submitted', 'under_review', 'revisions_requested'].includes(s.shown) && stateMark(checksOf(s)),
 				turn(asked(s) ? 'Your move' : WHOSE[s.shown]),
 				s.shown !== 'draft' && track(s.shown),
 				h('p', {class: 'muted'}, s.manuscript_number && `Manuscript ${s.manuscript_number}. `,
-					asked(s) ? 'Check the proof of your article.' : NEXT[s.shown])))),
+					asked(s) ? 'Check the proof of your article.' : nextFor(s.shown, checksOf(s)))))),
 	];
 }
 
-const fileInput = (name) => h('input', {type: 'file', name, accept: ACCEPT, required: true});
+/** What an author is told happens next, where the automated checks have a say */
+function nextFor(shown, checks) {
+	if (shown === 'submitted' && checks?.state === 'reading') return 'Next: the automated checks finish reading it.';
+	if (shown === 'submitted' && checks?.state === 'held') return 'Next: an editor looks at it.';
+	if (shown === 'revisions_requested' && checks?.state === 'returned') {
+		return 'The automated checks returned it. Open it to correct it, or to say why a point does not apply.';
+	}
+	return NEXT[shown];
+}
+
+/** @param {boolean} [readable]  where only Word and plain text are taken */
+const fileInput = (name, readable) => h('input', {type: 'file', name, accept: readable ? READABLE_ACCEPT : ACCEPT,
+	required: true});
+/** Whether a journal's checks need this file to be one they can read */
+const mustRead = (ctx, auto, kind) => readableOnly(auto)
+	&& (kind === 'manuscript' || ctx.journal.review_model === 'double_anonymous');
+const hintFor = (ctx, auto, kind) => {
+	if (kind === 'manuscript') return mustRead(ctx, auto, kind) ? READABLE_HINT : FILE_HINT;
+	return mustRead(ctx, auto, kind) ? `${BLIND_HINT} ${READABLE_HINT}` : BLIND_HINT;
+};
 const FILE_HINT = 'PDF, Word (.docx), ODT, RTF or text, up to 5 MB.';
 const BLIND_HINT = 'Reviewers see only this copy. Remove names from the text, the headers and the file’s properties (in Word: File, Info, Check for Issues, Inspect Document).';
 
@@ -128,7 +152,10 @@ export async function newPaper(ctx) {
 		authorStatementFields('you', {corresponding: true, first: true}));
 	const stated = statementFields(null, {funders: ctx.savedDraft('new-submission').funderName?.length,
 		interests: [competingField(), fundingField()]});
-	const checklist = checklistFields(ctx.journal.review_model);
+	const auto = await automationOn(ctx);
+	// Where reviewers are invited automatically, the sender promises to review
+	const pledge = auto?.auto_invite ? pledgeFields() : null;
+	const checklist = checklistFields(ctx.journal.review_model, [], {pledge: Boolean(pledge), subjects: pledge?.view});
 	const notes = noteFields(null, '', ctx.savedDraft('new-submission'));
 	// Off until ticked, and never kept with the draft
 	const early = ctx.journal.preprints ? consentFields(ctx) : null;
@@ -147,10 +174,12 @@ export async function newPaper(ctx) {
 				throw new Error('an e-mail address is listed twice, or a co-author has your own address');
 			}
 			const files = [data.get('manuscript'), data.get('anonymised')];
+			checkReadable(auto, files[0], ...(mustRead(ctx, auto, 'anonymised_manuscript') ? [files[1]] : []));
 			const [full, blind] = await Promise.all(files.map(readFile));
 			if (same(full.bytes, blind.bytes)) {
 				throw new Error('the two files are identical; the second must have all names removed');
 			}
+			const promise = pledge?.read();
 			const boxes = [me, ...rows.children];
 			const people = boxes.map((box, i) => ({
 				email: i ? coauthors[i - 1].email : ctx.person.email,
@@ -194,6 +223,7 @@ export async function newPaper(ctx) {
 					}
 					await addFile(ctx.store, id, 'manuscript', files[0]);
 					await addFile(ctx.store, id, 'anonymised_manuscript', files[1]);
+					if (promise) await ctx.store.rpc('pledge_review', {p_submission: id, ...promise});
 					await ctx.store.rpc('submit_submission', {p_submission: id});
 				} catch (error) {
 					// The draft exists with all its authors, so take the person to it
@@ -217,8 +247,9 @@ export async function newPaper(ctx) {
 			h('p', {class: 'muted'}, 'These are published with the article. Reviewers do not see them.'),
 			stated.view),
 		part('Files',
-		field('Manuscript', fileInput('manuscript'), FILE_HINT),
-		field('Manuscript with names removed', fileInput('anonymised'), BLIND_HINT)),
+		field('Manuscript', fileInput('manuscript', mustRead(ctx, auto, 'manuscript')), hintFor(ctx, auto, 'manuscript')),
+		field('Manuscript with names removed', fileInput('anonymised', mustRead(ctx, auto, 'anonymised_manuscript')),
+			hintFor(ctx, auto, 'anonymised_manuscript'))),
 		part('For the editor (optional)', notes.view),
 		early && part('Preprint (optional)', early.view),
 		part('Before you send', checklist.view),
@@ -226,6 +257,15 @@ export async function newPaper(ctx) {
 	const earlier = ctx.savedDraft('new-submission').coName?.length ?? 0;
 	for (let i = 0; i < earlier; i++) addRow();
 	draft = ctx.keepDraft(form, 'new-submission');
+	if (pledge) {
+		if (ctx.savedDraft('new-submission').subjects?.[0]) pledge.keep();
+		else pledge.follow(form.elements.keywords.value);
+		form.addEventListener('input', (event) => {
+			if (event.target.name !== 'keywords') return;
+			pledge.follow(event.target.value);
+			draft.save();
+		});
+	}
 	refreshRoles(form);
 	stated.refresh();
 	spoken.refresh();
@@ -279,13 +319,13 @@ function detailFields(ctx, authors, statement, current, key) {
 /** Keeps typed details through redraws; a change of authors starts them afresh */
 const detailsKey = (form, paper, authors) => `${form}.${paper.id}.${authors.map((a) => a.email).join(',')}`;
 
-function detailsForm(ctx, paper, authors, statement, current, kept) {
+function detailsForm(ctx, paper, authors, statement, current, kept, promise = {}) {
 	let draft;
 	const key = detailsKey('details', paper, authors);
 	const details = detailFields(ctx, authors, statement, current, key);
 	const saved = latestNotes(kept);
 	const notes = noteFields(saved, saved?.cover_letter, ctx.savedDraft(key));
-	const checklist = checklistFields(ctx.journal.review_model, current?.checklist);
+	const checklist = checklistFields(ctx.journal.review_model, current?.checklist, promise);
 	const save = async () => {
 		const data = new FormData(form);
 		await ctx.store.rpc('describe_submission', {p_submission: paper.id,
@@ -306,15 +346,17 @@ function detailsForm(ctx, paper, authors, statement, current, kept) {
 		h('button', {type: 'submit', class: 'quiet', formnovalidate: true}, 'Save author details and statements'));
 	draft = ctx.keepDraft(form, key);
 	details.refresh(form);
-	return {form, save, draft: () => draft, view: [h('h2', {}, 'Author details and statements'), form]};
+	return {form, save, draft: () => draft, ticked: () => checklist.ticked(form),
+		view: [h('h2', {}, 'Author details and statements'), form]};
 }
 
-function draftEditor(ctx, paper, authors, files, statement, sections, current, kept, said, records) {
+function draftEditor(ctx, paper, authors, files, statement, sections, current, kept, said, records,
+	{auto, promised} = {}) {
 	const id = paper.id;
 	const early = preparedChoice(ctx, paper, records, paper.round);
 	const upload = (kind, hint) => {
 		const current = files.find((f) => f.kind === kind);
-		const input = h('input', {type: 'file', accept: ACCEPT});
+		const input = h('input', {type: 'file', accept: mustRead(ctx, auto, kind) ? READABLE_ACCEPT : ACCEPT});
 		return h('div', {class: 'upload'},
 			field(current ? `Replace: ${KIND[kind]}` : `Add: ${KIND[kind]}`, input,
 				current ? `A ${current.extension.toUpperCase()} file is saved. ${hint}` : hint),
@@ -331,12 +373,16 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 		field('Co-author name', h('input', {name: 'name', required: true, maxlength: 200, dir: 'auto'})),
 		field('Co-author e-mail', h('input', {name: 'email', type: 'email', required: true})),
 		h('button', {type: 'submit', class: 'quiet'}, 'Add co-author'));
-	const details = detailsForm(ctx, paper, authors, statement, current, kept);
+	const pledge = auto?.auto_invite ? pledgeFields(paper.keywords) : null;
+	const details = detailsForm(ctx, paper, authors, statement, current, kept,
+		{pledge: Boolean(pledge), promised, subjects: pledge?.view});
+	if (pledge && ctx.savedDraft(detailsKey('details', paper, authors)).subjects?.[0]) pledge.keep();
 	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
 	const classForm = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		ctx.attempt(saveKind, {done: 'Saved.'});
 	}}, kind.view, h('button', {type: 'submit', class: 'quiet'}, sections.length ? 'Save section and keywords' : 'Save keywords'));
+	classForm.addEventListener('input', (event) => event.target.name === 'keywords' && pledge?.follow(event.target.value));
 	const saveKind = () => ctx.store.rpc('classify', {p_submission: id, ...kind.read(classForm)});
 	const key = `languages.${paper.id}`;
 	const spoken = languageFields(said, {kept: ctx.savedDraft(key).transLanguage?.length, note: READ_BY,
@@ -369,6 +415,10 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 				await details.save();
 				await saveKind();
 				await saveLanguages();
+				if (pledge) {
+					if (!details.ticked()) throw new Error('confirm the list before sending');
+					await ctx.store.rpc('pledge_review', {p_submission: id, ...pledge.read()});
+				}
 				await ctx.store.rpc('submit_submission', {p_submission: id});
 			}, {done: 'Submitted.', draft: details.draft()}));
 	};
@@ -387,15 +437,15 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 		details.view,
 		h('h2', {}, 'Files'),
 		fileList(ctx, files),
-		upload('manuscript', FILE_HINT),
-		upload('anonymised_manuscript', BLIND_HINT),
+		upload('manuscript', hintFor(ctx, auto, 'manuscript')),
+		upload('anonymised_manuscript', hintFor(ctx, auto, 'anonymised_manuscript')),
 		assistantSection(ctx, {paper, authors, files, stated: current}),
 		early && [h('h2', {}, 'Preprint (optional)'), early.view],
 		h('h2', {}, 'Send it'),
 		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }
 
-function revisionForm(ctx, paper, authors, statement, sections, current, kept, said, records) {
+function revisionForm(ctx, paper, authors, statement, sections, current, kept, said, records, {auto, checks} = {}) {
 	const id = paper.id;
 	const early = preparedChoice(ctx, paper, records, paper.round + 1);
 	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
@@ -413,6 +463,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 		const chosen = kind.read(form);
 		ctx.attempt(async () => {
 			const files = [data.get('manuscript'), data.get('anonymised')];
+			checkReadable(auto, files[0], ...(mustRead(ctx, auto, 'anonymised_manuscript') ? [files[1]] : []));
 			const [full, blind] = await Promise.all(files.map(readFile));
 			if (same(full.bytes, blind.bytes)) {
 				throw new Error('the two files are identical; the second must have all names removed');
@@ -434,6 +485,11 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 					await ctx.store.rpc('save_editor_notes', {p_submission: id, ...toEditor});
 					if (languages) await ctx.store.rpc('save_languages', {p_submission: id, ...languages});
 					await early?.save();
+					// Points said not to apply go with this version, to an editor
+					if (checks?.answering) {
+						await ctx.store.rpc('dispute_screening',
+							{p_submission: id, p_points: JSON.stringify(checks.read()), p_send: false});
+					}
 					await ctx.store.rpc('submit_revision', {p_submission: id, p_title: data.get('title'),
 						p_abstract: data.get('abstract'), p_response: data.get('response'),
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
@@ -448,8 +504,10 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 		kind.view,
 		spoken.view,
 		details.view,
-		field('Revised manuscript', fileInput('manuscript'), FILE_HINT),
-		field('Revised manuscript with names removed', fileInput('anonymised'), BLIND_HINT),
+		field('Revised manuscript', fileInput('manuscript', mustRead(ctx, auto, 'manuscript')),
+			hintFor(ctx, auto, 'manuscript')),
+		field('Revised manuscript with names removed',
+			fileInput('anonymised', mustRead(ctx, auto, 'anonymised_manuscript')), hintFor(ctx, auto, 'anonymised_manuscript')),
 		notes.view,
 		early && [h('h3', {}, 'Preprint (optional)'), early.view],
 		h('button', {type: 'submit'}, 'Check and send revision'));
@@ -461,7 +519,8 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 
 const WITHDRAWABLE = ['submitted', 'under_review', 'revisions_requested'];
 
-const DECISION = {accept: 'accepted', reject: 'not accepted', revisions: 'revisions requested'};
+const DECISION = {accept: 'accepted', reject: 'not accepted', revisions: 'revisions requested',
+	returned: 'returned for correction'};
 
 export async function authorPaper(ctx, id) {
 	const paper = (await myPapers(ctx)).find((s) => s.id === id);
@@ -484,6 +543,16 @@ export async function authorPaper(ctx, id) {
 	const proofs = await ctx.store.select('proofs', {submission_id: id});
 	const proof = newest(proofs);
 	const asked = paper.shown !== 'published' && proof?.answerer === ctx.person.id && waiting(paper, proof);
+	const auto = await automationOn(ctx);
+	// What the authors may see of the checks of the version now with the journal
+	let checks = null;
+	let state = null;
+	if (auto && !draft && paper.shown !== 'published') {
+		const [states, reports, disputes] = await Promise.all(['screening_states', 'author_reports', 'screening_disputes']
+			.map((table) => ctx.store.select(table, {submission_id: id})));
+		state = ofRound(states, paper.round);
+		checks = authorChecks(ctx, paper, {state, report: ofRound(reports, paper.round), disputes});
+	}
 	const top = [
 		h('p', {}, h('a', {href: '#/author'}, 'Your manuscripts')),
 		h('h1', {class: 'title', dir: 'auto'}, paper.title),
@@ -491,8 +560,10 @@ export async function authorPaper(ctx, id) {
 		!draft && track(paper.shown),
 		asked ? step(`Check the proof of your article and answer by ${day(proof.due_date)}.`,
 			{action: h('a', {class: 'button', href: `#/author/${id}/proof`}, 'Open the proof')})
-			: step(revising ? 'The editor asked for changes. Read the comments below, then send your revised version.'
-				: NEXT[paper.shown], {
+			: step(checks?.answering
+				? 'Returned for correction by automated checks. Read the points below, then send a corrected version.'
+				: revising ? 'The editor asked for changes. Read the comments below, then send your revised version.'
+					: nextFor(paper.shown, state), {
 				waiting: !revising && !draft,
 				action: revising ? h('button', {type: 'button', onclick: () => goTo('revise')}, 'Go to the revision form')
 					: draft && h('button', {type: 'button', onclick: () => goTo('send')}, 'Go to the end'),
@@ -504,9 +575,14 @@ export async function authorPaper(ctx, id) {
 		return [top, reference, h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
 			draftEditor(ctx, paper, authors, files, statement,
 				await ctx.store.select('sections', {journal_id: ctx.journal.id}),
-				statementsFor(declared, paper.round), kept, languagesFor(languages, paper.round), records)];
+				statementsFor(declared, paper.round), kept, languagesFor(languages, paper.round), records,
+				{auto, promised: auto?.auto_invite
+					&& (await ctx.store.select('review_pledges', {submission_id: id, user_id: ctx.person.id})).length > 0})];
 	}
+	// The report is shown once, with the checks, and not again as a letter
+	const comments = checks?.answering ? feedback.filter((f) => f.source !== 'Decision: returned') : feedback;
 	const work = [
+		checks?.view,
 		h('p', {class: 'by', dir: 'auto'}, authors.map((a) => a.full_name).join(', ')),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
 		languagesView(languagesFor(languages, paper.round)),
@@ -518,9 +594,9 @@ export async function authorPaper(ctx, id) {
 		authorProof(ctx, paper, proofs),
 		authorPreprint(ctx, paper, records),
 		h('h2', {}, 'Decision and reviewer comments'),
-		feedback.length === 0
+		comments.length === 0
 			? empty('Nothing to show yet. Comments appear here when the editor decides.')
-			: feedback.map((f) => h('article', {class: 'note'},
+			: comments.map((f) => h('article', {class: 'note'},
 				h('h3', {}, f.source.startsWith('Decision: ')
 					? `Decision: ${DECISION[f.source.slice(10)]}` : f.source),
 				h('p', {class: 'prose', dir: 'auto'}, f.body))),
@@ -529,7 +605,7 @@ export async function authorPaper(ctx, id) {
 		revising && h('div', {id: 'revise'}, revisionForm(ctx, paper, authors, statement,
 			await ctx.store.select('sections', {journal_id: ctx.journal.id}), statementsFor(declared), kept,
 			// What was saved for the new version, or what went with the last
-			languagesFor(languages), records)),
+			languagesFor(languages), records, {auto, checks})),
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),

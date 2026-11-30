@@ -460,7 +460,8 @@ describe('what follows from a report', () => {
 	test('the editors’ report names an unpublished manuscript only to someone who may open it', async () => {
 		const secret = await sent(site, {title: 'Marmalade secret draft'});
 		const paper = await sent(site, {title: 'The one being read'});
-		const editor = {checks: [{id: 'similarity.other-1', title: 'Shared wording with: Manuscript [other-1]'}]};
+		const editor = {checks: [{id: 'similarity.other-1', title: 'Shared wording with: Manuscript [other-1]',
+			detail: '40% of the words read are shared. The titles are nearly the same.'}]};
 		await report(site, paper, 'HOLD', {editor, others: {'other-1': secret}});
 		const open = await site.call('editor', 'screening_report', paper, 1);
 		assert.deepEqual(open.others, {'other-1': 'Marmalade secret draft'});
@@ -470,7 +471,9 @@ describe('what follows from a report', () => {
 		await site.call('editor', 'declare_conflict', secret);
 		const closed = await site.call('editor', 'screening_report', paper, 1);
 		assert.deepEqual(closed.others, {'other-1': null});
-		assert.doesNotMatch(JSON.stringify(closed), /Marmalade/);
+		assert.doesNotMatch(JSON.stringify(closed), /Marmalade|titles are nearly/);
+		assert.match(closed.report.checks[0].detail, /a manuscript you may not open/);
+		assert.match(open.report.checks[0].detail, /titles are nearly the same/);
 		assert.equal((await site.call('manager', 'screening_report', paper, 1)).others['other-1'], 'Marmalade secret draft');
 		// Nobody conflicted on the manuscript itself reads its report
 		await site.call('editor', 'declare_conflict', paper);
@@ -866,9 +869,15 @@ describe('inviting, replacing and telling the editor', () => {
 		const told = await system(site, `select to_email from public.messages where kind = 'reviewer_short'`);
 		assert.equal(new Set(told.map((m) => m.to_email)).size, told.length);
 		assert.ok(told.length > 0);
+		// A gap is looked into again a minute later, not at every turn
+		const waiting = async () => (await system(site, 'select * from app.system_invitable() as x (id)')).length;
+		assert.equal(await waiting(), 0);
+		await system(site, `update public.invitation_gaps set tried_at = now() - interval '2 minutes'`);
+		assert.equal(await waiting(), 1);
 		await person(site, 'late', {knows: ['sleep']});
 		assert.equal((await invite(site, paper)).invited, 1);
 		assert.equal((await system(site, 'select * from public.invitation_gaps')).length, 0);
+		assert.equal(await waiting(), 0);
 	});
 
 	test('a name in the copy stops the invitations until an editor has read it', async () => {
@@ -1004,6 +1013,15 @@ References
 2. Second invented reference. https://doi.org/10.5555/two`;
 const WRONG = BODY.replace('(25%)', '(35%)');
 const HEADINGS = /^(Introduction|Methods|Results|Discussion|Data availability|Competing interests|References)$/;
+/**
+ * The same manuscript in wording of its own: a made-up word after every few, so
+ * that it shares no long run with another. The figures are left together.
+ */
+const unlike = (text, token) => text.split('\n').map((line) => {
+	if (HEADINGS.test(line) || /^\d\. /.test(line)) return line;
+	let n = 0;
+	return line.replace(/50 of 200 \(\d+%\)|\S+/g, (found) => ((n += 1) % 3 ? found : `${found} ${token}`));
+}).join('\n');
 const word = (text) => docx({body: text.split('\n').map((line) => (HEADINGS.test(line) ? h(1, line) : p(line))).join('')});
 const ABSTRACT = 'Of 200 participants, 25% reached the target and pressure fell by 7.4 mmHg.';
 const PASSWORD = 'a long made-up password';
@@ -1018,6 +1036,7 @@ describe('the self-contained server', () => {
 	const reviewers = {};
 	const asked = [];
 	let modelAway = false;
+	let modelSlow = false;
 	const logged = [];
 
 	const visitor = () => {
@@ -1088,6 +1107,8 @@ describe('the self-contained server', () => {
 					return;
 				}
 				asked.push(JSON.parse(Buffer.concat(parts).toString()));
+				// Takes the question and never answers
+				if (modelSlow) return;
 				response.writeHead(200, {'content-type': 'application/json'});
 				response.end(JSON.stringify({choices: [{finish_reason: 'stop',
 					message: {content: JSON.stringify({state: 'read', points: []})}}]}));
@@ -1182,11 +1203,28 @@ describe('the self-contained server', () => {
 		assert.equal(asked.length, 0);
 	});
 
+	test('a rule problem goes back at once where the journal says so, and the model’s reading is given up', async () => {
+		await manager.store.rpc('save_automation', {p_journal: journal, p_settings: JSON.stringify({return_early: true})});
+		modelSlow = true;
+		asked.length = 0;
+		try {
+			const quick = await submit('A quickly returned supposed study', unlike(WRONG, 'quokka'));
+			await reaches(quick, 'returned');
+			await until(() => running.screening.unfinished().length === 0);
+			assert.equal((await own('select * from app.screening_jobs where submission_id = $1', [quick])).length, 0);
+			const [kept] = await own('select early, report from app.editor_reports where submission_id = $1', [quick]);
+			assert.equal(kept.early, true);
+			assert.match(kept.report.reasons.join(' '), /rules alone/);
+			assert.doesNotMatch(kept.report.reasons.join(' '), /No language model is set up/);
+		} finally {
+			modelSlow = false;
+			await manager.store.rpc('save_automation', {p_journal: journal, p_settings: JSON.stringify({return_early: false})});
+		}
+	});
+
 	test('a model that is away is said to be, nothing passes, and a restart takes the paper up again', async () => {
 		modelAway = true;
-		const other = await submit('A second invented trial of different reminders',
-			BODY.replaceAll('invented', 'imagined').replaceAll('reminders', 'prompts')
-				.replace(/\b(the|a|of|and)\b/g, '$1 indeed'));
+		const other = await submit('Another report about imagined prompts', unlike(BODY, 'narwhal'));
 		await until(async () => (await state(other))?.waiting);
 		assert.equal((await manager.store.rpc('screening_service', {p_journal: journal})).model, 'unreachable');
 		assert.equal((await state(other)).state, 'reading');
@@ -1198,7 +1236,7 @@ describe('the self-contained server', () => {
 	});
 
 	test('an author’s name in the copy for reviewers stops the invitation until an editor has looked', async () => {
-		const text = BODY.replace(/invented/g, 'fictional').replace(/\. /g, ', truly. ');
+		const text = unlike(BODY, 'okapi');
 		const third = await author.store.rpc('create_submission', {p_journal: journal, p_title: 'A third study of nothing real',
 			p_abstract: ABSTRACT, p_author_name: 'Ada Author', p_coauthors: '[]'});
 		await author.store.rpc('classify', {p_submission: third, p_section: null, p_keywords: ['hypertension']});

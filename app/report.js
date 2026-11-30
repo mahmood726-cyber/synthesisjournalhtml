@@ -18,7 +18,8 @@ export function figures({submissions, decisions, assignments, articles}, since, 
 		&& (!since || s.submitted_at >= since));
 	const ids = new Set(chosen.map((s) => s.id));
 	const rows = chosen.map((s) => {
-		const first = decisions.filter((d) => d.submission_id === s.id && !d.withdrawn_at)
+		// A return by the automated checks is not a decision on the work
+		const first = decisions.filter((d) => d.submission_id === s.id && !d.withdrawn_at && !d.automatic)
 			.sort((a, b) => a.decided_at - b.decided_at)[0];
 		const article = published.get(s.id);
 		return {

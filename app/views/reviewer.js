@@ -3,6 +3,7 @@ import {fileList} from './files.js';
 import {questionFields, answerList} from './questions.js';
 import {expertiseForm} from './finding.js';
 import {languagesFor, languagesView} from './languages.js';
+import {reviewingSection} from './automation.js';
 
 async function myAssignments({store}) {
 	const [mine, rounds] = await Promise.all([
@@ -20,7 +21,7 @@ async function myAssignments({store}) {
 const CLOSED = {
 	submitted: 'You sent your review.',
 	declined: 'You declined this request.',
-	cancelled: 'The editor cancelled this request.',
+	cancelled: 'This request was cancelled. Nothing more to do.',
 	recused: 'You declared a conflict of interest.',
 	closed: 'This request ended before it was finished: the editor decided, or the authors withdrew. Nothing more to do.',
 };
@@ -101,6 +102,7 @@ export async function reviewHome(ctx) {
 	// Nothing at all for someone who is not on the journal's reviewer list
 	const expertise = await ctx.store.rpc('my_expertise', {p_journal: ctx.journal.id});
 	const toAgree = await undertakings(ctx, open);
+	const place = await reviewingSection(ctx);
 	return [
 		h('h1', {}, 'Your reviews'),
 		open.length === 0 && empty('Nothing is waiting for you.'),
@@ -116,7 +118,8 @@ export async function reviewHome(ctx) {
 						? h('a', {class: 'title', dir: 'auto', href: `#/reviews/${a.id}`}, nameOf(a))
 						: h('span', {class: 'title', dir: 'auto'}, nameOf(a)),
 					h('p', {class: 'muted'}, CLOSED[a.status] ?? 'The editor has decided. Nothing more to do.'))))),
-		Array.isArray(expertise) && h('section', {}, h('h2', {}, 'What you can review'),
+		place?.view,
+		Array.isArray(expertise) && place?.standing !== 'left' && h('section', {}, h('h2', {}, 'What you can review'),
 			expertiseForm(ctx, ctx.person.id, expertise, 'Your areas of expertise')),
 	];
 }

@@ -154,6 +154,8 @@ create table public.invitation_gaps (
   missing integer not null check (missing > 0),
   reason text not null check (reason in ('nobody', 'names', 'unread', 'no_copy')),
   since timestamptz not null default clock_timestamp(),
+  -- When it was last tried, so that a standing gap is not looked into all the time
+  tried_at timestamptz not null default clock_timestamp(),
   primary key (submission_id, round)
 );
 
@@ -850,20 +852,34 @@ end $$;
 
 create function public.screening_report(p_submission uuid, p_round integer) returns jsonb
 language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
-declare r app.editor_reports;
+declare
+  r app.editor_reports;
+  named jsonb;
+  shown jsonb;
 begin
   if (app.can_edit(p_submission) and p_round <= app.current_round(p_submission)) is not true then
     perform app.deny();
   end if;
   select * into r from app.editor_reports x where x.submission_id = p_submission and x.round = p_round;
   if not found then return null; end if;
-  return jsonb_build_object('outcome', r.outcome, 'report', r.report, 'early', r.early,
-    -- A title only where it is public, or the reader may open that manuscript
-    'others', coalesce((select jsonb_object_agg(o.key, coalesce(
-        (select a.title from public.articles a where a.submission_id = o.value::uuid),
-        (select s.title from public.submissions s
-          where s.id = o.value::uuid and app.can_edit(s.id))))
-      from jsonb_each_text(r.others) o), '{}'));
+  -- A title only where it is public, or the reader may open that manuscript
+  named := coalesce((select jsonb_object_agg(o.key, coalesce(
+      (select a.title from public.articles a where a.submission_id = o.value::uuid),
+      (select s.title from public.submissions s
+        where s.id = o.value::uuid and app.can_edit(s.id))))
+    from jsonb_each_text(r.others) o), '{}');
+  shown := r.report;
+  -- Of a manuscript the reader may not open, not even how alike the titles are
+  if jsonb_typeof(shown -> 'checks') = 'array' then
+    shown := jsonb_set(shown, '{checks}', coalesce((select jsonb_agg(
+        case when named ->> substring(c.value ->> 'id' from '^similarity[.](other-[0-9]+)$') is null
+              and c.value ->> 'id' ~ '^similarity[.]other-[0-9]+$'
+          then c.value || jsonb_build_object('detail',
+            'Wording or the title is close to that of a manuscript you may not open. Ask an editor who may to compare them.')
+          else c.value end order by c.place)
+      from jsonb_array_elements(shown -> 'checks') with ordinality c (value, place)), '[]'));
+  end if;
+  return jsonb_build_object('outcome', r.outcome, 'report', shown, 'early', r.early, 'others', named);
 end $$;
 
 -- The contents of the copy for reviewers as it now stands
@@ -1334,7 +1350,14 @@ begin
     join public.submissions s on s.id = st.submission_id and s.round = st.round
       and s.status in ('submitted', 'under_review')
     join public.automation a on a.journal_id = s.journal_id and a.active and a.auto_invite
+    left join public.invitation_gaps g on g.submission_id = s.id and g.round = s.round
     where st.state = 'passed'
+      -- Somebody is missing; a gap already found is looked into again each minute
+      and case when g.submission_id is null then
+          (select count(*) from public.review_assignments r
+            where r.submission_id = s.id and r.round = s.round
+              and r.status in ('invited', 'accepted', 'submitted')) < a.reviewers
+        else g.tried_at < clock_timestamp() - interval '1 minute' end
       -- Once reviews have come in, what happens to a revision is the editor's
       and not exists (select 1 from public.review_assignments r
         where r.submission_id = s.id and r.round < s.round and r.status = 'submitted')
@@ -1415,7 +1438,7 @@ begin
     insert into public.invitation_gaps (submission_id, round, missing, reason)
       values (s.id, s.round, missing - made, short)
       on conflict (submission_id, round) do update
-        set missing = excluded.missing, reason = excluded.reason;
+        set missing = excluded.missing, reason = excluded.reason, tried_at = clock_timestamp();
     perform app.tell_editors(s.id, 'reviewer_short', 'Reviewers needed', case short
       when 'nobody' then 'passed the automated checks, but the reviewer list holds nobody else who may be asked automatically.'
       when 'names' then 'passed the automated checks, but the copy for reviewers seems to name an author, so nobody has been invited.'

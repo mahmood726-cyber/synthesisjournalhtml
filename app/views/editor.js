@@ -14,6 +14,7 @@ import {tabs} from './manage.js';
 import {languageFields, languagesFor, languagesView} from './languages.js';
 import {newest, proofNeed, proofStep, proofSection, waiting as proofWaiting} from './proofs.js';
 import {preprintRecords, editorPreprint, appealStanding} from './preprints.js';
+import {automationOn, editorChecks, ofRound, stateMark, serviceProblems, GAP_SHORT} from './automation.js';
 
 const PAGE = 50;
 
@@ -31,22 +32,39 @@ function needs(s, reviews) {
 	const open = round.filter((a) => OPEN.includes(a.status));
 	const late = open.filter((a) => daysLeft(a.due_date) < 0).length;
 	if (late) return {rank: 0, text: `${late} ${late === 1 ? 'review' : 'reviews'} late`, late};
-	const silent = open.filter((a) => a.status === 'invited' && daysLeft(a.invited_at) <= -UNANSWERED_AFTER);
+	// What the automated checks hold, or cannot finish, is the editor's
+	if (s.checks?.state === 'held') return {rank: 1, text: 'Held by the automated checks', checks: true};
+	if (s.checks?.state === 'reading') return null;
+	if (s.gap) return {rank: 1, text: GAP_SHORT[s.gap.reason], checks: true};
+	const silent = open.filter((a) => a.status === 'invited' && daysLeft(a.invited_at) <= -UNANSWERED_AFTER
+		// The journal replaces its own unanswered invitations
+		&& !s.automatic?.has(a.id));
 	if (silent.length) return {rank: 1, text: `No answer from ${silent.length} after ${UNANSWERED_AFTER} days`};
 	if (open.length) return null;
-	return round.some((a) => a.status === 'submitted') ? {rank: 2, text: 'Ready to decide'}
-		: {rank: 1, text: s.round > 1 ? 'Revision needs a reviewer' : 'Needs a reviewer'};
+	if (round.some((a) => a.status === 'submitted')) return {rank: 2, text: 'Ready to decide'};
+	if (invitesItself(s, reviews)) return null;
+	return {rank: 1, text: s.round > 1 ? 'Revision needs a reviewer' : 'Needs a reviewer'};
 }
 
+/** Whether the journal will ask this manuscript's reviewers without being asked */
+const invitesItself = (s, reviews) => s.checks?.state === 'passed' && Boolean(s.inviting)
+	&& !reviews.some((a) => a.round < s.round && a.status === 'submitted');
+
 /** The manuscripts this person edits: never their own, never ones they review */
-export async function desk({store, journal}) {
-	const [submissions, authors, assignments, articles, proofs] = await Promise.all([
+export async function desk(ctx) {
+	const {store, journal} = ctx;
+	const auto = await automationOn(ctx);
+	const [submissions, authors, assignments, articles, proofs, states, gaps, automatic] = await Promise.all([
 		store.select('submissions', {journal_id: journal.id}),
 		store.select('submission_authors'),
 		store.select('review_assignments'),
 		store.select('articles'),
 		store.select('proofs'),
+		auto ? store.select('screening_states') : [],
+		auto ? store.select('invitation_gaps') : [],
+		auto ? store.select('automatic_invitations') : [],
 	]);
+	const asked = new Set(automatic.map((a) => a.assignment_id));
 	const own = new Set(authors.filter((a) => a.user_id === store.userId).map((a) => a.submission_id));
 	for (const a of assignments) {
 		if (a.reviewer_id === store.userId && !['declined', 'cancelled'].includes(a.status)) own.add(a.submission_id);
@@ -60,7 +78,12 @@ export async function desk({store, journal}) {
 			const names = authors.filter((a) => a.submission_id === s.id)
 				.sort((a, b) => a.position - b.position).map((a) => a.full_name);
 			const proof = newest(proofs.filter((p) => p.submission_id === s.id));
-			return {...s, reviews, shown, names, proof, need: needs({...s, shown, proof}, reviews)};
+			const checks = ofRound(states.filter((x) => x.submission_id === s.id), s.round);
+			const gap = checks?.state === 'passed'
+				? ofRound(gaps.filter((x) => x.submission_id === s.id), s.round) : null;
+			const paper = {...s, reviews, shown, names, proof, checks, gap, automatic: asked,
+				inviting: Boolean(auto?.auto_invite)};
+			return {...paper, need: needs(paper, reviews)};
 		})
 		.sort((a, b) => (a.need?.rank ?? 9) - (b.need?.rank ?? 9) || a.created_at - b.created_at);
 }
@@ -71,6 +94,9 @@ export async function editorHome(ctx, filter) {
 	const withheld = ctx.roles.includes('manager')
 		? await ctx.store.rpc('withheld_submissions', {p_journal: ctx.journal.id}) : [];
 	const late = papers.reduce((n, p) => n + (p.need?.late ?? 0), 0);
+	// Said at the top where manuscripts depend on a service that is not there
+	const service = await automationOn(ctx)
+		? await ctx.store.rpc('screening_service', {p_journal: ctx.journal.id}) : null;
 	const shown = papers.filter((p) => !filter ? !FINISHED.includes(p.shown)
 		: filter === 'all' ? true : filter === 'late' ? p.need?.late : p.shown === filter);
 	const stop = (key) => {
@@ -90,6 +116,7 @@ export async function editorHome(ctx, filter) {
 			'data-mine': handled.get(p.id) === ctx.person.id ? 'yes' : null},
 			h('a', {class: 'title', dir: 'auto', href: `#/editor/${p.id}`}, p.title),
 			statusMark(p.shown),
+			LIVE.includes(p.status) && stateMark(p.checks),
 			turn(whose(p)),
 			p.need && h('span', {class: p.need.late ? 'need late' : 'need'}, p.need.text),
 			h('p', {class: 'muted', dir: 'auto'},
@@ -129,6 +156,8 @@ export async function editorHome(ctx, filter) {
 		h('ul', {class: 'stops', 'aria-label': 'Manuscripts by stage. Choose one to filter the list.'}, STOPS.map(stop)),
 		late > 0 && h('p', {class: 'alert'}, h('span', {'aria-hidden': 'true'}, '⚠ '),
 			h('a', {href: '#/editor/stage/late'}, `${late} ${late === 1 ? 'review is' : 'reviews are'} late`)),
+		serviceProblems(service).map((text) => h('p', {class: 'alert'}, text, ' ',
+			h('a', {href: '#/editor/automation'}, 'Automatic steps'))),
 		withheld.length > 0 && h('p', {class: 'alert'},
 			`${withheld.length} open ${withheld.length === 1 ? 'manuscript is' : 'manuscripts are'} withheld from some staff because of conflicts of interest.`,
 			withheld.some((w) => w.staff_available === 0)
@@ -149,6 +178,7 @@ function whose(paper) {
 	if (paper.need) return 'Your move';
 	if (paper.shown === 'revisions_requested') return 'With the authors';
 	if (paper.shown === 'accepted' && proofWaiting(paper, paper.proof)) return 'With the authors';
+	if (LIVE.includes(paper.status) && paper.checks?.state === 'reading') return 'Being checked';
 	return LIVE.includes(paper.status) ? 'With reviewers' : null;
 }
 
@@ -162,6 +192,10 @@ function nextStep(paper, unchecked, proofStatus) {
 	}
 	if (paper.shown === 'accepted') return proofStep(paper.proof, proofStatus, jump);
 	if (need?.rank === 2) return step('The reviews are in.', {action: jump('decide', 'Write the decision')});
+	if (need?.checks) return step(`${need.text}.`, {action: jump('checks', 'See the checks')});
+	if (LIVE.includes(paper.status) && paper.checks?.state === 'reading') {
+		return step('The automated checks are reading it.', {waiting: true, action: jump('checks', 'See the checks')});
+	}
 	if (need) {
 		return step(unchecked ? `${need.text}. Check it at the desk first.` : `${need.text}.`,
 			{action: [unchecked && jump('screen', 'Go to the desk check'), jump('invite', 'Choose a reviewer')]});
@@ -171,6 +205,7 @@ function nextStep(paper, unchecked, proofStatus) {
 	}
 	if (LIVE.includes(paper.status)) {
 		const open = paper.reviews.filter((a) => OPEN.includes(a.status)).sort((a, b) => a.due_date - b.due_date);
+		if (!open.length) return step('It passed the automated checks; reviewers are being asked.', {waiting: true});
 		return step(`Waiting for ${open.length} ${open.length === 1 ? 'review' : 'reviews'}. The next is due ${day(open[0].due_date)}.`,
 			{waiting: true});
 	}
@@ -189,7 +224,7 @@ function undertakingLine(ctx, a, given) {
 		&& h('p', {class: 'muted'}, 'Has not yet agreed to the undertaking about preprints; the review cannot be sent without it.');
 }
 
-function reviewerRow(ctx, paper, a, review, name, declared, given) {
+function reviewerRow(ctx, paper, a, review, name, declared, given, automatic) {
 	const live = OPEN.includes(a.status) && LIVE.includes(paper.status);
 	const WORDS = {declined: 'Declined', cancelled: 'Cancelled', recused: 'Declared a conflict of interest',
 		closed: 'Closed before it was finished'};
@@ -199,6 +234,8 @@ function reviewerRow(ctx, paper, a, review, name, declared, given) {
 		h('p', {}, a.status === 'submitted' ? `Review received. Recommends: ${RECOMMENDATION[review.recommendation]}`
 			: live ? [a.status === 'invited' ? 'Invited, no answer yet. ' : 'Reviewing. ', due(a.due_date)]
 				: `${WORDS[a.status] ?? 'Closed'}. Due date was ${day(a.due_date)}.`),
+		automatic && h('p', {class: 'muted'}, automatic.expired_at && a.status === 'cancelled'
+			? 'Invited by the journal, which ended the invitation.' : 'Invited by the journal.'),
 		undertakingLine(ctx, a, given),
 		declared && a.status === 'submitted' && h('p', {class: 'late'},
 			'This reviewer then declared a conflict. The authors will not be sent these comments.'),
@@ -499,9 +536,11 @@ export async function editorPaper(ctx, id) {
 		ctx.roles.includes('manager') ? ctx.store.select('audit_log', {submission_id: id}) : [],
 		ctx.store.select('revisions', {submission_id: id}),
 	]);
+	const checks = await editorChecks(ctx, paper);
+	const automatic = checks ? await ctx.store.select('automatic_invitations', {submission_id: id}) : [];
 	const rows = (list) => h('ul', {class: 'rows'}, list.map((a) => reviewerRow(ctx, paper, a,
 		received.find((x) => x.assignment_id === a.id), nameOf(a.reviewer_id), declared.has(a.reviewer_id),
-		given)));
+		given, automatic.find((x) => x.assignment_id === a.id && x.invited_at.getTime() === a.invited_at.getTime()))));
 	const thisRound = paper.reviews.filter((a) => a.round === paper.round);
 	const earlier = paper.reviews.filter((a) => a.round < paper.round);
 	const others = conflicts.filter((c) => c.reason === 'declared' && c.user_id !== ctx.person.id);
@@ -571,6 +610,7 @@ export async function editorPaper(ctx, id) {
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			heading(`The authors\u2019 reply with version ${r.round}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
+		checks?.view,
 		assistantSection(ctx, {paper, authors, files, stated, fullText, reports}),
 		screeningSection(ctx, paper, authors, stated, screenings),
 		editorPreprint(ctx, paper, early, {reports, answering, authors, rules: doiRules}),
@@ -593,7 +633,8 @@ export async function editorPaper(ctx, id) {
 				reviewer.value = userId;
 				reviewer.focus();
 			})),
-		current && [heading(`Decision letter, ${day(current.decided_at)}`),
+		current && [heading(`${current.automatic ? 'Returned automatically'
+			: current.from_report ? 'Returned with the report of the checks' : 'Decision letter'}, ${day(current.decided_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, current.letter_to_author)],
 		canInvite && h('section', {id: 'decide'}, heading('Decide'), decisionForm(ctx, paper, received, templates)),
 		paper.status === 'revisions_requested'

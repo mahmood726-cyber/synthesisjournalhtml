@@ -13,7 +13,7 @@
     "hosted:prepare": "node scripts/hosted-prepare.mjs",
     "test": "node --test tests/access.test.mjs tests/sweep.test.mjs tests/site.test.mjs tests/import.test.mjs tests/hosted.test.mjs tests/mail.test.mjs tests/server.test.mjs tests/features.test.mjs tests/policies.test.mjs tests/stats.test.mjs tests/xml.test.mjs tests/fulltext.test.mjs tests/crossref.test.mjs tests/deposit.test.mjs tests/editorial.test.mjs tests/languages.test.mjs tests/production.test.mjs tests/presence.test.mjs tests/merged.test.mjs tests/screen.test.mjs tests/preprints.test.mjs tests/engine.test.mjs tests/looks.test.mjs tests/automation.test.mjs",
     "test:hosted": "node --test tests/hosted-live.test.mjs",
-    "test:ui": "node --test --test-concurrency=2 tests/ui.test.mjs tests/local-ui.test.mjs tests/fulltext-ui.test.mjs tests/languages-ui.test.mjs tests/production-ui.test.mjs tests/assistant-ui.test.mjs tests/presence-ui.test.mjs tests/preprints-ui.test.mjs tests/looks-ui.test.mjs",
+    "test:ui": "node --test --test-concurrency=2 tests/ui.test.mjs tests/local-ui.test.mjs tests/fulltext-ui.test.mjs tests/languages-ui.test.mjs tests/production-ui.test.mjs tests/assistant-ui.test.mjs tests/presence-ui.test.mjs tests/preprints-ui.test.mjs tests/looks-ui.test.mjs tests/automation-ui.test.mjs",
     "test:teeth": "node tests/mutations.mjs",
     "test:package": "node --test tests/package.test.mjs",
     "test:server": "node --test tests/server-install.test.mjs"

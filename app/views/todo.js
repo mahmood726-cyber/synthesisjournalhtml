@@ -24,6 +24,7 @@ async function authorTasks({store, journal}) {
 	const [proofs, articles, requests] = await Promise.all([store.select('proofs'), store.select('articles'),
 		store.select('preprint_requests')]);
 	const published = new Set(articles.map((a) => a.submission_id));
+	const checked = await store.select('screening_states');
 	// A refused preprint waits to be read until it is appealed or its request is
 	// taken back
 	const declined = (await Promise.all(papers.map(async (s) => {
@@ -44,8 +45,9 @@ async function authorTasks({store, journal}) {
 					: `needs your answer by ${day(proof.due_date)}`}.`, urgent: left < 0})];
 		}
 		if (s.status === 'revisions_requested') {
+			const returned = checked.some((c) => c.submission_id === s.id && c.round === s.round && c.state === 'returned');
 			return [task({rank: 1, href: `#/author/${s.id}`, title: s.title, action: 'Revise',
-				why: 'The editor asked for changes.'})];
+				why: returned ? 'The automated checks returned it for correction.' : 'The editor asked for changes.'})];
 		}
 		return s.status === 'draft' ? [task({rank: 5, href: `#/author/${s.id}`, title: s.title, action: 'Finish',
 			why: 'Your draft has not been sent.'})] : [];
