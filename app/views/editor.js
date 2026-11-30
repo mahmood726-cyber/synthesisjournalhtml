@@ -13,7 +13,7 @@ import {assistantSection} from './assistant.js';
 import {tabs} from './manage.js';
 import {languageFields, languagesFor, languagesView} from './languages.js';
 import {newest, proofNeed, proofStep, proofSection, waiting as proofWaiting} from './proofs.js';
-import {preprintRecords, editorPreprint} from './preprints.js';
+import {preprintRecords, editorPreprint, appealStanding} from './preprints.js';
 
 const PAGE = 50;
 
@@ -178,7 +178,18 @@ function nextStep(paper, unchecked, proofStatus) {
 		{waiting: true});
 }
 
-function reviewerRow(ctx, paper, a, review, name, declared) {
+/** What is recorded of a reviewer's undertaking not to look for public versions */
+function undertakingLine(ctx, a, given) {
+	const agreed = given.filter((u) => u.assignment_id === a.id && u.agreed_at >= a.invited_at)
+		.sort((x, y) => x.agreed_at - y.agreed_at).at(-1);
+	if (agreed) {
+		return h('p', {class: 'muted'}, `Agreed on ${day(agreed.agreed_at)}: “${agreed.wording}”`);
+	}
+	return a.status === 'accepted' && ctx.journal.review_model === 'double_anonymous' && ctx.journal.preprints
+		&& h('p', {class: 'muted'}, 'Has not yet agreed to the undertaking about preprints; the review cannot be sent without it.');
+}
+
+function reviewerRow(ctx, paper, a, review, name, declared, given) {
 	const live = OPEN.includes(a.status) && LIVE.includes(paper.status);
 	const WORDS = {declined: 'Declined', cancelled: 'Cancelled', recused: 'Declared a conflict of interest',
 		closed: 'Closed before it was finished'};
@@ -188,6 +199,7 @@ function reviewerRow(ctx, paper, a, review, name, declared) {
 		h('p', {}, a.status === 'submitted' ? `Review received. Recommends: ${RECOMMENDATION[review.recommendation]}`
 			: live ? [a.status === 'invited' ? 'Invited, no answer yet. ' : 'Reviewing. ', due(a.due_date)]
 				: `${WORDS[a.status] ?? 'Closed'}. Due date was ${day(a.due_date)}.`),
+		undertakingLine(ctx, a, given),
 		declared && a.status === 'submitted' && h('p', {class: 'late'},
 			'This reviewer then declared a conflict. The authors will not be sent these comments.'),
 		review && [h('p', {class: 'prose', dir: 'auto'}, review.comments_to_author),
@@ -465,6 +477,7 @@ export async function editorPaper(ctx, id) {
 	const templates = await ctx.store.select('decision_templates', {journal_id: ctx.journal.id});
 	const screenings = await ctx.store.select('screenings', {submission_id: id});
 	const reports = await ctx.store.select('check_reports', {submission_id: id});
+	const given = await ctx.store.select('review_undertakings', {submission_id: id});
 	const stated = statementsFor(await ctx.store.select('declarations', {submission_id: id}), paper.round);
 	const kept = await ctx.store.select('editor_notes', {submission_id: id});
 	const said = languagesFor(await ctx.store.select('manuscript_languages', {submission_id: id}), paper.round);
@@ -487,7 +500,8 @@ export async function editorPaper(ctx, id) {
 		ctx.store.select('revisions', {submission_id: id}),
 	]);
 	const rows = (list) => h('ul', {class: 'rows'}, list.map((a) => reviewerRow(ctx, paper, a,
-		received.find((x) => x.assignment_id === a.id), nameOf(a.reviewer_id), declared.has(a.reviewer_id))));
+		received.find((x) => x.assignment_id === a.id), nameOf(a.reviewer_id), declared.has(a.reviewer_id),
+		given)));
 	const thisRound = paper.reviews.filter((a) => a.round === paper.round);
 	const earlier = paper.reviews.filter((a) => a.round < paper.round);
 	const others = conflicts.filter((c) => c.reason === 'declared' && c.user_id !== ctx.person.id);
@@ -539,7 +553,7 @@ export async function editorPaper(ctx, id) {
 
 	const proofs = await ctx.store.select('proofs', {submission_id: id});
 	const early = await preprintRecords(ctx, id);
-	const earlyDecisions = await ctx.store.select('preprint_decisions', {submission_id: id});
+	const answering = await appealStanding(ctx, early);
 	// Whether the newest proof still shows the article, which the database works out
 	const proofStatus = paper.shown === 'accepted'
 		? await ctx.store.rpc('proof_status', {p_submission: id}) : null;
@@ -559,7 +573,7 @@ export async function editorPaper(ctx, id) {
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
 		assistantSection(ctx, {paper, authors, files, stated, fullText, reports}),
 		screeningSection(ctx, paper, authors, stated, screenings),
-		editorPreprint(ctx, paper, early, {reports, decisions: earlyDecisions, authors, rules: doiRules}),
+		editorPreprint(ctx, paper, early, {reports, answering, authors, rules: doiRules}),
 		heading(paper.round > 1 ? `Reviewers of version ${paper.round}` : 'Reviewers', 'reviewers'),
 		thisRound.length === 0 && empty('No reviewer has been invited for this version yet.'),
 		rows(thisRound),
@@ -573,7 +587,7 @@ export async function editorPaper(ctx, id) {
 						{done: 'Conflict lifted.'}))}, `Lift: ${nameOf(c.user_id)}`))))],
 		canInvite && h('section', {id: 'invite'}, heading('Invite a reviewer'),
 			early.preprint && ctx.journal.review_model === 'double_anonymous' && h('p', {class: 'alert'},
-				'A public preprint of this manuscript names its authors; a reviewer may find it.'),
+				'A public preprint of this manuscript names its authors. Reviewers undertake not to look for it when they accept; one may still come across it.'),
 			invite,
 			suggestionList(found, (userId) => {
 				reviewer.value = userId;

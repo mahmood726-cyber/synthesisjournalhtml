@@ -11,6 +11,24 @@ export const CREDIT = [
 	['writing-original-draft', 'Writing – original draft'],
 	['writing-review-editing', 'Writing – review & editing'],
 ];
+/**
+ * Sets of roles an author can start from, as [key, words, roles]. A set fills the
+ * roles only when somebody picks it, and each can then be changed.
+ */
+export const ROLE_SETS = [
+	['led', 'Led the work',
+		['conceptualization', 'methodology', 'writing-original-draft', 'writing-review-editing']],
+	['research', 'Did research and revised the text', ['investigation', 'writing-review-editing']],
+	['supervised', 'Supervised the work', ['supervision']],
+	['funded', 'Obtained the funding', ['funding-acquisition']],
+];
+/** The set these roles are exactly, "each" for any other choice, "" for none */
+export function roleSetOf(roles) {
+	if (!roles.length) return '';
+	const same = ([, , set]) => set.length === roles.length && set.every((role) => roles.includes(role));
+	return ROLE_SETS.find(same)?.[0] ?? 'each';
+}
+
 export const CREDIT_VOCABULARY = 'https://credit.niso.org/';
 export const creditAddress = (role) => `${CREDIT_VOCABULARY}contributor-roles/${role}/`;
 /** The roles a record lists, in the standard order, as [key, term] */

@@ -20,7 +20,7 @@ export const SCREENING = [
 	['scope', 'It is scholarly work within the journal’s scope, not advertising or opinion presented as research.'],
 	['complete', 'It is a complete manuscript that a reader can follow.'],
 	['ethics', 'Where people or animals were studied, approval or the reason none was needed is stated.'],
-	['identifiable', 'I looked for details that could identify a patient or participant and saw none.'],
+	['identifiable', 'I looked through the file that will be posted for details that could identify a patient or participant, and saw none.'],
 	['harm', 'I see nothing likely to cause harm if it is read before peer review, such as unsupported treatment advice.'],
 	['file', 'I opened the file that will be posted, including its document properties, and it is the right one.'],
 	['names', 'I understand that posting it names the authors while the review is meant to be anonymous.'],
@@ -46,14 +46,28 @@ export const STATEMENTS = {
 	ethics_read: {group: 'ethics', by: 'editor'},
 	identifiable: {group: 'ethics', by: 'editor'},
 	file_read: {group: 'integrity', by: 'editor'},
-	numbers: {group: 'integrity', by: 'program', check: 'numbers.arithmetic'},
-	citations: {group: 'integrity', by: 'program', check: 'refs.cited'},
 	registry_opened: {group: 'integrity', by: 'editor'},
 	data_recorded: {group: 'open', by: 'program', record: 'data_availability'},
 	data_opened: {group: 'open', by: 'editor'},
 	code_opened: {group: 'open', by: 'editor'},
 };
 const SOURCES = ['records', 'file', 'full_text', 'pasted', 'abstract', 'unrecorded'];
+
+/**
+ * The editor's statements that say no more than screening items already confirm,
+ * and which items those are. Only these are added to a release without a tick of
+ * their own.
+ */
+export const COVERED = {identifiable: ['identifiable'], file_read: ['file', 'complete']};
+
+/**
+ * The statements a release starts with: the program's where the record or the
+ * kept report shows them, and the editor's that the screening already confirms.
+ * The editor can take any of them off.
+ */
+export const proposed = (content, report) => Object.entries(STATEMENTS)
+	.filter(([key, rule]) => (rule.by === 'program' || Object.hasOwn(COVERED, key)) && supported(key, content, report))
+	.map(([key]) => key);
 
 /**
  * Whether the database would accept this statement, given what would be posted

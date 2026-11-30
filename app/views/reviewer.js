@@ -29,15 +29,69 @@ const nameOf = (a) => {
 	return a.round > 1 ? `${title} (version ${a.round})` : title;
 };
 
-function answerButtons(ctx, a) {
+/**
+ * The words still to be agreed to for each open request, as the database says.
+ * It asks for them where the journal reviews double-anonymously and has to do
+ * with preprints, whatever this manuscript's own case.
+ * @returns {Promise<Map<string, string>>} by the request's id
+ */
+async function undertakings(ctx, assignments) {
+	const asked = ctx.journal.review_model === 'double_anonymous'
+		? assignments.filter((a) => a.open) : [];
+	const found = await Promise.all(asked.map(async (a) =>
+		[a.id, await ctx.store.rpc('review_undertaking', {p_assignment: a.id})]));
+	return new Map(found.filter(([, words]) => words));
+}
+
+/** The one box of an undertaking; it has no name, so that no draft keeps it ticked */
+const undertakingBox = (words) => {
+	const input = h('input', {type: 'checkbox'});
+	return {input, view: h('label', {class: 'check consent undertaking'}, input, words)};
+};
+
+function answerButtons(ctx, a, words) {
+	const box = words && undertakingBox(words);
 	const answer = (yes) => ctx.attempt(
-		() => ctx.store.rpc('respond_to_invitation', {p_assignment: a.id, p_accept: yes}),
+		() => ctx.store.rpc('respond_to_invitation', {p_assignment: a.id, p_accept: yes,
+			p_undertaking: yes && box ? words : null}),
 		{done: yes ? 'Accepted. Your review is due on the date shown.' : 'Declined.'});
-	return h('div', {class: 'actions'},
-		h('button', {type: 'button', 'aria-label': `Accept: ${nameOf(a)}`, onclick: () => answer(true)}, 'Accept'),
-		h('button', {type: 'button', class: 'quiet', 'aria-label': `Decline: ${nameOf(a)}`, onclick: () => ctx.confirm(
-			`Decline to review “${nameOf(a)}”? You will lose access to it.`, 'Decline', () => answer(false))},
-			'Decline'));
+	const accept = () => {
+		if (!box || box.input.checked) {
+			answer(true);
+			return;
+		}
+		ctx.attempt(async () => {
+			throw new Error('tick the undertaking to accept, or decline');
+		}, {stay: true});
+	};
+	return h('div', {class: 'invitation'},
+		box && box.view,
+		h('div', {class: 'actions'},
+			h('button', {type: 'button', 'aria-label': `Accept: ${nameOf(a)}`, onclick: accept}, 'Accept'),
+			h('button', {type: 'button', class: 'quiet', 'aria-label': `Decline: ${nameOf(a)}`, onclick: () => ctx.confirm(
+				`Decline to review “${nameOf(a)}”? You will lose access to it.`, 'Decline', () => answer(false))},
+				'Decline')));
+}
+
+/** For a review accepted before the undertaking was asked for */
+function lateUndertaking(ctx, a, words) {
+	const box = undertakingBox(words);
+	return h('section', {id: 'undertaking', class: 'note'},
+		h('h2', {}, 'Before you send your review'),
+		h('p', {}, 'This journal reviews double-anonymously, and asks every reviewer to agree to this. Your review can be sent once you have.'),
+		box.view,
+		h('p', {class: 'muted'}, `If you have already seen a public version, or know who the authors are, tell the editor in the private note with your review${
+			ctx.journal.contact_email ? ` or at ${ctx.journal.contact_email}` : ''}.`),
+		h('button', {type: 'button', onclick: () => {
+			if (!box.input.checked) {
+				ctx.attempt(async () => {
+					throw new Error('tick the undertaking first');
+				}, {stay: true});
+				return;
+			}
+			ctx.attempt(() => ctx.store.rpc('agree_undertaking', {p_assignment: a.id, p_words: words}),
+				{done: 'Undertaking recorded.'});
+		}}, 'Record my agreement'));
 }
 
 export async function reviewHome(ctx) {
@@ -46,6 +100,7 @@ export async function reviewHome(ctx) {
 	const past = rows.filter((a) => !a.open);
 	// Nothing at all for someone who is not on the journal's reviewer list
 	const expertise = await ctx.store.rpc('my_expertise', {p_journal: ctx.journal.id});
+	const toAgree = await undertakings(ctx, open);
 	return [
 		h('h1', {}, 'Your reviews'),
 		open.length === 0 && empty('Nothing is waiting for you.'),
@@ -53,7 +108,7 @@ export async function reviewHome(ctx) {
 			h('li', {},
 				h('a', {class: 'title', dir: 'auto', href: `#/reviews/${a.id}`}, nameOf(a)),
 				h('p', {}, a.status === 'invited' ? 'You are invited. ' : 'To review. ', due(a.due_date)),
-				a.status === 'invited' && answerButtons(ctx, a)))),
+				a.status === 'invited' && answerButtons(ctx, a, toAgree.get(a.id))))),
 		past.length > 0 && h('section', {}, h('h2', {}, 'Earlier'),
 			h('ul', {class: 'rows'}, past.map((a) =>
 				h('li', {},
@@ -103,14 +158,16 @@ export async function reviewOne(ctx, id) {
 	const unsent = ctx.savedDraft(`review.${id}`).toAuthor?.[0];
 
 	const writing = a.open && a.status === 'accepted';
+	const words = (await undertakings(ctx, [a])).get(a.id);
 	const next = !a.open
 		? step(CLOSED[a.status] ?? 'The editor has decided. Nothing more to do.', {waiting: true})
 		: step([a.status === 'invited' ? 'You are invited. ' : 'To review. ', due(a.due_date)], {
 			urgent: daysLeft(a.due_date) < 0,
-			action: a.status === 'invited' ? answerButtons(ctx, a)
+			action: a.status === 'invited' ? answerButtons(ctx, a, words)
 				: h('button', {type: 'button', onclick: () => goTo('review')}, 'Write your review'),
 		});
 	const work = [
+		writing && words && lateUndertaking(ctx, a, words),
 		hidden && h('p', {class: 'muted'}, 'The authors’ names are hidden from you.'),
 		names.length > 0 && h('p', {class: 'by', dir: 'auto'}, `By ${names.map((n) => n.author_names ?? n).join(', ')}`),
 		h('p', {class: 'prose', dir: 'auto'}, a.paper.abstract),

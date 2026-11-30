@@ -257,10 +257,16 @@ legend { font-weight: 650; padding-inline: 0.35rem; }
 .find .field { flex: 1 1 16rem; max-width: 26rem; }
 .check { display: flex; align-items: center; gap: 0.45rem; min-height: 2.75rem; }
 .check input { flex: none; }
+fieldset.contribution { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; justify-items: start; width: 100%; }
+.contribution select { max-width: 100%; }
+.role-words { margin: 0; overflow-wrap: anywhere; }
+.role-list { width: 100%; }
 /* The fourteen contribution roles, in as many columns as fit */
-fieldset.roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: 0 1rem; width: 100%; }
+.role-boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: 0 1rem; }
 .me, .funders, .checklist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; justify-items: start; width: 100%; }
 .checklist { gap: 0; }
+.confirmed { margin-block: 0.25rem 0.5rem; padding-inline-start: 1.25rem; max-width: 68ch; overflow-wrap: anywhere; }
+.confirmed li { margin-block-end: 0.35rem; }
 .for-editor { width: 100%; }
 .for-editor h3 { font-size: 1rem; margin-block: 1rem 0.35rem; }
 .people-named { margin-block: 0; padding-inline-start: 1.2rem; }
@@ -397,8 +403,12 @@ figure:has(> .cover) { margin: 0; min-width: 0; }
 .preprint-gone { border: 2px solid var(--late); }
 .preprint-gone h2 { margin-block-start: 0; }
 .preprint-panel h3 { margin-block-start: 1.25rem; }
-.preprint-panel .check.consent, .preprint-choice .check.consent { display: flex; align-items: flex-start; gap: 0.5rem; min-height: 0; margin-block: 0.45rem; overflow-wrap: anywhere; }
-.preprint-panel .check.consent input, .preprint-choice .check.consent input { margin-block-start: 0.3rem; }
+.check.consent.undertaking, .preprint-panel .check.consent, .preprint-choice .check.consent, .checklist .check.consent { display: flex; align-items: flex-start; gap: 0.5rem; min-height: 0; margin-block: 0.45rem; overflow-wrap: anywhere; }
+.check.consent.undertaking input, .preprint-panel .check.consent input, .preprint-choice .check.consent input, .checklist .check.consent input { margin-block-start: 0.3rem; }
+.check.consent.undertaking { max-width: 68ch; }
+.invitation { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; justify-items: start; width: 100%; }
+.more-statements { width: 100%; }
+.preview { width: 100%; }
 .preprint-consent, .preprint-appeal, .release, .decline { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; justify-items: start; width: 100%; }
 .preprint-choice { width: 100%; }
 .preprint-panel fieldset { width: 100%; }
