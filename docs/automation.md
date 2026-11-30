@@ -80,6 +80,11 @@ submissions; the journal's switch does. The other screening settings
 (`docs/server-model.md`) apply, so a paper passes by itself only where there is a
 model and a Retraction Watch file, unless those settings say otherwise.
 
+E-mails go by themselves only where automatic sending is on (under "Messages",
+which needs mail set up on the server). Otherwise notices of returns and
+invitations wait there to be sent by hand, and the settings screen says so;
+authors and reviewers still see everything when they sign in.
+
 ## What happens to a version
 
 A version sent while automation is on is in one of four states, which its authors

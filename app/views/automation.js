@@ -113,6 +113,9 @@ export async function automationPage(ctx) {
 		manager ? h('p', {}, h('button', {type: 'button', class: on ? 'quiet' : null, onclick: change},
 			on ? 'Switch the automatic steps off' : 'Switch the automatic steps on'))
 			: empty('Only a manager can change these.'),
+		on && !ctx.journal.mail_since && h('p', {class: 'alert'},
+			'Automatic e-mail is off, so notices of returns and invitations wait to be sent by hand. Authors and reviewers still see them when they sign in. ',
+			h('a', {href: '#/editor/messages'}, 'Messages')),
 		on && manager && [h('h2', {}, 'What happens by itself'), switchForm(ctx, settings)],
 		h('p', {class: 'muted prose'}, 'The checks read Word (.docx) and plain text, judge English only and make mistakes; how accurate they or any model are has not been measured. Nothing is rejected automatically, and an editor can overrule any automatic outcome on the manuscript’s page. Papers already with the journal are not read until a new version is sent.'),
 	];

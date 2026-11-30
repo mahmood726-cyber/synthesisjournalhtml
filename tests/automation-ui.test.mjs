@@ -165,6 +165,7 @@ test('the manager switches the automatic steps on, all of which start off', asyn
 	}
 	assert.equal(await box(/^Require a Word/).isChecked(), true);
 	await manager.getByText('The checks cannot read the text of a PDF').waitFor();
+	await manager.getByText('Automatic e-mail is off').waitFor();
 	await box(/^Return failing papers/).check();
 	await box(/^Invite reviewers/).check();
 	await manager.getByLabel('Reviewers invited for each manuscript').fill('1');

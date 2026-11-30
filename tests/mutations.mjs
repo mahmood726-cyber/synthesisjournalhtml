@@ -240,6 +240,30 @@ const mutations = {
 		"if app.has_role(p_journal, array['manager', 'editor']) is not true then", 'if false then'),
 	'anyone collects articles': without('public.set_collection(uuid[],text)',
 		'if (app.can_edit(s.id) and app.is_published(s.id)) is not true then', 'if false then'),
+	'program steps open to people': without('app.system_only()', 'then perform app.deny();', 'then null;'),
+	'a program decision may reject': 'alter table public.decisions drop constraint decisions_never_rejects',
+	'anyone switches automation': without('public.save_automation(uuid,jsonb)',
+		"if app.has_role(p_journal, array['manager']) is not true then perform app.deny(); end if;"),
+	'editors’ report read by anyone': without('public.screening_report(uuid,integer)',
+		'if (app.can_edit(p_submission) and p_round <= app.current_round(p_submission)) is not true then', 'if false then'),
+	'hidden titles told': without('public.screening_report(uuid,integer)',
+		'where s.id = o.value::uuid and app.can_edit(s.id)', 'where s.id = o.value::uuid'),
+	'authors read held reports': `create policy weak on public.author_reports for select to authenticated
+		using (app.is_author(submission_id))`,
+	'returns without end': without(
+		'app.system_screening_result(uuid,integer,integer,boolean,text,jsonb,jsonb,jsonb)', 'and returned < 3'),
+	'declared conflicts invited': without('app.candidates(uuid)', 'and not app.user_conflicted(s.id, r.user_id)'),
+	'swaps invited': without('app.candidates(uuid)', 'join reviewed r on r.id = t.submission_id',
+		'join reviewed r on false'),
+	'co-authors invited': without('app.candidates(uuid)', 'join shared c on c.submission_id = t.submission_id',
+		'join shared c on false'),
+	'opposed reviewers invited': without('app.candidates(uuid)', 'where z.submission_id = p_submission',
+		'where false'),
+	'no promise needed': without('app.require_automation()', "if a.auto_invite and old.status = 'draft' and",
+		'if false and'),
+	'names in the copy ignored': without('app.system_invite(uuid)', 'if not c.ok then', 'if false then'),
+	'a pause ignored': 'drop trigger respect_standing on public.review_assignments',
+	'hidden requests counted': without('public.reviewer_commitments(uuid)', 'and app.can_edit(s.id)'),
 };
 
 // Pass names as arguments to run only those
@@ -247,7 +271,7 @@ const only = process.argv.slice(2);
 const FILES = ['tests/editorial.test.mjs', 'tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs',
 	'tests/hosted.test.mjs', 'tests/mail.test.mjs', 'tests/features.test.mjs', 'tests/crossref.test.mjs',
 	'tests/languages.test.mjs', 'tests/production.test.mjs', 'tests/presence.test.mjs', 'tests/merged.test.mjs',
-	'tests/preprints.test.mjs'];
+	'tests/preprints.test.mjs', 'tests/automation.test.mjs'];
 
 /** Runs one test file and stops as soon as the answer is known */
 const run = (file, sql) => new Promise((resolve) => {
