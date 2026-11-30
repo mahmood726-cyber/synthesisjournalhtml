@@ -127,8 +127,10 @@ function gate(each, all = Infinity) {
  * @param {object} [site.patience]  other waiting times than the usual ones
  * @param {object} [site.registry]  how Crossref is reached: its checked "settings",
  *   and for tests another "fetch" and "wait"
+ * @param {() => void} [site.changed]  told after anything that may have changed the records
  */
-export async function serve({data, port = 8321, publicAddress, post, log = console.error, patience, registry}) {
+export async function serve({data, port = 8321, publicAddress, post, log = console.error, patience, registry,
+	changed = () => {}}) {
 	const waits = {...PATIENCE, ...patience};
 	const people = accounts(data);
 	const store = files(data);
@@ -491,7 +493,11 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			}
 			const result = await actions[route]({request, url, input});
 			// Anything that may change what readers see
-			if (route === 'POST rpc' || route === 'POST setup' || route === 'PUT file') pages.changed();
+			if (route === 'POST rpc' || route === 'POST setup' || route === 'PUT file') {
+				pages.changed();
+				// A manuscript may now wait to be checked, or a reviewer be needed
+				changed();
+			}
 			if (route === 'GET file') {
 				// A reader taking a published article inside the app counts too
 				if (!request.headers.authorization) {

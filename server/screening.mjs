@@ -7,8 +7,9 @@
 // takes, and writes every answer down before the next question, so that after a
 // restart no finished passage is read again.
 //
-// Until a job is done it is "still being read", which is never a pass. This is
-// not yet connected to any screen: nothing is sent to anyone.
+// Until a job is done it is "still being read", which is never a pass. The
+// engine decides nothing about a manuscript: server/automation.mjs takes its
+// reports to the database, whose rules say what follows.
 import {createHash} from 'node:crypto';
 import {decide, undecided, DEFAULT_POLICY} from '../app/screen/decide.js';
 import {submissionTask} from '../app/screen/model-submission.js';
@@ -39,11 +40,12 @@ const pending = (entry) => entry.state === 'queued' || entry.state === 'reading'
  * @param {object} [options.client]  asks the model; made from the settings if not given
  * @param {object} [options.runner]  runs the rules
  * @param {number[]} [options.pauses]  in milliseconds
+ * @param {() => void} [options.changed]  told when a job has something new to say
  */
 export async function screeningEngine({data, settings = null, log = console.log, client, runner,
-	pauses = PAUSES.map((s) => s * 1000), mostPending = MOST_PENDING}) {
+	pauses = PAUSES.map((s) => s * 1000), mostPending = MOST_PENDING, changed = () => {}}) {
 	const config = settings ?? {model: null, rulesMinutes: 15, retractionWatch: null, policy: DEFAULT_POLICY};
-	const store = await jobStore(data.dataDir, {log});
+	const store = await jobStore(data, {log});
 	const model = config.model ? client ?? modelClient(config.model, {log}) : null;
 	const rules = runner ?? rulesRunner({minutes: config.rulesMinutes});
 	// Which writing of each job is the current one, so that an old one is not put back
@@ -58,6 +60,8 @@ export async function screeningEngine({data, settings = null, log = console.log,
 	let outageSince = null;
 	let timer = null;
 	let idle = [];
+	let unanswered = null; // why the model last did not answer; null once it has
+	const policyOf = (job) => ({...config.policy, ...job.policy});
 
 	const current = (job) => latest.get(job.id) === job.order;
 	const save = (job) => (current(job) ? store.write(job) : Promise.resolve());
@@ -105,6 +109,7 @@ export async function screeningEngine({data, settings = null, log = console.log,
 		tasks.delete(job.id);
 		log(`Screening: ${job.id} could not be done: ${why}`);
 		await save(job);
+		changed();
 	}
 
 	// --- The rules ------------------------------------------------------------
@@ -119,7 +124,16 @@ export async function screeningEngine({data, settings = null, log = console.log,
 			const found = await inputs(job.kind, job.submission, job.round, job.points);
 			const [first] = found.versions;
 			if (job.kind === 'screen') {
-				const others = await corpus(data, first.journalId, job.submission);
+				const held = await corpus(data, first.journalId, job.submission);
+				// An unpublished manuscript goes to the rules under a mark, never its
+				// name: no report holds it, and who may learn it is decided when read
+				job.others = {};
+				const others = held.map((other, i) => {
+					if (other.kind === 'published') return other;
+					const mark = `other-${i + 1}`;
+					job.others[mark] = other.id;
+					return {...other, id: mark, mark};
+				});
 				const made = await rules.run({type: 'screen', record: first.record, others,
 					retractionPath: config.retractionWatch});
 				job.prepared = {title: first.record.title, ...made, references: made.doc.references};
@@ -136,6 +150,7 @@ export async function screeningEngine({data, settings = null, log = console.log,
 			else {
 				await save(job);
 				reading.kick();
+				changed();
 			}
 		} catch (error) {
 			// Stopped by the program closing: the job is taken up again next time
@@ -180,6 +195,7 @@ export async function screeningEngine({data, settings = null, log = console.log,
 		delete job.prepared;
 		tasks.delete(job.id);
 		await save(job);
+		changed();
 	}
 
 	/** What the answers come to */
@@ -195,7 +211,7 @@ export async function screeningEngine({data, settings = null, log = console.log,
 			const {checks, report, references, gaps, notes, title} = job.prepared;
 			const found = model ? {...made, why: [...(without ? [`Given up: ${without}.`] : []), ...made.why]} : null;
 			job.result = {model: found, decision: decide({checks, report, references, gaps, notes, title,
-				model: found, disputed: job.disputed, policy: config.policy})};
+				model: found, disputed: job.disputed, policy: policyOf(job)})};
 		} else {
 			const why = [...(missing ? [`${missing[0].toUpperCase()}${missing.slice(1)}.`] : []), ...made.why];
 			job.result = {...made, why, ...(missing && made.state !== 'complete' && {state: 'not_run'})};
@@ -251,9 +267,11 @@ export async function screeningEngine({data, settings = null, log = console.log,
 			outageSince ??= job.waitingSince ?? Date.now();
 			job.waitingSince ??= Date.now();
 			job.waiting = answer.why;
+			unanswered = answer.why;
 			pausedUntil = Date.now() + pauses[Math.min(outages, pauses.length - 1)];
 			outages += 1;
 			await save(job);
+			changed();
 			await giveUp(answer.why);
 			return true;
 		} else {
@@ -262,10 +280,13 @@ export async function screeningEngine({data, settings = null, log = console.log,
 		}
 		outages = 0;
 		outageSince = null;
+		const back = job.waiting !== null;
+		unanswered = null;
 		job.waiting = null;
 		job.waitingSince = null;
 		await save(job);
 		if (!task.next(answersOf(job))) await finish(job);
+		else if (back) changed();
 		return true;
 	}
 
@@ -341,20 +362,24 @@ export async function screeningEngine({data, settings = null, log = console.log,
 			const more = {progress, waiting: job.waiting};
 			if (kind !== 'screen') return said(job.waiting ? 'waiting' : 'reading', more);
 			const {checks, report, references, gaps, notes} = job.prepared;
-			return said(job.waiting ? 'waiting' : 'reading', {...more, decision: decide({checks, report, references, gaps,
-				notes, title, disputed: job.disputed, policy: config.policy,
-				reading: {...progress, ...(job.waiting && {waiting: job.waiting})}})});
+			const found = {checks, report, references, gaps, notes, title, disputed: job.disputed, policy: policyOf(job)};
+			return said(job.waiting ? 'waiting' : 'reading', {...more, others: job.others,
+				decision: decide({...found, reading: {...progress, ...(job.waiting && {waiting: job.waiting})}}),
+				// What the rules alone would say, for a journal that returns at once
+				early: decide(found)});
 		}
 		const now = await inputs(kind, submission, wanted, job.points).catch(() => null);
 		if (now?.fingerprint !== job.fingerprint) {
 			return without('stale', 'NOT_ENOUGH_INFO', 'The manuscript or its record has changed since it was screened.');
 		}
 		if (kind !== 'screen') return said('done', {result: job.result});
-		return said('done', {passed: job.result.decision.passed, decision: job.result.decision, result: job.result.model});
+		return said('done', {passed: job.result.decision.passed, decision: job.result.decision, result: job.result.model,
+			others: job.others});
 	}
 
 	let asked = Promise.resolve();
-	async function add({kind = 'screen', submission, round = null, points = null, disputed = [], again = false}) {
+	async function add({kind = 'screen', submission, round = null, points = null, disputed = [], again = false,
+		policy = {}, tag = 0}) {
 		if (!KINDS.includes(kind) || !UUID.test(submission ?? '')) throw new Error('not a screening job');
 		if (!Array.isArray(disputed) || disputed.length > 200 || disputed.some((d) => typeof d !== 'string' || d.length > 200)) {
 			throw new Error('the disputed points are not understood');
@@ -363,7 +388,8 @@ export async function screeningEngine({data, settings = null, log = console.log,
 		const found = await inputs(kind, submission, round, numbered);
 		const id = `${kind}-${submission}-${found.round}`;
 		const old = store.index.has(id) ? await store.read(id) : null;
-		if (old && !again && old.fingerprint === found.fingerprint && sha(old.disputed) === sha(disputed)) {
+		if (old && !again && old.fingerprint === found.fingerprint && sha(old.disputed) === sha(disputed)
+			&& sha(old.policy ?? {}) === sha(policy) && (old.tag ?? 0) === tag) {
 			return status({kind, submission, round: found.round});
 		}
 		if (!(old && pending(old)) && [...store.index.values()].filter(pending).length >= mostPending) {
@@ -373,8 +399,8 @@ export async function screeningEngine({data, settings = null, log = console.log,
 		}
 		order += 1;
 		const job = {format: 1, id, kind, submission, round: found.round, order, created: new Date().toISOString(),
-			state: 'queued', fingerprint: found.fingerprint, points: numbered, disputed, tries: {}, waiting: null,
-			waitingSince: null,
+			state: 'queued', fingerprint: found.fingerprint, points: numbered, disputed, policy, tag, tries: {},
+			waiting: null, waitingSince: null,
 			// Answers already given are kept; questions that failed are put again
 			answers: Object.fromEntries(Object.entries(old?.answers ?? {}).filter(([, a]) => a.failed === undefined))};
 		latest.set(id, order);
@@ -395,7 +421,9 @@ export async function screeningEngine({data, settings = null, log = console.log,
 		 * Asks for a job and returns at once with its state; it never waits for the
 		 * rules or the model.
 		 * @param {{kind?: 'screen'|'review'|'revision', submission: string, round?: number,
-		 *   points?: {n: number, text: string}[], disputed?: string[], again?: boolean}} wanted
+		 *   points?: {n: number, text: string}[], disputed?: string[], again?: boolean,
+		 *   policy?: object, tag?: number}} wanted  policy: this journal's choices over
+		 *   those in the settings; tag: a new number asks for a new reading
 		 */
 		request(wanted) {
 			const turn = asked.then(() => add(wanted));
@@ -403,6 +431,22 @@ export async function screeningEngine({data, settings = null, log = console.log,
 			return turn;
 		},
 		status,
+		/** Unfinished screening of manuscripts */
+		unfinished: () => [...store.index].filter(([, e]) => e.kind === 'screen' && pending(e))
+			.map(([id, e]) => ({id, submission: e.submission, round: e.round})),
+		/** Gives up a job whose manuscript has moved on, withdrawing its question */
+		async drop(id) {
+			latest.delete(id);
+			tasks.delete(id);
+			asking.get(id)?.abort();
+			await store.remove(id);
+			reading.kick();
+			settle();
+		},
+		/** What can be said of the checks without reading any manuscript */
+		service: () => ({model: config.model?.model ?? null, retraction: config.retractionWatch, unanswered}),
+		/** Whether the model answers at all; null where none is set up */
+		reachable: async () => (model?.reachable ? model.reachable({signal: stop.signal}) : null),
 		/** Resolves when no job is unfinished. For tests and scripts */
 		whenIdle: () => new Promise((resolve) => {
 			idle.push(resolve);

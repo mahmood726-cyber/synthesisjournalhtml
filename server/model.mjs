@@ -147,8 +147,42 @@ export function modelClient(given, {log = console.log, waiting = 4} = {}) {
 		}
 	};
 
+	/** Whether anything answers there. No manuscript and no question is sent */
+	function reachable({signal} = {}) {
+		return new Promise((resolve) => {
+			const at = new URL(`${settings.url}/models`);
+			let request;
+			let finished = false;
+			let timer;
+			const stop = () => end(false, 'the question was withdrawn');
+			const end = (ok, why = null) => {
+				if (finished) return;
+				finished = true;
+				clearTimeout(timer);
+				signal?.removeEventListener('abort', stop);
+				request?.destroy();
+				resolve({reachable: ok, why});
+			};
+			if (signal?.aborted) return stop();
+			signal?.addEventListener('abort', stop, {once: true});
+			timer = setTimeout(() => end(false, 'the model server did not answer within 10 seconds'), 10_000);
+			try {
+				request = (secure ? https : http).request(at, {method: 'GET', agent,
+					...(isThisMachine(at.hostname) && {lookup: thisMachineLookup})});
+			} catch {
+				return end(false, 'the model server could not be reached');
+			}
+			request.on('error', () => end(false, 'the model server could not be reached'));
+			// Any answer but "not ready" shows that a server is there
+			request.on('response', (response) => end(![502, 503, 504].includes(response.statusCode),
+				[502, 503, 504].includes(response.statusCode) ? `the model server answered ${response.statusCode}` : null));
+			request.end();
+		});
+	}
+
 	return {
 		settings,
+		reachable,
 		/**
 		 * @param {{system: string, user: string, schema: object, name: string}} question
 		 * @returns {Promise<{ok: true, data: object, ms: number} | {ok: false, kind: string, why: string, ms: number}>}

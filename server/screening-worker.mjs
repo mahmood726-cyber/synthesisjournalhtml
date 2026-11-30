@@ -8,6 +8,7 @@ import {readManuscript} from '../app/screen/read.js';
 import {screen} from '../app/screen/report.js';
 import {manuscript} from '../app/screen/text.js';
 import {writingChecks} from '../app/screen/writing.js';
+import {namesIn} from '../app/screen/names.js';
 import {plainText} from '../app/fulltext/model.js';
 import {retractionFile} from './retraction-file.mjs';
 
@@ -94,8 +95,10 @@ async function screenJob(job) {
 		let body = other.fullText ? plainText(other.fullText) : null;
 		if (!body && other.file) body = await textOf(other.file);
 		if (!body) titleOnly += 1;
+		// An unpublished manuscript is called by its mark alone; its words are
+		// compared but never repeated
 		others.push({id: other.id, kind: other.kind, title: other.title,
-			label: `${other.kind === 'published' ? 'Published' : 'Manuscript'} “${other.title}”`,
+			label: other.mark ? `Manuscript [${other.mark}]` : `Published “${other.title}”`,
 			text: `${other.title}\n${other.abstract}\n${body ?? ''}`});
 	}
 	const {doc, checks, report} = screen({title: record.title, abstract: record.abstract, keywords: record.keywords,
@@ -129,9 +132,21 @@ async function documentsJob(job) {
 	return {versions: out};
 }
 
+/** Whether the copy for reviewers names an author, wherever in the file */
+async function namesJob(job) {
+	const read = await readStored(job.file);
+	if (read.gaps.length) return {read: false, found: []};
+	const doc = manuscript({title: job.title, abstract: job.abstract, keywords: job.keywords,
+		fullText: read.fullText, pasted: read.pasted});
+	if (!doc.read) return {read: false, found: []};
+	return {read: true, found: namesIn(doc, read.unshown?.all ?? [], job.authors)};
+}
+
+const JOBS = {screen: screenJob, documents: documentsJob, names: namesJob};
+
 parentPort.on('message', async ({id, job}) => {
 	try {
-		parentPort.postMessage({id, result: job.type === 'screen' ? await screenJob(job) : await documentsJob(job)});
+		parentPort.postMessage({id, result: await JOBS[job.type](job)});
 	} catch (error) {
 		// The message of a fault can repeat words of a manuscript, so only its kind is told
 		parentPort.postMessage({id, error: `the checks failed (${error?.name ?? 'Error'}${error?.code ? ` ${error.code}` : ''})`});

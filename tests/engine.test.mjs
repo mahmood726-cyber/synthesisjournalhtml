@@ -793,7 +793,11 @@ describe('slow, unattended screening on the server', () => {
 		}
 		throw new Error('it did not happen');
 	};
-	const clear = () => rm(path.join(dir, 'screening'), {recursive: true, force: true});
+	// Cascades do not run here (see "replica" below), so both are emptied
+	const clear = async () => {
+		await data.own('delete from app.screening_answers');
+		await data.own('delete from app.screening_jobs');
+	};
 	const passAll = () => ({data: {state: 'read', points: []}});
 
 	before(async () => {
@@ -852,8 +856,9 @@ describe('slow, unattended screening on the server', () => {
 		await screening.request({submission: id});
 		await screening.whenIdle();
 		assert.equal(server.asked.length, done.result.of);
-		const [kept] = await readdir(path.join(dir, 'screening', 'jobs'));
-		assert.doesNotMatch(await readFile(path.join(dir, 'screening', 'jobs', kept), 'utf8'), /"prepared"/);
+		const [kept] = await data.own('select job, prepared from app.screening_jobs');
+		assert.equal(kept.prepared, null);
+		assert.doesNotMatch(kept.job, /"prepared"/);
 		await screening.close();
 	});
 
@@ -980,11 +985,15 @@ describe('slow, unattended screening on the server', () => {
 		await screening.whenIdle();
 		const held = (await screening.status({submission: unpublished})).decision;
 		assert.equal(held.outcome, 'HOLD', held.editor.text);
-		assert.match(held.editor.text, /Marmalade secret title/);
+		// The other manuscript is known by a mark alone; whoever may open it is
+		// given its title when the report is read
+		const status = await screening.status({submission: unpublished});
+		const mark = Object.keys(status.others).find((key) => status.others[key] === elsewhere);
+		assert.ok(held.editor.text.includes(`Manuscript [${mark}]`), held.editor.text);
+		assert.doesNotMatch(JSON.stringify([held, status.result]), /Marmalade/);
 		assert.doesNotMatch(JSON.stringify(held.author), /Marmalade|zebrafinch/i);
 		// The other manuscript never goes to the model
 		assert.ok(!server.asked.some((a) => a.body.messages[1].content.includes('Marmalade')));
-		assert.ok(elsewhere);
 		await screening.close();
 	});
 
@@ -1086,13 +1095,54 @@ describe('slow, unattended screening on the server', () => {
 		await screening.close();
 	});
 
-	test('a job file that cannot be understood is set aside and counts as never done', async () => {
+	test('a kept job that cannot be understood is set aside and counts as never done', async () => {
 		await alone();
 		const id = await paper();
-		await mkdir(path.join(dir, 'screening', 'jobs'), {recursive: true});
-		await writeFile(path.join(dir, 'screening', 'jobs', `screen-${id}-1.json`), '{"state":"done","res');
+		await data.own(`insert into app.screening_jobs (id, submission_id, kind, round, job)
+			values ($1, $2, 'screen', 1, '{"state":"done","res')`, [`screen-${id}-1`, id]);
 		const screening = await engine();
 		assert.equal((await screening.status({submission: id})).state, 'none');
+		const [kept] = await data.own('select set_aside from app.screening_jobs');
+		assert.equal(kept.set_aside, true);
+		await screening.close();
+	});
+
+	test('characters a database refuses, from a model, neither stop the work nor stay', async () => {
+		await alone();
+		const id = await paper();
+		const quote = 'Of 200 participants, 50 of 200 (25%) reached the target.';
+		const nul = String.fromCharCode(0);
+		const half = String.fromCharCode(0xd800);
+		server.state.reply = () => ({data: {state: 'read', points: [{quote, kind: 'population_unclear',
+			concern: `Say who was analysed${nul} and ${half} how.`}]}});
+		const screening = await engine();
+		await screening.request({submission: id});
+		await screening.whenIdle();
+		const done = await screening.status({submission: id});
+		assert.equal(done.state, 'done');
+		assert.equal(done.decision.outcome, 'HOLD');
+		await screening.close();
+		const again = await engine();
+		assert.equal((await again.status({submission: id})).state, 'done');
+		const [kept] = await data.own('select job from app.screening_jobs');
+		assert.ok(!kept.job.includes(half) && !kept.job.includes(`\\u0000`));
+		await again.close();
+	});
+
+	test('a job given up is forgotten, and its question to the model is withdrawn', async () => {
+		await alone();
+		const id = await paper();
+		server.state.reply = () => ({hang: true});
+		const screening = await engine();
+		await screening.request({submission: id});
+		await until(() => server.asked.length === 1);
+		assert.deepEqual(screening.unfinished().map((j) => j.submission), [id]);
+		await screening.drop(`screen-${id}-1`);
+		await screening.whenIdle();
+		assert.deepEqual(screening.unfinished(), []);
+		assert.equal((await screening.status({submission: id})).state, 'none');
+		assert.equal((await data.own('select 1 from app.screening_jobs')).length, 0);
+		assert.equal((await data.own('select 1 from app.screening_answers')).length, 0);
 		await screening.close();
 	});
 });

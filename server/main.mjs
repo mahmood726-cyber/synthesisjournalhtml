@@ -12,6 +12,7 @@ import {mailer, mailSettings} from './mail.mjs';
 import {crossrefSettings} from './crossref.mjs';
 import {screeningSettings} from './screening-settings.mjs';
 import {screeningEngine} from './screening.mjs';
+import {automation} from './automation.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -55,19 +56,23 @@ export async function readSettings(dataDir) {
 		...(checks && {screening: checks})};
 }
 
-export async function start({dataDir, log = console.log, port, fetch, wait}) {
+export async function start({dataDir, log = console.log, port, fetch, wait, automationEvery}) {
 	const settings = await readSettings(dataDir);
 	const data = await openDatabase(dataDir, {log});
 	let screening = null;
+	let automatic = null;
 	try {
-		// Takes up screening left unfinished. Nothing asks for any yet (docs/server-model.md)
-		if (settings.screening) {
-			screening = await screeningEngine({data, settings: settings.screening, log});
-			screening.open();
-		}
+		// The engine runs the rules with or without a model; without one nothing
+		// passes by itself. It does nothing until a journal switches automation on
+		screening = await screeningEngine({data, settings: settings.screening ?? null, log,
+			changed: () => automatic?.kick()});
+		// Takes up screening left unfinished
+		screening.open();
+		automatic = automation({data, engine: screening, log, ...(automationEvery && {every: automationEvery})});
 		const site = await serve({data, port: port ?? settings.port, publicAddress: settings.address ?? undefined,
-			post: settings.mail ? mailer(settings.mail) : undefined,
+			post: settings.mail ? mailer(settings.mail) : undefined, changed: () => automatic.kick(),
 			registry: {settings: settings.crossref ?? null, log, ...(fetch && {fetch}), ...(wait && {wait})}});
+		automatic.start();
 		// A backup a day, if the journal has anything in it
 		const daily = async () => {
 			if (!await accounts(data).any()) return;
@@ -79,14 +84,16 @@ export async function start({dataDir, log = console.log, port, fetch, wait}) {
 		await attempt();
 		const timer = setInterval(attempt, DAY_MS / 24);
 		timer.unref();
-		return {address: site.address, data, site, screening,
+		return {address: site.address, data, site, screening, automation: automatic,
 			async close() {
 				clearInterval(timer);
 				await site.close();
-				await screening?.close();
+				await automatic.close();
+				await screening.close();
 				await data.close();
 			}};
 	} catch (error) {
+		await automatic?.close();
 		await screening?.close();
 		await data.close();
 		throw error;

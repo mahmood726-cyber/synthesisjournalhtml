@@ -1,78 +1,107 @@
-// Where unfinished and finished screening is kept until it has a place in the
-// database: one file for each job under "screening" in the data folder. A file is
-// written beside the old one and then moved into its place, so that stopping the
-// program at any moment leaves either the old state or the new.
+// Where unfinished and finished screening is kept: the journal's database, in
+// tables no app user can read (db/migrations/0033). Each change is one
+// transaction, so that stopping the program at any moment leaves either the old
+// state or the new.
 //
-// The files hold manuscripts' text while they are being read, and reports that
-// name unpublished work. Database backups do not include them.
-import {readFile, writeFile, readdir, mkdir, rename, rm} from 'node:fs/promises';
-import path from 'node:path';
+// While a manuscript is being read its text is there; afterwards the reports,
+// which name no unpublished manuscript. Database backups include them.
 
 const ID = /^(?:screen|review|revision)-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}-\d{1,4}$/;
 const STATES = ['queued', 'reading', 'done', 'failed'];
 
-/** What is remembered of each job without reading its file */
+/** What is remembered of each job without reading it */
 const summary = ({state, kind, submission, round, created, order}) => ({state, kind, submission, round, created, order});
 
-export async function jobStore(dataDir, {log = console.log} = {}) {
-	const folder = path.join(dataDir, 'screening', 'jobs');
-	await mkdir(folder, {recursive: true, mode: 0o700});
+/** A model or a file may hold characters a database refuses to keep */
+const clean = (key, value) => (typeof value === 'string' ? value.toWellFormed().replaceAll('\u0000', '\uFFFD') : value);
+export const packed = (value) => JSON.stringify(value, clean);
+
+/** @param {{own: Function, db: object}} data  from openDatabase */
+export async function jobStore(data, {log = console.log} = {}) {
 	const index = new Map();
-	const file = (id) => {
-		if (!ID.test(id)) throw new Error('not a screening job');
-		return path.join(folder, `${id}.json`);
-	};
+	// What is already written of each job, so that a long text is not written again
+	// after every answer
+	const written = new Map();
+
 	const read = async (id) => {
+		if (!ID.test(id)) throw new Error('not a screening job');
+		const [row] = await data.own('select job, prepared from app.screening_jobs where id = $1 and not set_aside', [id]);
+		if (!row) return null;
 		try {
-			const job = JSON.parse(await readFile(file(id), 'utf8'));
-			if (job.id !== id || job.format !== 1 || !STATES.includes(job.state)
-				|| typeof job.answers !== 'object' || job.answers === null) throw new SyntaxError('not a job');
+			const job = JSON.parse(row.job);
+			if (job?.id !== id || job.format !== 1 || !STATES.includes(job.state)) throw new SyntaxError('not a job');
+			if (row.prepared !== null) job.prepared = JSON.parse(row.prepared);
+			const kept = await data.own('select name, answer from app.screening_answers where job_id = $1', [id]);
+			job.answers = Object.fromEntries(kept.map((a) => [a.name, JSON.parse(a.answer)]));
+			written.set(id, {order: job.order, prepared: job.prepared,
+				answers: new Map(kept.map((a) => [a.name, a.answer]))});
 			return job;
 		} catch (error) {
-			if (error.code === 'ENOENT') return null;
 			if (!(error instanceof SyntaxError)) throw error;
-			// Set aside rather than deleted. Without its file a job counts as never done
-			await rename(file(id), `${file(id)}.unreadable`);
+			// Set aside rather than deleted. Set aside, a job counts as never done
+			await data.own('update app.screening_jobs set set_aside = true where id = $1', [id]);
 			index.delete(id);
-			log(`Screening: a job file could not be understood and was set aside (${id}).`);
+			written.delete(id);
+			log(`Screening: a job could not be understood and was set aside (${id}).`);
 			return null;
 		}
 	};
-	for (const name of await readdir(folder)) {
-		if (name.endsWith('.tmp')) await rm(path.join(folder, name), {force: true});
-		else if (name.endsWith('.json') && ID.test(name.slice(0, -5))) {
-			const job = await read(name.slice(0, -5));
-			if (job) index.set(job.id, summary(job));
-		}
+
+	for (const {id} of await data.own('select id from app.screening_jobs where not set_aside order by id')) {
+		const job = await read(id);
+		if (job) index.set(id, summary(job));
 	}
 
 	let queue = Promise.resolve();
-	/** Windows may hold a file for a moment after it was written */
-	async function move(from, to) {
-		for (let tries = 0; ; tries += 1) {
-			try {
-				return await rename(from, to);
-			} catch (error) {
-				if (tries >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
-				await new Promise((resolve) => setTimeout(resolve, 25 * (tries + 1)));
-			}
-		}
-	}
+	const inTurn = (work) => {
+		const turn = queue.then(work);
+		queue = turn.catch(() => {});
+		return turn;
+	};
 
 	return {
 		index,
 		read,
 		write(job) {
-			const text = JSON.stringify(job);
+			// Taken now: the job may change while this waits its turn
+			const {answers, prepared, ...rest} = job;
+			const text = packed(rest);
+			const now = new Map(Object.entries(answers).map(([name, answer]) => [name, packed(answer)]));
 			const kept = summary(job);
-			const turn = queue.then(async () => {
-				const target = file(job.id);
-				await writeFile(`${target}.tmp`, text, {mode: 0o600, flush: true});
-				await move(`${target}.tmp`, target);
+			const order = job.order;
+			return inTurn(async () => {
+				const before = written.get(job.id);
+				const same = before?.order === order;
+				const fresh = !same || before.prepared !== prepared;
+				const preparedText = fresh && prepared !== undefined ? packed(prepared) : null;
+				await data.db.transaction(async (tx) => {
+					await tx.query(`insert into app.screening_jobs (id, submission_id, kind, round, job, prepared)
+						values ($1, $2, $3, $4, $5, $6)
+						on conflict (id) do update set job = excluded.job, set_aside = false, saved_at = clock_timestamp(),
+							prepared = case when $7 then excluded.prepared else app.screening_jobs.prepared end`,
+					[job.id, job.submission, job.kind, job.round, text, preparedText, fresh]);
+					await tx.query('delete from app.screening_answers where job_id = $1 and not (name = any ($2))',
+						[job.id, [...now.keys()]]);
+					for (const [name, answer] of now) {
+						if (same && before.answers.get(name) === answer) continue;
+						await tx.query(`insert into app.screening_answers (job_id, name, answer) values ($1, $2, $3)
+							on conflict (job_id, name) do update set answer = excluded.answer`, [job.id, name, answer]);
+					}
+				});
+				written.set(job.id, {order, prepared, answers: now});
 				index.set(job.id, kept);
 			});
-			queue = turn.catch(() => {});
-			return turn;
+		},
+		remove(id) {
+			index.delete(id);
+			return inTurn(async () => {
+				await data.db.transaction(async (tx) => {
+					await tx.query('delete from app.screening_answers where job_id = $1', [id]);
+					await tx.query('delete from app.screening_jobs where id = $1', [id]);
+				});
+				written.delete(id);
+				index.delete(id);
+			});
 		},
 		/** Resolves when everything asked to be written has been */
 		settled: () => queue,

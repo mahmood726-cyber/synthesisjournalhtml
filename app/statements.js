@@ -60,6 +60,14 @@ export const CHECKLIST = {
 export const checklistFor = (model) => (model === 'double_anonymous' ? ['original', 'approved', 'anonymised']
 	: ['original', 'approved']);
 
+/**
+ * What the sending author promises where reviewers are invited automatically. The
+ * database holds the same words (app.pledge_wording) and records them with the
+ * date.
+ */
+export const PLEDGE = 'I agree to review at least four other manuscripts for this journal and to join its '
+	+ 'reviewer list. I may decline one I should not review, and I can pause or leave the list on my own page.';
+
 const tidy = (value) => String(value ?? '').trim();
 const wordsOf = (kind, choice) => CHOICES[kind].find(([key]) => key === choice)?.[1] ?? '';
 
