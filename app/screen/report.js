@@ -9,7 +9,7 @@ import {writingChecks} from './writing.js';
 import {similarityChecks} from './overlap.js';
 import {retractionChecks} from './retraction.js';
 
-export const RULES_VERSION = '1';
+export const RULES_VERSION = '2';
 
 export const ROUTES = {
 	PASS: 'These checks found nothing that must be put right first.',
@@ -31,6 +31,8 @@ const ANY_LANGUAGE = /^(?:orcid$|refs\.(?:twice|doi)$|retraction|similarity)/;
  */
 function inEnglishOnly(check) {
 	if (ANY_LANGUAGE.test(check.id) || check.evidence.some((e) => e.where === 'Submission form')) return check;
+	// Words actually found are there whatever the language around them; finding none says nothing
+	if (check.id.startsWith('writing.') && check.result === 'review') return check;
 	return {...check, result: 'insufficient', action: null, evidence: [],
 		detail: 'Not judged: this check reads English only, and the manuscript is in another language.'};
 }
@@ -48,7 +50,7 @@ export function route(checks, read) {
  * Everything that needs no model.
  * @param {object} input  title, abstract, keywords, fullText or pasted (see text.js); and
  *   design ('' to detect), authors, statements, others, retractions (an index or null),
- *   language (two letters; English when not given)
+ *   language (two letters; English when not given), unshown (from read.js)
  */
 export function screen(input, now = new Date()) {
 	const doc = manuscript(input);
@@ -58,7 +60,7 @@ export function screen(input, now = new Date()) {
 	const english = !input.language || input.language === 'en';
 	const judged = [
 		...technicalChecks(doc, {design, authors: input.authors ?? [], stated: input.statements ?? null}),
-		...writingChecks(doc, {declared}),
+		...writingChecks(doc, {declared, unshown: input.unshown ?? null}),
 		...similarityChecks(doc, input.others ?? []),
 		...retractionChecks(doc, input.retractions ?? null, input.authors ?? []),
 		...reportingChecks(doc, design),
@@ -76,12 +78,13 @@ export function counts(checks) {
 }
 
 /**
- * A draft for the editor to read, change and send. Only things the authors can
- * simply put right: nothing about integrity, similarity, other people's
- * retractions or the model's suggestions goes into it.
+ * A draft for the editor to read, change and send. Only what goes back to authors
+ * (docs/automation.md): nothing that is held for an editor, such as unpublished
+ * work, authors' names in Retraction Watch or instructions to a machine reader,
+ * and none of the model's suggestions.
  */
 export function authorDraft(title, checks) {
-	const items = checks.filter((c) => c.action === 'return' && c.group !== 'integrity' && c.group !== 'ai');
+	const items = checks.filter((c) => c.action === 'return' && c.group !== 'ai');
 	if (!items.length) return '';
 	return [`Before your manuscript “${title}” can be considered further, please look at the following.`,
 		'These come from automated checks, which can be wrong. If a point does not apply, say why.', '',

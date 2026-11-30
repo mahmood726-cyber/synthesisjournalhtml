@@ -143,7 +143,8 @@ test('concrete leftovers, placeholders and instructions to a reviewing machine a
 	assert.deepEqual(checks.map((c) => c.result), ['review', 'review', 'review']);
 	assert.ok(checks[0].evidence.length >= 2);
 	assert.match(checks[0].detail, /authors state/);
-	assert.deepEqual(checks.map((c) => c.action), ['hold', 'return', 'hold']);
+	// docs/automation.md: leftovers go back to the authors, instructions to a machine to an editor
+	assert.deepEqual(checks.map((c) => c.action), ['return', 'return', 'hold']);
 	const about = writingChecks(manuscript({title: 'How a language model answers patients', pasted: text}));
 	assert.match(about[0].detail, /may simply be quoting/);
 });
@@ -177,7 +178,8 @@ test('the retraction file is read, and a name alone never accuses anyone', () =>
 	assert.equal(agreeing.evidence.length, 1);
 	assert.match(agreeing.detail, /Confirm it is the same person/);
 	assert.match(agreeing.detail, /1 records share only a name/);
-	assert.equal(agreeing.action, null);
+	// A possible match is for an editor to look at, never for returning
+	assert.equal(agreeing.action, 'hold');
 	const [, other] = retractionChecks(doc, index, [{full_name: 'Amina Example', affiliation: 'University of Elsewhere'}]);
 	assert.equal(other.result, 'insufficient');
 	assert.deepEqual(other.evidence, []);

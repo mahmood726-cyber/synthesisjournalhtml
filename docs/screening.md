@@ -32,6 +32,16 @@ editor ticks them: ORCID format, the recalculated numbers, and citations against
 the reference list, each only where the check passed (`docs/spec.md`, Preprints).
 Nothing else from a report is published.
 
+What each finding calls for follows `docs/automation.md`: chatbot leftovers,
+placeholders, cited retracted work and long passages shared with published
+articles are the authors' to put right (and go into the draft); a possible author
+match in Retraction Watch, anything shared with unpublished work, very large
+overlap, text addressed to a machine reader, and missing approval or
+registration are for an editor.
+
+The server can run the same rules on the stored files, with a language model
+beside it (`docs/server-model.md`). It is not connected to any screen yet.
+
 ## What is read
 
 Word (.docx) and plain-text manuscripts, the saved full text, or pasted text.

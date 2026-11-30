@@ -134,7 +134,9 @@ export function retractionChecks(doc, index, authors = []) {
 	}
 	const basis = `Database of ${index.count} records, newest dated ${index.latest || 'unknown'}.`;
 	const cited = doc.references.flatMap((r) => (standing(index.byDoi.get(r.doi) ?? []))
-		.map((record) => ({where: `Reference ${r.n}`, quote: told(record)})));
+		.map((record) => ({where: `Reference ${r.n}`, quote: told(record),
+			// For the authors' report, which shows their own reference and little else
+			reference: r.n, nature: record.nature, notice: record.notice})));
 	const withDoi = doc.references.filter((r) => r.doi).length;
 	const out = [finding({id: 'retraction.cited', group: 'references', title: 'No cited work is listed as retracted or of concern',
 		result: cited.length ? 'review' : withDoi ? 'pass' : 'insufficient', action: 'return',
@@ -152,7 +154,9 @@ export function retractionChecks(doc, index, authors = []) {
 			continue;
 		}
 		const places = new Set(distinctive(index, author.affiliation));
-		for (const record of (index.byName.get(key) ?? []).filter((r) => CONCERN.test(r.nature))) {
+		// A retraction that was later undone by a reinstatement does not count
+		const counted = (r) => CONCERN.test(r.nature) && (!r.doi || standing(index.byDoi.get(r.doi) ?? []).includes(r));
+		for (const record of (index.byName.get(key) ?? []).filter(counted)) {
 			if (distinctive(index, record.institution).some((word) => places.has(word))) {
 				agreeing.push({where: author.full_name, quote: told(record)});
 			} else nameOnly += 1;
@@ -160,6 +164,8 @@ export function retractionChecks(doc, index, authors = []) {
 	}
 	out.push(finding({id: 'retraction.authors', group: 'integrity', title: 'Authors’ names and institutions in Retraction Watch',
 		result: agreeing.length ? 'review' : nameOnly || unchecked || !authors.length ? 'insufficient' : 'pass',
+		// For an editor to look at; never a reason to return or reject
+		action: 'hold',
 		detail: [agreeing.length ? 'A name and a word of the institution both match. Confirm it is the same person before drawing any conclusion; a retraction is not by itself misconduct.' : '',
 			nameOnly ? `${nameOnly} records share only a name, with no agreeing institution. They are not shown: a shared name is not a shared person.` : '',
 			unchecked ? `${unchecked} authors are known only by initials and were not matched.` : '',

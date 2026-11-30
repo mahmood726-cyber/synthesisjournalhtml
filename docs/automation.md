@@ -1,6 +1,8 @@
 # The near-automatic journal: agreed design
 
-Agreed with the owner on 29 November 2026. **Not built yet.** Editors should
+Agreed with the owner on 29 November 2026. **Mostly not built yet.** The server's
+screening engine exists but nothing in the journal asks it to screen
+(`docs/server-model.md`); everything else below is still to do. Editors should
 have little to do. Every automation is a switch the journal turns on; existing
 journals keep working as they do now until then.
 

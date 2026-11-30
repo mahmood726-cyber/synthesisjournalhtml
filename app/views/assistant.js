@@ -126,10 +126,10 @@ async function corpus(ctx, paper) {
 	const body = (fullText) => (fullText ? plainText(fullText) : '');
 	const published = new Map(articles.map((a) => [a.submission_id, a]));
 	const others = papers.filter((p) => p.id !== paper.id && p.status !== 'draft' && !published.has(p.id)).map((p) => ({
-		id: p.id, label: `Manuscript “${p.title}”`, title: p.title,
+		id: p.id, kind: 'unpublished', label: `Manuscript “${p.title}”`, title: p.title,
 		text: `${p.title}\n${p.abstract}\n${body(texts.find((t) => t.submission_id === p.id)?.body)}`}));
 	return [...others, ...articles.filter((a) => a.submission_id !== paper.id).map((a) => ({
-		id: a.submission_id, label: `Published “${a.title}”`, title: a.title,
+		id: a.submission_id, kind: 'published', label: `Published “${a.title}”`, title: a.title,
 		text: `${a.title}\n${a.abstract}\n${body(a.full_text)}`}))];
 }
 

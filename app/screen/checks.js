@@ -86,7 +86,7 @@ function registration(doc, design) {
 	}
 	const found = search(doc.parts, /\bCRD42\d{6,12}\b|registered (?:with|in|at|on) \w+|not (?:been )?(?:prospectively )?registered/gi, 3);
 	return finding({id: 'registration', group: 'integrity', title: 'Review registration, or a statement that there was none',
-		result: found.length ? 'pass' : doc.read ? 'review' : 'insufficient', action: 'return',
+		result: found.length ? 'pass' : doc.read ? 'review' : 'insufficient', action: 'hold',
 		detail: found.length ? 'It is stated. The record has not been looked up.' : 'Nothing found about registration.',
 		evidence: found.map(({where, quote}) => ({where, quote}))});
 }

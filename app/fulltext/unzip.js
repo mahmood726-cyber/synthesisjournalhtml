@@ -110,6 +110,7 @@ export function openZip(bytes, limits = LIMITS) {
 
 	return {
 		has: (name) => entries.has(name),
+		names: () => [...entries.keys()],
 		/** One part's contents, or null if there is no such part */
 		read(name) {
 			if (!entries.has(name)) return Promise.resolve(null);

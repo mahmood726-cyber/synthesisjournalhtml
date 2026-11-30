@@ -10,6 +10,8 @@ import {serve} from './http.mjs';
 import {accounts, address as checkAddress} from './accounts.mjs';
 import {mailer, mailSettings} from './mail.mjs';
 import {crossrefSettings} from './crossref.mjs';
+import {screeningSettings} from './screening-settings.mjs';
+import {screeningEngine} from './screening.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -39,7 +41,7 @@ export async function readSettings(dataDir) {
 		const place = /line \d+ column \d+|position \d+/.exec(error.message)?.[0];
 		throw new Error(`${file} is not valid${place ? ` at ${place}` : ''}`);
 	}
-	const {port = 8321, address = null, mail = null, crossref = null} = settings;
+	const {port = 8321, address = null, mail = null, crossref = null, screening = null} = settings;
 	if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`${file}: "port" must be a number`);
 	if (address !== null) {
 		const url = new URL(address);
@@ -48,13 +50,21 @@ export async function readSettings(dataDir) {
 		}
 	}
 	const registry = crossrefSettings(crossref);
-	return {port, address, mail: mailSettings(mail), ...(registry && {crossref: registry})};
+	const checks = screeningSettings(screening, dataDir);
+	return {port, address, mail: mailSettings(mail), ...(registry && {crossref: registry}),
+		...(checks && {screening: checks})};
 }
 
 export async function start({dataDir, log = console.log, port, fetch, wait}) {
 	const settings = await readSettings(dataDir);
 	const data = await openDatabase(dataDir, {log});
+	let screening = null;
 	try {
+		// Takes up screening left unfinished. Nothing asks for any yet (docs/server-model.md)
+		if (settings.screening) {
+			screening = await screeningEngine({data, settings: settings.screening, log});
+			screening.open();
+		}
 		const site = await serve({data, port: port ?? settings.port, publicAddress: settings.address ?? undefined,
 			post: settings.mail ? mailer(settings.mail) : undefined,
 			registry: {settings: settings.crossref ?? null, log, ...(fetch && {fetch}), ...(wait && {wait})}});
@@ -69,13 +79,15 @@ export async function start({dataDir, log = console.log, port, fetch, wait}) {
 		await attempt();
 		const timer = setInterval(attempt, DAY_MS / 24);
 		timer.unref();
-		return {address: site.address, data, site,
+		return {address: site.address, data, site, screening,
 			async close() {
 				clearInterval(timer);
 				await site.close();
+				await screening?.close();
 				await data.close();
 			}};
 	} catch (error) {
+		await screening?.close();
 		await data.close();
 		throw error;
 	}
