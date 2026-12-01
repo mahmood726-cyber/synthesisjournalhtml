@@ -68,17 +68,21 @@ and the hosted edition say so.
 | Return failing papers | off | A paper with something the authors can put right goes back to them |
 | Invite reviewers | off | Asks the promise to review, and invites for papers that passed |
 | Send rule problems at once | off | Returns on the rules alone while the model is still reading, and stops that reading |
-| Model points may return | off | Off: any point from a model holds the paper for an editor |
+| A language model's points | advice | Or: hold the paper, or return it. See below |
 | Require Word or text | on | PDF text is not read. With it on, a preprint cannot be requested, since a preprint is the PDF manuscript |
 | Reviewers for each paper | 2 | 1 to 6 |
 | Days before replacement | 7 | An unanswered automatic invitation ends and somebody else is asked |
 | Days for a review | 21 | The due date of an automatic invitation |
 | Open limit | 2 | Most invitations and reviews one person may have open when asked again |
 
-A manager chooses what a language model's points do: hold the paper for an
-editor (the usual choice), return it to its authors, or serve as advice, where
-the rules alone decide and editors still read the points. A point the engine
-marks for editors alone holds the paper whichever is chosen.
+A manager chooses what a language model's points do: serve as advice, where the
+rules alone decide and editors still read the points (the usual choice); hold
+the paper for an editor; or return it to its authors. A point the engine marks
+for editors alone holds the paper whichever is chosen. As advice, a problem that
+only the model noticed does not stop a paper: it is for the editor or a reviewer
+to catch. A model that is set up and has not finished reading still stops a pass.
+A journal that saved its automatic steps before advice became the usual choice
+keeps what it had.
 `screening.modelMayReturn` and `screening.modelAdvice` in `settings.json` do not
 apply to journal submissions; the journal's choice does. The other screening settings
 (`docs/server-model.md`) apply, so a paper passes by itself only where there is a

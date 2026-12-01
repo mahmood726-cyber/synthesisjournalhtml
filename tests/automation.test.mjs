@@ -168,11 +168,13 @@ describe('the switches', () => {
 		await save(site, {active: true});
 		const wanted = async () => (await system(site, 'select model_advice, model_returns from app.system_wanted()'))[0];
 		await sent(site, {pledge: false});
-		assert.deepEqual(await wanted(), {model_advice: false, model_returns: false});
-		await save(site, {model_advice: true});
 		assert.deepEqual(await wanted(), {model_advice: true, model_returns: false});
-		await assert.rejects(save(site, {model_returns: true}), /advice only and also return/);
-		await save(site, {model_advice: false, model_returns: true});
+		await save(site, {model_advice: false});
+		assert.deepEqual(await wanted(), {model_advice: false, model_returns: false});
+		await assert.rejects(save(site, {model_advice: true, model_returns: true}), /advice only and also return/);
+		// Choosing that they return ends their being advice
+		await save(site, {model_advice: true});
+		await save(site, {model_returns: true});
 		assert.deepEqual(await wanted(), {model_advice: false, model_returns: true});
 		await assert.rejects(system(site, 'update public.automation set model_advice = true'), /model_points_one_way/);
 		await denied(save(site, {model_advice: true}, 'editor'));

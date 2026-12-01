@@ -21,8 +21,9 @@ export const DEFAULT_POLICY = Object.freeze({
 	// Whether a model's points may send a manuscript back by themselves
 	modelMayReturn: false,
 	// Whether they are advice for editors only: they change no outcome, and authors
-	// are not asked to answer them. One meant for editors alone still holds
-	modelAdvice: false,
+	// are not asked to answer them. One meant for editors alone still holds. Where
+	// this is off, and they may not return, any point holds a manuscript
+	modelAdvice: true,
 	// Whether a manuscript may pass where no model is set up at all
 	passWithoutModel: false,
 	// Whether a manuscript may pass where no Retraction Watch file is named
@@ -30,6 +31,14 @@ export const DEFAULT_POLICY = Object.freeze({
 	// Fewer words than this are too little to have checked a manuscript
 	minimumWords: 200,
 });
+
+/**
+ * The usual policy with the given choices over it. Letting points return
+ * manuscripts ends their being advice, unless that is asked for as well.
+ */
+export function policyWith(given = {}) {
+	return {...DEFAULT_POLICY, ...(given.modelMayReturn === true ? {modelAdvice: false} : {}), ...given};
+}
 
 /** A short, stable name for a point, so that an author can say which one is disputed */
 function key(name, passages) {
@@ -182,7 +191,7 @@ export function undecided(outcome, {title = '', why}) {
  */
 export function decide({checks, report, references = [], gaps = [], notes = [], model = null, reading = null,
 	disputed = [], title = '', policy: given = {}}) {
-	const policy = {...DEFAULT_POLICY, ...given};
+	const policy = policyWith(given);
 	const holds = checks.filter((c) => c.action === 'hold');
 	const returns = checks.filter((c) => c.action === 'return');
 	const missing = gapsFound({checks, report, gaps, policy});

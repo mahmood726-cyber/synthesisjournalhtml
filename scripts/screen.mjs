@@ -41,7 +41,11 @@ The model (without --model, no model is asked)
                             the earlier version FILE
 
 What may pass
-  --pass-without-model      --pass-without-retraction-file      --model-may-return
+  --pass-without-model      --pass-without-retraction-file
+
+The model's points are advice and change no outcome, unless
+  --model-holds             any point holds the manuscript for an editor
+  --model-may-return        points may return it to the authors
 
   --json FILE               also write everything to this file`;
 
@@ -95,7 +99,7 @@ export async function main(args, {note = (line) => console.error(line), log = (l
 		abstract: one, language: one, author: many, published: many, unpublished: many, retractions: one, model: one,
 		'model-name': one, 'allow-other-machine': flag, 'timeout-minutes': one, 'passage-chars': one,
 		'max-passages': one, 'plain-output': flag, review: flag, old: one, points: one, 'pass-without-model': flag,
-		'pass-without-retraction-file': flag, 'model-may-return': flag, json: one}});
+		'pass-without-retraction-file': flag, 'model-may-return': flag, 'model-holds': flag, json: one}});
 	if (values.help || positionals.length !== 1) return HELP;
 	if (Boolean(values.old) !== Boolean(values.points)) throw new Error('--old and --points are given together');
 	const number = (name) => (values[name] === undefined ? undefined : Number(values[name]));
@@ -146,7 +150,8 @@ export async function main(args, {note = (line) => console.error(line), log = (l
 	const decision = decide({checks, report, references: doc.references, gaps: read.gaps, model, title,
 		notes: [read.note, 'Screened from the command line: no statements from a submission form were given.'],
 		policy: given({passWithoutModel: values['pass-without-model'],
-			passWithoutRetractionFile: values['pass-without-retraction-file'], modelMayReturn: values['model-may-return']})});
+			passWithoutRetractionFile: values['pass-without-retraction-file'], modelMayReturn: values['model-may-return'],
+			modelAdvice: values['model-holds'] ? false : undefined})});
 
 	const out = ['=== For the authors ===', decision.author.text, '', '=== For editors ===', decision.editor.text];
 	let review = null;

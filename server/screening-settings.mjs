@@ -4,7 +4,7 @@
 import {lookup} from 'node:dns';
 import {isIP} from 'node:net';
 import path from 'node:path';
-import {DEFAULT_POLICY} from '../app/screen/decide.js';
+import {DEFAULT_POLICY, policyWith} from '../app/screen/decide.js';
 
 export const MODEL_DEFAULTS = Object.freeze({
 	// A slow machine is expected: many minutes for one passage is not a failure
@@ -101,7 +101,7 @@ export function screeningSettings(given, dataDir) {
 	}
 	return {model: modelSettings(model), rulesMinutes,
 		retractionWatch: retractionWatch === null ? null : path.resolve(dataDir, retractionWatch),
-		policy: {...DEFAULT_POLICY, ...policy}};
+		policy: policyWith(policy)};
 }
 
 /** "localhost" is answered here, so that no name server or hosts file decides where it leads */

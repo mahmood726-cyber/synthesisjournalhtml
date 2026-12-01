@@ -222,8 +222,8 @@ describe('what follows from the findings', () => {
 		assert.equal(judged(changes, {disputed: [first.author.items[0].key]}).outcome, 'HOLD');
 	});
 
-	test('by default a model’s points never return a manuscript by themselves', () => {
-		const raised = judged({}, {model: withPoints(point())});
+	test('where points are not advice they hold, and return only when allowed to', () => {
+		const raised = judged({}, {model: withPoints(point()), policy: {modelAdvice: false}});
 		assert.equal(raised.outcome, 'HOLD');
 		assert.deepEqual(raised.author.items, []);
 		assert.match(raised.editor.text, /Say who was analysed/);
@@ -236,9 +236,9 @@ describe('what follows from the findings', () => {
 		assert.doesNotMatch(everythingSaid(only), /fraud/);
 	});
 
-	test('points taken as advice change nothing and are not put to the authors', () => {
+	test('points are advice unless chosen otherwise: they change nothing and are not put to the authors', () => {
 		const advice = {modelAdvice: true};
-		const passed = judged({}, {model: withPoints(point()), policy: advice});
+		const passed = judged({}, {model: withPoints(point())});
 		assert.equal(passed.outcome, 'PASS');
 		assert.deepEqual(passed.author.items, []);
 		assert.match(passed.editor.text, /Say who was analysed/);
@@ -259,9 +259,9 @@ describe('what follows from the findings', () => {
 		assert.equal(judged({}, {model: null, policy: advice}).outcome, 'NOT_ENOUGH_INFO');
 	});
 
-	test('the model’s points go along with rule failures', () => {
+	test('where they are not advice, the model’s points go along with rule failures', () => {
 		const decision = judged({pasted: GOOD.replace('(25%)', '(35%)')},
-			{model: withPoints(point(), point({editorOnly: true, concern: 'Only for the editor.'}))});
+			{model: withPoints(point(), point({editorOnly: true, concern: 'Only for the editor.'})), policy: {modelAdvice: false}});
 		assert.equal(decision.outcome, 'RETURN');
 		assert.deepEqual([...new Set(decision.author.items.map((i) => i.source))], ['rules', 'model']);
 		assert.equal(decision.author.items.filter((i) => i.source === 'model').length, 1);
@@ -276,11 +276,13 @@ describe('what follows from the findings', () => {
 		for (const changes of scenarios) {
 			const best = judged(changes, {model: CLEAN}).outcome;
 			for (const model of models) {
-				for (const modelMayReturn of [false, true]) {
-					const {outcome, passed} = judged(changes, {model, policy: {modelMayReturn}});
+				for (const [modelMayReturn, modelAdvice] of [[false, false], [true, false], [false, true]]) {
+					const {outcome, passed} = judged(changes, {model, policy: {modelMayReturn, modelAdvice}});
 					assert.ok(Object.hasOwn(OUTCOMES, outcome));
 					assert.equal(passed, outcome === 'PASS');
-					if (passed) assert.ok(best === 'PASS' && model === CLEAN, JSON.stringify({changes, model}));
+					// Only as advice may a finished reading that raised points pass
+					if (passed) assert.ok(best === 'PASS' && model.state === 'complete' && (model === CLEAN || modelAdvice),
+						JSON.stringify({changes, model, modelAdvice}));
 					if (best === 'HOLD') assert.equal(outcome, 'HOLD');
 					if (best === 'RETURN') assert.ok(['RETURN', 'HOLD'].includes(outcome));
 				}
@@ -752,7 +754,9 @@ describe('settings', () => {
 		assert.equal(set.retractionWatch, path.resolve('/data', 'rw.csv'));
 		assert.equal(set.model.url, 'http://127.0.0.1:8080/v1');
 		assert.ok(set.model.timeoutMinutes >= 10);
-		assert.equal(set.policy.modelAdvice, false);
+		assert.equal(set.policy.modelAdvice, true);
+		assert.equal(screeningSettings({modelMayReturn: true}, '/data').policy.modelAdvice, false);
+		assert.equal(screeningSettings({modelAdvice: false}, '/data').policy.modelAdvice, false);
 		assert.deepEqual([set.policy.modelMayReturn, set.policy.passWithoutModel, set.policy.passWithoutRetractionFile], [false, false, false]);
 		assert.equal(screeningSettings(null, '/data'), null);
 	});
@@ -1184,7 +1188,7 @@ describe('slow, unattended screening on the server', () => {
 		server.state.reply = () => ({data: {state: 'read', points: [{quote, kind: 'population_unclear',
 			concern: `Say who was analysed${nul} and ${half} how.`}]}});
 		const screening = await engine();
-		await screening.request({submission: id});
+		await screening.request({submission: id, policy: {modelAdvice: false}});
 		await screening.whenIdle();
 		const done = await screening.status({submission: id});
 		assert.equal(done.state, 'done');

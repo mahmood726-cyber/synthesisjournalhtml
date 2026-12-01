@@ -62,8 +62,8 @@ const NUMBERS = [
 
 /** What a model's points do: one choice, kept as two switches */
 const POINTS = [
-	['hold', 'Hold the paper for an editor'],
 	['advice', 'Advice only: editors see them, and the rules alone decide'],
+	['hold', 'Hold the paper for an editor'],
 	['return', 'Return the paper to its authors by themselves'],
 ];
 const pointsChoice = (settings) => (settings.model_advice ? 'advice' : settings.model_returns ? 'return' : 'hold');
