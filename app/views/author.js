@@ -2,6 +2,7 @@ import {h, field, track, statusMark, empty, day, NEXT, turn, goTo, step} from '.
 import {fileList, addFile, readFile, KIND, ACCEPT} from './files.js';
 import {assistantSection} from './assistant.js';
 import {classFields} from './classify.js';
+import {abstractBoxes} from './abstract.js';
 import {discussion} from './discussion.js';
 import {languageFields, languagesFor, languagesView} from './languages.js';
 import {noteFields, latestNotes, notesView} from './notes.js';
@@ -115,6 +116,7 @@ const READ_BY = 'Reviewers read them too, so leave out your names.';
 export async function newPaper(ctx) {
 	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 	const kind = classFields(sections.filter((x) => x.open));
+	const abstract = abstractBoxes(sections, kind.choice);
 	const spoken = languageFields(null, {kept: ctx.savedDraft('new-submission').transLanguage?.length, note: READ_BY});
 	const rows = h('div', {class: 'coauthors'});
 	let draft;
@@ -175,6 +177,7 @@ export async function newPaper(ctx) {
 			if (new Set(emails).size !== emails.length) {
 				throw new Error('an e-mail address is listed twice, or a co-author has your own address');
 			}
+			abstract.check();
 			const files = [data.get('manuscript'), data.get('anonymised')];
 			checkReadable(auto, files[0], ...(mustRead(ctx, auto, 'anonymised_manuscript') ? [files[1]] : []));
 			const [full, blind] = await Promise.all(files.map(readFile));
@@ -242,8 +245,8 @@ export async function newPaper(ctx) {
 			h('p', {class: 'prose', dir: 'auto'}, ctx.journal.about.guidelines)),
 		part('The paper',
 		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto'})),
-		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto'})),
-		kind.view, spoken.view),
+		// The section comes first: it settles what the abstract is asked to hold
+		kind.view, abstract.view, spoken.view),
 		part('Authors', me, rows, add),
 		part('Statements',
 			h('p', {class: 'muted'}, 'These are published with the article. Reviewers do not see them.'),
@@ -272,6 +275,7 @@ export async function newPaper(ctx) {
 	stated.refresh();
 	spoken.refresh();
 	refreshNames(form);
+	abstract.refresh();
 	return [h('h1', {}, 'New submission'), form];
 }
 
@@ -386,6 +390,18 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 	}}, kind.view, h('button', {type: 'submit', class: 'quiet'}, sections.length ? 'Save section and keywords' : 'Save keywords'));
 	classForm.addEventListener('input', (event) => event.target.name === 'keywords' && pledge?.follow(event.target.value));
 	const saveKind = () => ctx.store.rpc('classify', {p_submission: id, ...kind.read(classForm)});
+	// Kept apart from the section, but follows it
+	const abstract = abstractBoxes(sections, kind.choice, paper.abstract, {needed: false});
+	const saveAbstract = () => ctx.store.rpc('save_abstract', {p_submission: id, p_abstract: abstract.value()});
+	const abstractForm = h('form', {onsubmit: (event) => {
+		event.preventDefault();
+		ctx.attempt(async () => {
+			await saveAbstract();
+			abstractDraft.clear();
+		}, {done: 'Saved.'});
+	}}, abstract.view, h('button', {type: 'submit', class: 'quiet', formnovalidate: true}, 'Save abstract'));
+	const abstractDraft = ctx.keepDraft(abstractForm, `abstract.${paper.id}`);
+	abstract.refresh();
 	const key = `languages.${paper.id}`;
 	const spoken = languageFields(said, {kept: ctx.savedDraft(key).transLanguage?.length, note: READ_BY,
 		action: h('p', {}, h('button', {type: 'submit', class: 'quiet'}, 'Save language details'))});
@@ -402,7 +418,8 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 	};
 	// Sending saves what is in the boxes first, so nothing typed is left behind
 	const send = () => {
-		if (!classForm.reportValidity() || !languageForm.reportValidity() || !details.form.reportValidity()) return;
+		if (!classForm.reportValidity() || !abstractForm.reportValidity() || !languageForm.reportValidity()
+			|| !details.form.reportValidity()) return;
 		ctx.confirm(
 			`Send “${paper.title}” to the journal with these authors: ${authors.map((a) => a.full_name).join(', ')}?${
 				early?.wanted() ? ' You also ask to post it as a public preprint; an editor decides that.' : ''} You cannot change it after sending.`,
@@ -416,6 +433,9 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 				await early?.save();
 				await details.save();
 				await saveKind();
+				abstract.check();
+				await saveAbstract();
+				abstractDraft.clear();
 				await saveLanguages();
 				if (pledge) {
 					if (!details.ticked()) throw new Error('confirm the list before sending');
@@ -428,6 +448,8 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 	return h('section', {},
 		h('h2', {}, sections.length ? 'Section and keywords' : 'Keywords'),
 		classForm,
+		h('h2', {}, 'Abstract'),
+		abstractForm,
 		languageForm,
 		h('h2', {}, 'Authors'),
 		h('ul', {class: 'rows'}, authors.map((a) => h('li', {},
@@ -455,6 +477,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 	const spoken = languageFields(said, {kept: ctx.savedDraft(key).transLanguage?.length,
 		note: `${READ_BY} If you change the title or abstract, change these to match.`});
 	const details = detailFields(ctx, authors, statement, current, key);
+	const abstract = abstractBoxes(sections, kind.choice, paper.abstract);
 	// Who is suggested and opposed stays; a cover letter belongs to one version
 	const notes = noteFields(latestNotes(kept),
 		kept.find((n) => n.round === paper.round + 1)?.cover_letter, ctx.savedDraft(key));
@@ -464,6 +487,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 		const data = new FormData(form);
 		const chosen = kind.read(form);
 		ctx.attempt(async () => {
+			abstract.check();
 			const files = [data.get('manuscript'), data.get('anonymised')];
 			checkReadable(auto, files[0], ...(mustRead(ctx, auto, 'anonymised_manuscript') ? [files[1]] : []));
 			const [full, blind] = await Promise.all(files.map(readFile));
@@ -500,10 +524,10 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 		}, {stay: true});
 	}},
 		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto', value: paper.title})),
-		field('Abstract', h('textarea', {name: 'abstract', rows: 6, required: true, maxlength: 10000, dir: 'auto', value: paper.abstract})),
+		kind.view,
+		abstract.view,
 		field('Your reply to the editor and reviewers', h('textarea', {name: 'response', rows: 8, required: true, maxlength: 50000, dir: 'auto'}),
 			'Reviewers read this too, so leave out your names. Say what you changed.'),
-		kind.view,
 		spoken.view,
 		details.view,
 		field('Revised manuscript', fileInput('manuscript', mustRead(ctx, auto, 'manuscript')),
@@ -516,6 +540,7 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 	draft = ctx.keepDraft(form, key);
 	details.refresh(form);
 	spoken.refresh();
+	abstract.refresh();
 	return [h('h2', {}, 'Send your revised version'), form];
 }
 

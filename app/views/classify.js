@@ -20,6 +20,8 @@ export function classFields(sections, paper) {
 	}
 	const words = h('input', {name: 'keywords', maxlength: 900, dir: 'auto', value: paper?.keywords?.join(', ') ?? ''});
 	return {
+		/** The section box, where there are sections */
+		choice,
 		view: [choice && field('Section', choice), about,
 			field('Keywords (optional)', words, 'Up to ten, separated by commas.')],
 		/** What the boxes hold, as the arguments the database takes */

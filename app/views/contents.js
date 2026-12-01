@@ -3,17 +3,25 @@ import {h, field, empty} from '../ui.js';
 import {tabs} from './manage.js';
 import {issuesOf, issueName} from '../issues.js';
 import {coverSection} from './covers.js';
+import {ABSTRACT_FORMS, WORDS} from '../abstract.js';
 
 function sectionForm(ctx, section, count) {
 	const open = h('input', {type: 'checkbox', name: 'open'});
 	open.checked = section?.open ?? true;
 	const named = section ? `section ${section.name}` : 'new section';
+	const headings = h('select', {name: 'abstractForm'}, h('option', {value: ''}, 'No set headings'),
+		ABSTRACT_FORMS.map(([key, list]) => h('option', {value: key}, list.join(', '))));
+	headings.value = section?.abstract_form ?? '';
 	const form = h('form', {class: 'group', onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(form);
-		ctx.attempt(() => ctx.store.rpc('save_section', {p_journal: ctx.journal.id, p_section: section?.id ?? null,
-			p_name: data.get('name'), p_policy: data.get('policy'), p_position: Number(data.get('position')) || 0,
-			p_open: open.checked}), {done: 'Section saved.'});
+		ctx.attempt(async () => {
+			const saved = await ctx.store.rpc('save_section', {p_journal: ctx.journal.id, p_section: section?.id ?? null,
+				p_name: data.get('name'), p_policy: data.get('policy'), p_position: Number(data.get('position')) || 0,
+				p_open: open.checked});
+			await ctx.store.rpc('set_abstract_rules', {p_section: saved, p_form: headings.value,
+				p_words: Number(data.get('abstractWords')) || null});
+		}, {done: 'Section saved.'});
 	}},
 	h('div', {class: 'pair'},
 		field(`Name of ${named}`, h('input', {name: 'name', required: true, maxlength: 100, dir: 'auto', value: section?.name ?? ''})),
@@ -22,6 +30,10 @@ function sectionForm(ctx, section, count) {
 	field(`What belongs in it (${named})`,
 		h('textarea', {name: 'policy', rows: 2, maxlength: 5000, dir: 'auto', value: section?.policy ?? ''}),
 		'Authors see this when they choose a section.'),
+	h('div', {class: 'pair'},
+		field(`Abstract headings (${named})`, headings),
+		field(`Most words in the abstract, optional (${named})`, h('input', {name: 'abstractWords', type: 'number',
+			min: WORDS.least, max: WORDS.most, value: section?.abstract_words ?? ''}))),
 	h('label', {class: 'check'}, open, 'Takes new submissions'),
 	h('div', {class: 'actions'},
 		h('button', {type: 'submit', class: section ? 'quiet' : null}, section ? `Save ${named}` : 'Add section'),

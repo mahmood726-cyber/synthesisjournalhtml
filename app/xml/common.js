@@ -36,6 +36,7 @@ export function dateParts(value) {
 export const paragraphsOf = (text) => String(text ?? '').split(/\n\s*\n/).map(tidy).filter(Boolean);
 
 const LABELS = ['background', 'context', 'importance', 'aims?', 'objectives?', 'purpose', 'introduction',
+	'case presentation',
 	'design, setting,? and participants', 'design', 'setting', 'participants', 'patients', 'subjects',
 	'materials? and methods', 'methods? and (?:results|findings|analysis)', 'methods?', 'interventions?',
 	'exposures?', 'main outcomes? and measures', 'main outcome measures', 'main results', 'measurements',

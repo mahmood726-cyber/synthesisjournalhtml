@@ -19,7 +19,7 @@ only), and no AOSIS page found says how they apply to PMC.
 | Full-text JATS (1.1) per article, article number, ORCID, received and accepted dates | JATS 1.3; article numbers accepted as first page |
 | Compulsory "Ethical considerations" section: committee, number, consent, confidentiality, or why exempt | Asked at submission and revision; on the web page, print layout, EPUB and in the XML |
 | Back matter always: acknowledgements, competing interests, CRediT contributions, data availability, disclaimer; funding with grant numbers | All carried to the web page, print layout, EPUB and XML (acknowledgements are optional), except a disclaimer. The database refuses a new submission or revision without competing interests; older and imported articles may have none |
-| Structured abstract with set headings and a word limit per article type | Headings shown if typed; not asked or checked |
+| Structured abstract with set headings and a word limit per article type | A manager chooses them for each section; checked when a manuscript or revision is sent. Off until chosen, and not asked of imported work |
 | Double-blind review by two independent reviewers, stated | Standard policy wording |
 | Corrections as separate articles with their own DOI, linked | Notices take a DOI, pages or article number, authors and licence |
 | Copyright line naming the authors; CC BY 4.0 | One journal setting, copied into each article at publication; `{authors}` names its authors. Where an article records none (imported, or published before the setting), a manager records it once under "Indexing files" |

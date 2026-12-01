@@ -97,6 +97,12 @@ manager.
   review questions and e-mail wording; answers to review questions go to editors.
 - Only a manager imports published articles. Each is marked publicly as
   imported, needs a past publication date, and cannot be imported twice.
+- A manager may ask each section for an abstract under set headings (one of
+  three fixed sets, each recognised by the XML files) and of no more than 50 to
+  1000 words, headings not counted. Both are off until chosen. They are checked
+  when a draft is sent and with every revision, against the section the paper is
+  then in; imported work and versions already sent are left alone. Authors may
+  change a draft's abstract.
 - A version is sent only with its statements (ethics and consent, data, AI use,
   trial registration, funders, corresponding author, each author's CRediT roles,
   and at first a short checklist) and with every author's name in parts, or said
