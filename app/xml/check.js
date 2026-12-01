@@ -112,6 +112,8 @@ const NOTICE = {correction: 'corrected-article', retraction: 'retracted-article'
  * @param {Uint8Array|boolean|null} [facts.pdf]  the matching PDF, or whether there is one
  * @param {Map<string, Uint8Array>} [facts.figures]  image files by the name the XML calls them
  * @param {boolean} [facts.imagesLater]  the XML alone is being judged: image files are not looked for
+ * @param {Map<string, Uint8Array>} [facts.supplements]  the files of the supplementary
+ *   material by the name the XML calls them; not looked for with imagesLater
  * @returns {{level: 'must'|'should', message: string}[]}
  */
 export function pmcCheck(xml, facts = {}) {
@@ -239,6 +241,11 @@ export function pmcCheck(xml, facts = {}) {
 		}
 	}
 
+	for (const name of supplementNames(root)) {
+		must(SAFE_NAME.test(name), `The file name “${name}” has a space or one of ? % # / : in it, or is empty.`);
+		if (!facts.supplements?.get(name)?.length) must(facts.imagesLater, `The file ${name} has not been supplied.`);
+	}
+
 	const {pdf} = facts;
 	if (!pdf) should(false, 'There is no matching PDF.');
 	else if (pdf !== true) {
@@ -251,15 +258,22 @@ export function pmcCheck(xml, facts = {}) {
 	return found.filter((f, i) => found.findIndex((g) => g.message === f.message) === i);
 }
 
+/** The files the supplementary material points at */
+function supplementNames(root) {
+	return every(root, 'supplementary-material').flatMap((s) => every(s, 'media'))
+		.map((m) => m.attributes['xlink:href'] ?? '');
+}
+
 /**
  * One zip for one article: no folders, the XML and PDF sharing a name, and the
  * image files under the names the XML calls them.
  * @param {object} data journal, article, notice (for a notice's package), xml,
- *   pdf (bytes, or null), figures (Map of name in the XML to bytes)
+ *   pdf (bytes, or null), figures and supplements (Maps of name in the XML to bytes)
  * @returns {{name: string, bytes: Uint8Array, files: string[],
  *   problems: {level: 'must'|'should', message: string}[]}}
  */
-export function pmcPackage({journal, article, notice, xml, pdf = null, figures = new Map()}) {
+export function pmcPackage({journal, article, notice, xml, pdf = null, figures = new Map(),
+	supplements = new Map()}) {
 	const base = packageName(journal, article, notice);
 	const files = new Map([[`${base}.xml`, xml]]);
 	// Only a real PDF is put under a PDF's name
@@ -272,6 +286,12 @@ export function pmcPackage({journal, article, notice, xml, pdf = null, figures =
 		if (!SAFE_NAME.test(name) || files.has(name)) throw new Error(`“${name}” cannot be used as a file name`);
 		files.set(name, bytes);
 	}
+	for (const name of supplementNames(root)) {
+		const bytes = supplements.get(name);
+		if (!bytes?.length) continue;
+		if (!SAFE_NAME.test(name) || files.has(name)) throw new Error(`“${name}” cannot be used as a file name`);
+		files.set(name, bytes);
+	}
 	return {name: `${base}.zip`, bytes: zip(files), files: [...files.keys()],
-		problems: pmcCheck(xml, {pdf, figures})};
+		problems: pmcCheck(xml, {pdf, figures, supplements})};
 }

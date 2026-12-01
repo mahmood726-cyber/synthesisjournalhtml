@@ -4,6 +4,7 @@
 /** The tables app users may read, each with its key (a steady order for paging) */
 export const TABLES = {
 	announcements: ['id'],
+	appendices: ['id'],
 	article_collections: ['submission_id'],
 	article_notices: ['id'],
 	articles: ['submission_id'],
@@ -61,7 +62,7 @@ export const TABLES = {
 
 /** Columns holding a date or a time; the screens expect Date values */
 export const DATE_COLUMNS = new Set([
-	'accepted_at', 'accepted_on', 'agreed_at', 'answered_at', 'appealed_at', 'at', 'cancelled_at', 'changed_at',
+	'accepted_at', 'accepted_on', 'added_at', 'agreed_at', 'answered_at', 'appealed_at', 'at', 'cancelled_at', 'changed_at',
 	'checked_at', 'closed_at', 'closes_on', 'confirmed_at', 'content_at', 'created_at', 'decided_at', 'disputed_at',
 	'due_date', 'expired_at', 'first_posted_at', 'invited_at', 'joined_at', 'made_at', 'reminded_at', 'mail_since',
 	'posted_at', 'published_at', 'received_on', 'recorded_at', 'requested_at', 'saved_at', 'send_after', 'sent_at',

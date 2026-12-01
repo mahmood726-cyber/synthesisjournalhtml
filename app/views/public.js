@@ -10,6 +10,7 @@ import {TYPES} from './files.js';
 import {languagesView} from './languages.js';
 import {languageOf} from '../languages.js';
 import {save} from './manage.js';
+import {publishedAppendices} from './appendices.js';
 
 export async function journalHome(ctx) {
 	const {store, journal} = ctx;
@@ -119,6 +120,7 @@ export async function articlePage(ctx, id) {
 		article.keywords?.length > 0 && [h('h2', {}, 'Keywords'),
 			h('p', {class: 'prose', dir: 'auto'}, article.keywords.join(', '))],
 		languagesView(article, {published: true}),
+		publishedAppendices(ctx, article),
 		declarationsOf(article).map(({title, lines, link, email}) => [h('h2', {}, title),
 			lines.length > 0 && h('p', {class: 'prose', dir: 'auto'}, lines.join('\n')),
 			link && h('p', {}, h('a', {href: link.address, rel: 'noopener'}, link.text)),

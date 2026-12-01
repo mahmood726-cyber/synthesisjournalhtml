@@ -1,5 +1,6 @@
 import {h, field, due, day, isoDay, daysLeft, empty, statusMark, track, STATUS, RECOMMENDATION, dayFromNow, turn, goTo, step} from '../ui.js';
 import {fileList, addFile, ACCEPT} from './files.js';
+import {editorAppendices} from './appendices.js';
 import {classFields} from './classify.js';
 import {answerList} from './questions.js';
 import {discussion} from './discussion.js';
@@ -540,6 +541,7 @@ export async function editorPaper(ctx, id) {
 		ctx.roles.includes('manager') ? ctx.store.select('audit_log', {submission_id: id}) : [],
 		ctx.store.select('revisions', {submission_id: id}),
 	]);
+	const appendices = await ctx.store.select('appendices', {submission_id: id});
 	const checks = await editorChecks(ctx, paper);
 	const automatic = checks ? await ctx.store.select('automatic_invitations', {submission_id: id}) : [];
 	const rows = (list) => h('ul', {class: 'rows'}, list.map((a) => reviewerRow(ctx, paper, a,
@@ -663,6 +665,7 @@ export async function editorPaper(ctx, id) {
 	const particulars = [
 		h('section', {}, h('h2', {}, 'Files'),
 			fileList(ctx, files),
+			editorAppendices(ctx, paper, appendices),
 			canInvite && h('details', {}, h('summary', {}, 'Replace the copy reviewers see'),
 				field('New copy with names removed', cleaned),
 				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(

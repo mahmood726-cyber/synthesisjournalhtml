@@ -16,6 +16,7 @@ import {headLinks, structuredData, bibtex, cslJson} from './discover.js';
 import {declarationsHtml} from './statements.js';
 import {siteLook} from './site-looks.js';
 import {epubFiles, hasEpub, bookDate} from './epub.js';
+import {numbered, sizeOf} from './appendices.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all; one of them would break the news feed
@@ -241,6 +242,7 @@ function articlePage(journal, article, notices, base, links, place, v) {
 		...contentsOf(article.full_text, {words: fullWords}).map(([id, label]) =>
 			// A section's heading is the author's; the others are the page's own words
 			[id, escape(label), isSection(id) ? own : '']),
+		...(article.appendices?.length ? [['appendices', v.say('appendices')]] : []),
 		['declarations', v.say('declarations')], ['cite', v.say('howToCite')]];
 	const heading1 = v.record(article, v.words.code !== 'en');
 	// The sentences added at publication are English; the rest is as the authors wrote it
@@ -265,6 +267,7 @@ ${added.map((t) => `${translated(t)}\n`).join('')}${route(article, v)}
 ${article.keywords?.length ? `<h2 id="keywords">${v.say('keywords')}</h2><ul class="keywords">${article.keywords.map((word) => `<li${v.record(article)}>${escape(word)}</li>`).join('')}</ul>` : ''}
 ${articleBody(article.full_text, {escape, words: fullWords, own,
 	fileAddress: (name) => (article.figure_places?.[name] ? name : null)})}
+${appendicesHtml(article, v)}
 <h2 id="declarations">${v.say('declarations')}</h2>
 <dl class="declarations">${declarationsHtml(article, {heading: (id) => v.words.t(`declaration_${id}`),
 	attributes: `${stated} dir="auto"`})}</dl>
@@ -279,6 +282,16 @@ ${pager(v.say('moreInIssue'), place.before && [v.say('previousArticle'), `../../
 </article>
 </main>`;
 	return page({title: `${title} | ${journal.name}`, head, body, up: '../../', journal, links, v});
+}
+
+/** The files published beside the article, each under its number and title */
+function appendicesHtml(article, v) {
+	const one = (a) => `<li><a href="${a.file}">${v.say(a.kind === 'checklist' ? 'checklistName' : 'appendixName',
+		{number: String(a.number)})}</a>: <span${v.record(article)}>${escape(a.title)}</span> (${
+		[a.extension.toUpperCase(), sizeOf(a.bytes)].filter(Boolean).join(', ')})</li>`;
+	const list = numbered(article.appendices);
+	return list.length ? `<h2 id="appendices">${v.say('appendices')}</h2>\n<ul class="appendices">${
+		list.map(one).join('')}</ul>\n` : '';
 }
 
 /** Two ways on: back and forward. Each is [label, address, safe words for what is there, attributes] */
@@ -339,13 +352,15 @@ function epubFor(journal, article, notices, pictures = new Map()) {
 /**
  * @param {object} data journal, articles, notices, issues (their descriptions),
  *   files: Map of article id to bytes; figures: Map of article id to a Map of
- *   picture name to bytes; for site-presence.js: announcements, covers,
+ *   picture name to bytes; appendixFiles: the same for appendices, by the names
+ *   numbered() gives them; for site-presence.js: announcements, covers,
  *   coverFiles, memberships and the time it is now; and for site-preprints.js:
  *   preprints, preprintVersions and preprintFiles (Map of a version's id to bytes)
  * @param {string} base the address the site will live at, ending in "/"
  * @returns {Map<string, string|Uint8Array>} file name to contents
  */
 export function buildSite({journal, articles, notices, issues: notes = [], files, figures = new Map(),
+	appendixFiles = new Map(),
 	preprints = [], preprintVersions = [], preprintFiles = new Map(), ...more}, base) {
 	if (!/^https?:\/\/[^\s"<>]+\/$/.test(base)) {
 		throw new Error('give the full web address of the site, ending in /');
@@ -423,6 +438,11 @@ ${p.meta}</li>`;
 			const picture = figures.get(article.submission_id)?.get(name);
 			if (!picture) throw new Error(`a picture for "${article.title}" is missing`);
 			out.set(`${articlePath(article)}${name}`, picture);
+		}
+		for (const {file: name} of numbered(article.appendices)) {
+			const appendix = appendixFiles.get(article.submission_id)?.get(name);
+			if (!appendix) throw new Error(`an appendix of "${article.title}" is missing`);
+			out.set(`${articlePath(article)}${name}`, appendix);
 		}
 		if (hasEpub(article)) {
 			out.set(`${articlePath(article)}article.epub`,

@@ -3,7 +3,8 @@
 // what a visitor may read, and rebuilt after changes.
 import path from 'node:path';
 import {buildSite, articlePath} from '../app/site.js';
-import {TYPES as FILE_TYPES, IMAGE_TYPES} from '../app/filetype.js';
+import {TYPES as FILE_TYPES, IMAGE_TYPES, APPENDIX_TYPES} from '../app/filetype.js';
+import {numbered} from '../app/appendices.js';
 import {COVER_TYPES} from '../app/cover-image.js';
 import {readPresence} from '../app/presence.js';
 import {makeVerbs} from '../app/sql-verbs.js';
@@ -35,13 +36,16 @@ export function publicSite({data, store, base}) {
 		// The pictures of each article's figures, by the names its full text gives them
 		const figures = new Map(articles.map((a) => [a.submission_id,
 			new Map(Object.entries(a.figure_places ?? {}).map(([name, place]) => [name, {place}]))]));
+		const appendixFiles = new Map(articles.map((a) => [a.submission_id,
+			new Map(numbered(a.appendices).map((x) => [x.file, {place: x.place}]))]));
 		const own = await readPresence(select, journal.id);
 		const [preprints, preprintVersions] = await Promise.all([
 			select('preprints', {journal_id: journal.id}), select('preprint_versions')]);
 		const preprintFiles = new Map(preprintVersions.filter((v) => v.file_path)
 			.map((v) => [v.id, {place: v.file_path}]));
 		const coverFiles = new Map(own.covers.map((c) => [c.storage_path, {place: c.storage_path}]));
-		const pages = buildSite({journal, articles, notices, issues, files, figures, coverFiles, preprints,
+		const pages = buildSite({journal, articles, notices, issues, files, figures, appendixFiles,
+			coverFiles, preprints,
 			preprintVersions, preprintFiles, ...own}, base());
 		// Each lies beside its article's page
 		for (const article of articles) {
@@ -99,7 +103,7 @@ export function publicSite({data, store, base}) {
 			if (content.place) {
 				const picture = IMAGE_TYPES[extension.slice(1)] ?? COVER_TYPES[extension.slice(1)];
 				return {count, content: await store.download(null, content.place),
-					type: picture ?? FILE_TYPES[extension.slice(1)],
+					type: picture ?? FILE_TYPES[extension.slice(1)] ?? APPENDIX_TYPES[extension.slice(1)],
 					headers: {'Content-Security-Policy': POLICY,
 						// A PDF or a picture opens in the browser; anything else is saved
 						'Content-Disposition': picture || extension === '.pdf' ? 'inline' : 'attachment'}};

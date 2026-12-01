@@ -61,11 +61,13 @@ export async function openStore({PGlite, loadText, dataDir}) {
 			// A released preprint's file is public too
 			const published = await asUser(userId, `select 1 from public.articles where file_path = $1
 				or $1 in (select p.value from jsonb_each_text(figure_places) p)
+				or appendices @> jsonb_build_array(jsonb_build_object('place', $1::text))
 				union all select 1 from public.preprint_versions where file_path = $1`, [path]);
 			// Visitors have no file records to look in
 			const visible = covers.length ? covers : published.length || !userId ? published : await asUser(userId,
 				`select 1 from public.files where storage_path = $1
-				 union all select 1 from public.full_text_figures where storage_path = $1`, [path]);
+				 union all select 1 from public.full_text_figures where storage_path = $1
+				 union all select 1 from public.appendices where storage_path = $1`, [path]);
 			if (!visible.length) throw new Error('not allowed');
 			const {rows} = await db.query('select content from demo.files where path = $1', [path]);
 			if (!rows.length) throw new Error('the file is missing');

@@ -6,7 +6,8 @@ on:
     paths: ['app/deposit.js', 'app/xml/**', 'app/statements.js', 'app/languages.js', 'server/oai.mjs',
       'tests/deposit.test.mjs', 'tests/features.test.mjs', 'tests/xml.test.mjs', 'tests/crossref.test.mjs',
       'tests/editorial.test.mjs', 'tests/languages.test.mjs', 'app/preprints.js', 'tests/preprints.test.mjs',
-      'server/pmc-check.mjs', 'tests/pmc-check.test.mjs', '.github/workflows/deposit-schemas.yml']
+      'server/pmc-check.mjs', 'tests/pmc-check.test.mjs', 'app/appendices.js', 'tests/appendices.test.mjs',
+      '.github/workflows/deposit-schemas.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,6 +30,8 @@ jobs:
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/editorial.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/languages.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/preprints.test.mjs
+          XML_OUT="$RUNNER_TEMP/xml" node --test tests/appendices.test.mjs
+          test -s "$RUNNER_TEMP/xml/jats-full-appendices.xml"
       - name: Fetch the official schemas
         run: |
           cd "$RUNNER_TEMP"

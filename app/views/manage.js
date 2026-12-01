@@ -8,6 +8,7 @@ import {expertiseForm} from './finding.js';
 import {commitments} from './automation.js';
 import {SITE_LANGUAGES} from '../site-labels.js';
 import {languageOf} from '../languages.js';
+import {numbered} from '../appendices.js';
 
 const GROUPS = [
 	['Daily work', [['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
@@ -290,6 +291,12 @@ export async function journalPage(ctx) {
 			for (const [name, place] of Object.entries(a.figure_places ?? {})) own.set(name, await ctx.store.download(place));
 			figures.set(a.submission_id, own);
 		}
+		const appendixFiles = new Map();
+		for (const a of articles) {
+			const found = new Map();
+			for (const x of numbered(a.appendices)) found.set(x.file, await ctx.store.download(x.place));
+			appendixFiles.set(a.submission_id, found);
+		}
 		const own = await readPresence(ctx.store.select, journal.id);
 		const coverFiles = new Map();
 		for (const c of own.covers.filter((c) => c.stored)) {
@@ -301,7 +308,8 @@ export async function journalPage(ctx) {
 		for (const v of preprintVersions.filter((v) => v.file_path)) {
 			preprintFiles.set(v.id, await ctx.store.download(v.file_path));
 		}
-		const archive = zip(buildSite({journal, articles, notices, issues, files, figures, coverFiles, preprints,
+		const archive = zip(buildSite({journal, articles, notices, issues, files, figures, appendixFiles,
+			coverFiles, preprints,
 			preprintVersions, preprintFiles, ...own}, address()));
 		save(archive, 'application/zip', 'journal-website.zip');
 	}, {stay: true, done: 'Website file created.'});

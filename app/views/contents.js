@@ -4,6 +4,7 @@ import {tabs} from './manage.js';
 import {issuesOf, issueName} from '../issues.js';
 import {coverSection} from './covers.js';
 import {ABSTRACT_FORMS, WORDS} from '../abstract.js';
+import {CHECKLISTS} from '../appendices.js';
 
 function sectionForm(ctx, section, count) {
 	const open = h('input', {type: 'checkbox', name: 'open'});
@@ -12,6 +13,9 @@ function sectionForm(ctx, section, count) {
 	const headings = h('select', {name: 'abstractForm'}, h('option', {value: ''}, 'No set headings'),
 		ABSTRACT_FORMS.map(([key, list]) => h('option', {value: key}, list.join(', '))));
 	headings.value = section?.abstract_form ?? '';
+	const checklist = h('select', {name: 'checklist'}, h('option', {value: ''}, 'None asked'),
+		CHECKLISTS.map(([key, name, what]) => h('option', {value: key}, `${name} (${what})`)));
+	checklist.value = section?.checklist ?? '';
 	const form = h('form', {class: 'group', onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(form);
@@ -21,6 +25,7 @@ function sectionForm(ctx, section, count) {
 				p_open: open.checked});
 			await ctx.store.rpc('set_abstract_rules', {p_section: saved, p_form: headings.value,
 				p_words: Number(data.get('abstractWords')) || null});
+			await ctx.store.rpc('set_section_checklist', {p_section: saved, p_checklist: checklist.value});
 		}, {done: 'Section saved.'});
 	}},
 	h('div', {class: 'pair'},
@@ -34,6 +39,8 @@ function sectionForm(ctx, section, count) {
 		field(`Abstract headings (${named})`, headings),
 		field(`Most words in the abstract, optional (${named})`, h('input', {name: 'abstractWords', type: 'number',
 			min: WORDS.least, max: WORDS.most, value: section?.abstract_words ?? ''}))),
+	field(`Completed reporting checklist authors must attach (${named})`, checklist,
+		'Authors get it from the guideline’s own website and attach it with each version they send.'),
 	h('label', {class: 'check'}, open, 'Takes new submissions'),
 	h('div', {class: 'actions'},
 		h('button', {type: 'submit', class: section ? 'quiet' : null}, section ? `Save ${named}` : 'Add section'),

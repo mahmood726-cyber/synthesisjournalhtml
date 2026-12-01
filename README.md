@@ -18,6 +18,9 @@ Try it with invented people and papers.**
 - Statements asked at submission (ethics, data, AI use, trial registration,
   funders, CRediT roles), notes for the editor only, reviewer suggestions with
   reasons, manuscript numbers, decision letters and a desk check.
+- Appendices published with the article; per section, a structured abstract with
+  a word limit, and a required completed reporting checklist (CONSORT, PRISMA,
+  STROBE or CARE, filled in from the guideline's own website).
 - Sections, keywords, issues, a public website with Google Scholar tags, a news
   feed, citation files, OAI-PMH, DOAJ and Crossref files, reports and usage counts.
 - Import of published articles from OJS 3.3 to 3.5.

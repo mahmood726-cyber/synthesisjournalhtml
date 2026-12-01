@@ -10,6 +10,7 @@ import {COLOURS, COVERS, colourOf, coverOf} from '../site-theme.js';
 import {issuesOf, issueSlug} from '../issues.js';
 import {COVER_TYPES} from '../cover-image.js';
 import {face} from './public-presence.js';
+import {numbered} from '../appendices.js';
 
 // An address that leads nowhere: the preview fetches nothing from it
 const BASE = 'https://preview.invalid/';
@@ -41,6 +42,8 @@ async function records(ctx) {
 			files: new Map(articles.filter((a) => a.file_path).map((a) => [a.submission_id, none])),
 			figures: new Map(articles.map((a) => [a.submission_id,
 				new Map(Object.entries(a.figure_places ?? {}).map(([name, place]) => [name, {place}]))])),
+			appendixFiles: new Map(articles.map((a) => [a.submission_id,
+				new Map(numbered(a.appendices).map((x) => [x.file, none]))])),
 			coverFiles: new Map(own.covers.map((c) => [c.storage_path, {place: c.storage_path}])),
 			preprintFiles: new Map(preprintVersions.filter((v) => v.file_path).map((v) => [v.id, none]))},
 	};

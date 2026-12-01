@@ -1,5 +1,6 @@
 import {h, field, due, day, empty, goTo, step, daysLeft, RECOMMENDATION} from '../ui.js';
 import {fileList} from './files.js';
+import {appendixList} from './appendices.js';
 import {questionFields, answerList} from './questions.js';
 import {expertiseForm} from './finding.js';
 import {languagesFor, languagesView} from './languages.js';
@@ -129,6 +130,8 @@ export async function reviewOne(ctx, id) {
 	if (!a?.paper) return [h('h1', {}, 'Review not available'), h('a', {href: '#/reviews'}, 'Back to your reviews')];
 	const files = await ctx.store.select('files', {submission_id: a.submission_id});
 	const [mine] = await ctx.store.select('reviews', {assignment_id: id});
+	// Only those this reviewer may open: the database settles which
+	const appendices = await ctx.store.select('appendices', {submission_id: a.submission_id});
 	const replies = await ctx.store.select('revisions', {submission_id: a.submission_id});
 	const hidden = ctx.journal.review_model === 'double_anonymous';
 	const asked = questionFields(await ctx.store.select('review_questions', {journal_id: ctx.journal.id}));
@@ -194,7 +197,8 @@ export async function reviewOne(ctx, id) {
 		h('div', {class: 'layout'}, h('div', {}, work),
 			h('aside', {class: 'side', 'aria-label': 'Files and conflicts'},
 				['accepted', 'submitted'].includes(a.status)
-					&& h('section', {}, h('h2', {}, 'Files'), fileList(ctx, files)),
+					&& h('section', {}, h('h2', {}, 'Files'), fileList(ctx, files),
+						appendixList(ctx, appendices.filter((x) => x.stored))),
 				a.status !== 'declined' && a.status !== 'recused' && h('p', {class: 'danger-zone'},
 					h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
 						`Declare a conflict of interest for “${a.paper.title}”? You will lose access to it, and this cannot be undone.`,

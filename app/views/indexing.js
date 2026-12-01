@@ -3,7 +3,7 @@
 import {h, field, empty, day} from '../ui.js';
 import {tabs, save} from './manage.js';
 import {issuesOf, issueName, issueSlug} from '../issues.js';
-import {jatsArticle, jatsNotice, figuresOf} from '../xml/jats.js';
+import {jatsArticle, jatsNotice, figuresOf, supplementsOf} from '../xml/jats.js';
 import {pubmedSet} from '../xml/pubmed.js';
 import {pmcCheck, pmcPackage, packageName} from '../xml/check.js';
 import {noticeHolder} from '../xml/common.js';
@@ -106,8 +106,11 @@ export async function indexingPage(ctx) {
 	function offer(name, make, facts, pdfOf, notice, article) {
 		const result = h('div', {});
 		const first = make();
-		result.replaceChildren(...report(pmcCheck(first.xml, {...facts, figures: first.figures}), first.problems)
-			.filter(Boolean));
+		// Appendices are fetched only when the package is made, so are taken as present
+		const attached = notice ? [] : supplementsOf(journal, article);
+		const supplements = new Map(attached.map((a) => [a.name, new Uint8Array(1)]));
+		result.replaceChildren(...report(pmcCheck(first.xml, {...facts, figures: first.figures, supplements}),
+			first.problems).filter(Boolean));
 		const xml = () => ctx.attempt(async () => {
 			const made = make();
 			save(made.xml, 'application/xml', `${made.base}.xml`);
@@ -115,7 +118,10 @@ export async function indexingPage(ctx) {
 		const pack = () => ctx.attempt(async () => {
 			const made = make();
 			const pdf = pdfOf ? await ctx.store.download(pdfOf) : null;
-			const done = pmcPackage({journal, article, notice, xml: made.xml, pdf, figures: made.figures});
+			const fetched = new Map(await Promise.all(attached.map(async (a) =>
+				[a.name, await ctx.store.download(a.place)])));
+			const done = pmcPackage({journal, article, notice, xml: made.xml, pdf, figures: made.figures,
+				supplements: fetched});
 			save(done.bytes, 'application/zip', done.name);
 			result.replaceChildren(h('p', {}, `In the package: ${done.files.join(', ')}.`),
 				...report(done.problems, made.problems).filter(Boolean));

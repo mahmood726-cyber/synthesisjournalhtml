@@ -103,6 +103,20 @@ manager.
   when a draft is sent and with every revision, against the section the paper is
   then in; imported work and versions already sent are left alone. Authors may
   change a draft's abstract.
+- Appendices: up to ten files of up to 5 MB each (PDF, Word, Excel, CSV, text,
+  PNG, JPEG) belong to one version, beside the manuscript. Its authors add and
+  remove them while it is a draft or being revised, and an editor while it is
+  accepted and unpublished; a revision carries none over. Under double-anonymous
+  review a reviewer sees one only after an editor has released it, since nothing
+  checks it for names; otherwise a reviewer who accepted sees them. Publication
+  lists all of the accepted version's, and anyone may then open them. They are on
+  the public pages, in the article XML as supplementary material and in the
+  PubMed Central package. A proof names them, and an approval covers their
+  contents. The EPUB and the print layout do not list them.
+- A manager may have a section require a completed reporting checklist (CONSORT,
+  PRISMA, STROBE or CARE), attached as an appendix to every version sent. The
+  program holds none of their wording: authors get each from the guideline's own
+  website. Whether it is filled in, or filled in truthfully, is not checked.
 - A version is sent only with its statements (ethics and consent, data, AI use,
   trial registration, funders, corresponding author, each author's CRediT roles,
   and at first a short checklist) and with every author's name in parts, or said

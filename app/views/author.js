@@ -3,6 +3,7 @@ import {fileList, addFile, readFile, KIND, ACCEPT} from './files.js';
 import {assistantSection} from './assistant.js';
 import {classFields} from './classify.js';
 import {abstractBoxes} from './abstract.js';
+import {newAppendices, addAppendix, appendixList, appendixPanel} from './appendices.js';
 import {discussion} from './discussion.js';
 import {languageFields, languagesFor, languagesView} from './languages.js';
 import {noteFields, latestNotes, notesView} from './notes.js';
@@ -117,6 +118,7 @@ export async function newPaper(ctx) {
 	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 	const kind = classFields(sections.filter((x) => x.open));
 	const abstract = abstractBoxes(sections, kind.choice);
+	const attached = newAppendices(ctx, sections, kind.choice);
 	const spoken = languageFields(null, {kept: ctx.savedDraft('new-submission').transLanguage?.length, note: READ_BY});
 	const rows = h('div', {class: 'coauthors'});
 	let draft;
@@ -184,6 +186,7 @@ export async function newPaper(ctx) {
 			if (same(full.bytes, blind.bytes)) {
 				throw new Error('the two files are identical; the second must have all names removed');
 			}
+			const appendices = await attached.read();
 			const promise = pledge?.read();
 			const boxes = [me, ...rows.children];
 			const people = boxes.map((box, i) => ({
@@ -228,6 +231,7 @@ export async function newPaper(ctx) {
 					}
 					await addFile(ctx.store, id, 'manuscript', files[0]);
 					await addFile(ctx.store, id, 'anonymised_manuscript', files[1]);
+					for (const one of appendices) await addAppendix(ctx.store, id, one);
 					if (promise) await ctx.store.rpc('pledge_review', {p_submission: id, ...promise});
 					await ctx.store.rpc('submit_submission', {p_submission: id});
 				} catch (error) {
@@ -255,12 +259,15 @@ export async function newPaper(ctx) {
 		field('Manuscript', fileInput('manuscript', mustRead(ctx, auto, 'manuscript')), hintFor(ctx, auto, 'manuscript')),
 		field('Manuscript with names removed', fileInput('anonymised', mustRead(ctx, auto, 'anonymised_manuscript')),
 			hintFor(ctx, auto, 'anonymised_manuscript'))),
+		part('Appendices', attached.view),
 		part('For the editor (optional)', notes.view),
 		early && part('Preprint (optional)', early.view),
 		part('Before you send', checklist.view),
 		h('button', {type: 'submit'}, 'Check and submit'));
 	const earlier = ctx.savedDraft('new-submission').coName?.length ?? 0;
 	for (let i = 0; i < earlier; i++) addRow();
+	// A reload keeps the titles typed; the files have to be chosen again
+	for (let i = ctx.savedDraft('new-submission').appendixTitle?.length ?? 0; i > 0; i--) attached.add();
 	draft = ctx.keepDraft(form, 'new-submission');
 	if (pledge) {
 		if (ctx.savedDraft('new-submission').subjects?.[0]) pledge.keep();
@@ -276,6 +283,7 @@ export async function newPaper(ctx) {
 	spoken.refresh();
 	refreshNames(form);
 	abstract.refresh();
+	attached.refresh();
 	return [h('h1', {}, 'New submission'), form];
 }
 
@@ -357,7 +365,7 @@ function detailsForm(ctx, paper, authors, statement, current, kept, promise = {}
 }
 
 function draftEditor(ctx, paper, authors, files, statement, sections, current, kept, said, records,
-	{auto, promised} = {}) {
+	{auto, promised, appendices = []} = {}) {
 	const id = paper.id;
 	const early = preparedChoice(ctx, paper, records, paper.round);
 	const upload = (kind, hint) => {
@@ -463,6 +471,8 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 		fileList(ctx, files),
 		upload('manuscript', hintFor(ctx, auto, 'manuscript')),
 		upload('anonymised_manuscript', hintFor(ctx, auto, 'anonymised_manuscript')),
+		appendixPanel(ctx, paper, paper.round, appendices,
+			sections.find((x) => x.id === paper.section_id)?.checklist),
 		assistantSection(ctx, {paper, authors, files, stated: current}),
 		early && [h('h2', {}, 'Preprint (optional)'), early.view],
 		h('h2', {}, 'Send it'),
@@ -562,9 +572,11 @@ export async function authorPaper(ctx, id) {
 		ctx.store.select('declarations', {submission_id: id}),
 		ctx.store.select('editor_notes', {submission_id: id}),
 	]);
+	const appendices = await ctx.store.select('appendices', {submission_id: id});
 	authors.sort((a, b) => a.position - b.position);
 	const draft = paper.status === 'draft';
 	const records = await preprintRecords(ctx, id);
+	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 
 	const revising = paper.status === 'revisions_requested';
 	const proofs = await ctx.store.select('proofs', {submission_id: id});
@@ -600,10 +612,9 @@ export async function authorPaper(ctx, id) {
 		? `Manuscript ${paper.manuscript_number}` : `Reference ${paper.id.slice(0, 8)}`}.`);
 	if (draft) {
 		return [top, reference, h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
-			draftEditor(ctx, paper, authors, files, statement,
-				await ctx.store.select('sections', {journal_id: ctx.journal.id}),
+			draftEditor(ctx, paper, authors, files, statement, sections,
 				statementsFor(declared, paper.round), kept, languagesFor(languages, paper.round), records,
-				{auto, promised: auto?.auto_invite
+				{auto, appendices, promised: auto?.auto_invite
 					&& (await ctx.store.select('review_pledges', {submission_id: id, user_id: ctx.person.id})).length > 0})];
 	}
 	// The report is shown once, with the checks, and not again as a letter
@@ -629,10 +640,13 @@ export async function authorPaper(ctx, id) {
 				h('p', {class: 'prose', dir: 'auto'}, f.body))),
 		// What to change comes first; the form to send it follows
 		// Starts from what was saved for the new version, or what went with the last
-		revising && h('div', {id: 'revise'}, revisionForm(ctx, paper, authors, statement,
-			await ctx.store.select('sections', {journal_id: ctx.journal.id}), statementsFor(declared), kept,
-			// What was saved for the new version, or what went with the last
-			languagesFor(languages), records, {auto, checks})),
+		revising && h('div', {id: 'revise'},
+			// Added first: each file is saved at once, apart from the form below
+			appendixPanel(ctx, paper, paper.round + 1, appendices,
+				sections.find((x) => x.id === paper.section_id)?.checklist),
+			revisionForm(ctx, paper, authors, statement, sections, statementsFor(declared), kept,
+				// What was saved for the new version, or what went with the last
+				languagesFor(languages), records, {auto, checks})),
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
@@ -641,7 +655,9 @@ export async function authorPaper(ctx, id) {
 	return [top,
 		h('div', {class: 'layout'}, h('div', {}, work),
 			h('aside', {class: 'side', 'aria-label': 'Files and details'},
-				h('section', {}, h('h2', {}, 'Files'), fileList(ctx, files)),
+				h('section', {}, h('h2', {}, 'Files'), fileList(ctx, files),
+					// Those of a version being prepared are listed with the revision form
+					appendixList(ctx, appendices.filter((x) => x.round <= paper.round))),
 				h('section', {}, reference),
 				WITHDRAWABLE.includes(paper.status) && h('p', {class: 'danger-zone'},
 					h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(

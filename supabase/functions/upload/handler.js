@@ -1,7 +1,7 @@
 // The only way into the file store. It asks the database, with the person's own
 // sign-in, whether they may fill this place; checks what arrived; stores it; and
 // records its size and fingerprint. Plain JavaScript so the tests can run it.
-import {TYPES, IMAGE_TYPES, MAX_STORED_BYTES, looksLike} from '../../../app/filetype.js';
+import {TYPES, IMAGE_TYPES, APPENDIX_TYPES, MAX_STORED_BYTES, looksLike} from '../../../app/filetype.js';
 import {COVER_TYPES, coverSlot, coverRefusal} from '../../../app/cover-image.js';
 
 const PATH = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -96,7 +96,8 @@ export function createHandler({url, secretKey, fetch = globalThis.fetch, log = c
 
 		// Never overwrites: a second arrival at the same place is refused
 		const stored = await fetch(`${url}/storage/v1/object/${BUCKET}/${path}`, {method: 'POST',
-			headers: {...service, 'Content-Type': cover ? COVER_TYPES[cover] : TYPES[extension] ?? IMAGE_TYPES[extension],
+			headers: {...service, 'Content-Type': cover ? COVER_TYPES[cover] : TYPES[extension] ?? IMAGE_TYPES[extension]
+					?? APPENDIX_TYPES[extension],
 				'x-upsert': 'false'},
 			body: bytes});
 		if (!stored.ok) {

@@ -9,6 +9,7 @@ import {save} from './manage.js';
 import {TYPES} from './files.js';
 import {languagesView} from './languages.js';
 import {languageOf} from '../languages.js';
+import {appendixNames} from './appendices.js';
 
 const NOT_PART = 'Volume, issue, page numbers, DOI and publication date are added at publication and are not part of a proof.';
 
@@ -234,6 +235,7 @@ export async function proofPage(ctx, id, side) {
 			latest.file_path && h('button', {type: 'button', class: 'quiet', onclick: download},
 				`Download the file readers will get (${latest.file_extension.toUpperCase()})`)),
 		webProof(article, files),
+		appendixNames(article),
 		mine && open && !latest.answer && answerForm(ctx, paper, latest, current),
 		history(earlier),
 	];

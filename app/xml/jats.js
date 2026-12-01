@@ -6,6 +6,8 @@ import {escape, tidy, element, holding, dateParts, paragraphsOf, abstractParts, 
 	nameParts, doiOf, orcidOf, issnOf, publisherOf, kindOf, licenceOf, packageName, SAY} from './common.js';
 import {rolesOf, creditAddress, CREDIT_VOCABULARY, trialAddress} from '../statements.js';
 import {languageOf, translationsOf} from '../languages.js';
+import {numbered, appendixName} from '../appendices.js';
+import {APPENDIX_TYPES} from '../filetype.js';
 
 export const PUBLIC_ID = '-//NLM//DTD JATS (Z39.96) Journal Publishing DTD v1.3 20210610//EN';
 const DOCTYPE = `<!DOCTYPE article PUBLIC "${PUBLIC_ID}" "JATS-journalpublishing1-3.dtd">`;
@@ -385,6 +387,23 @@ function whole({type, front, body, back, language}) {
 	return `<?xml version="1.0" encoding="UTF-8"?>\n${DOCTYPE}\n${root}\n`;
 }
 
+/** An article's appendices, each with the name its file goes by beside the XML */
+export const supplementsOf = (journal, article) => numbered(article.appendices)
+	.map((a, i) => ({...a, name: `${packageName(journal, article)}-s${String(i + 1).padStart(3, '0')}.${a.extension}`}));
+
+/** The appendices as supplementary material, each pointing at its file */
+function supplementXml(journal, article) {
+	const found = supplementsOf(journal, article);
+	return found.length ? block('sec', [element('title', 'Supplementary material'), found.map((a) => {
+		const [type, subtype] = APPENDIX_TYPES[a.extension].split('/');
+		return block('supplementary-material', [
+			element('label', appendixName(a)),
+			block('caption', [element('p', escape(tidy(a.title)))]),
+			element('media', '', {mimetype: type, 'mime-subtype': subtype, 'xlink:href': a.name}),
+		], {id: `supp-${a.kind}-${a.number}`, 'content-type': 'local-data'});
+	})], {'sec-type': 'supplementary-material'}) : '';
+}
+
 /** The tables and figures of a full text that need image files */
 export const figuresOf = (fullText) => (fullText?.sections ?? [])
 	.flatMap((s) => s.blocks ?? []).filter((b) => b.type === 'figure' && ID.test(b.id ?? ''));
@@ -457,6 +476,7 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 		statementXml('ethics-statement', 'Ethics approval and consent', article.ethics_statement),
 		statementXml('ai-statement', 'Use of artificial intelligence', article.ai_use),
 		statementXml('trial-registration', 'Trial registration', article.trial?.statement),
+		supplementXml(journal, article),
 		competing.length && block('fn-group', [block('fn', competing, {'fn-type': 'coi-statement', id: 'fn-coi'})]),
 		text.refList,
 	]);
