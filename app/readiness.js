@@ -3,6 +3,7 @@
 // is missing. It cannot say that a journal will be accepted: reviewers judge
 // quality, and several requirements cannot be seen from here.
 import {policiesOf, adoptedOn, boardOf, NEEDED} from './policies.js';
+import {licenceOf} from './xml/common.js';
 
 const YEAR = 365.25 * 86400000;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -57,10 +58,11 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 			published.length ? `${good} of ${published.length}. ${good < published.length ? advice : ''}`.trim() : 'Nothing published yet.');
 	};
 	share('Full text held for XML', 'must', (a) => Boolean(a.full_text),
-		'PubMed Central needs each article’s full text; add it from the manuscript’s page.');
+		'PubMed Central needs each article’s full text. Add it from the manuscript’s page before publishing: a published article cannot be given it afterwards.');
 	share('A PDF', 'should', (a) => a.file_extension === 'pdf', 'Publish a PDF with each article.');
 	share('Abstract', 'should', (a) => Boolean(a.abstract?.trim()), 'Add the missing abstracts.');
-	share('A licence', 'must', (a) => Boolean(a.licence), 'State the licence of every article.');
+	share('A licence with a version and an address', 'must', (a) => Boolean(licenceOf(a.licence).url),
+		'Each article states its licence in full, such as CC BY 4.0, so that its address is known.');
 	share('Competing interests statement', 'must', (a) => Boolean(a.competing_interests?.trim()),
 		'Each article states them, or that there are none.');
 	share('Funding statement', 'must', (a) => Boolean(a.funding?.trim()),

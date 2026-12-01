@@ -15,6 +15,7 @@ import {tabs} from './manage.js';
 import {languageFields, languagesFor, languagesView} from './languages.js';
 import {newest, proofNeed, proofStep, proofSection, waiting as proofWaiting} from './proofs.js';
 import {preprintRecords, editorPreprint, appealStanding} from './preprints.js';
+import {publishingGaps} from '../xml/check.js';
 import {automationOn, editorChecks, ofRound, stateMark, serviceProblems, GAP_SHORT} from './automation.js';
 
 const PAGE = 50;
@@ -338,13 +339,35 @@ function classification(ctx, paper, sections) {
 	return form;
 }
 
-function publishForm(ctx, paper, files, fullText, rules, proofStatus) {
+function publishForm(ctx, paper, files, fullText, rules, proofStatus, preview = null) {
 	const automatic = Boolean(rules?.on_publication);
 	// Only the full text made from the version being published goes out with it
 	const saved = fullText && fullText.round === paper.round;
 	let draft;
 	const ready = files.find((f) => f.kind === 'published');
 	const file = h('input', {type: 'file', accept: ACCEPT});
+	/** What PubMed Central would still need, with what is typed below taken as it stands */
+	const missing = () => {
+		if (!preview) return [];
+		const typed = Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, String(value).trim() || null]));
+		const {volume, issue, first_page: firstPage, last_page: lastPage, doi, licence} = typed;
+		return publishingGaps({journal: ctx.journal, hasPdf: ready?.extension === 'pdf',
+			article: {...preview, volume, issue, first_page: firstPage, last_page: lastPage, doi, licence}});
+	};
+	const gaps = h('div', {class: 'gaps', role: 'status', 'aria-live': 'polite'});
+	const showGaps = () => {
+		let found;
+		try {
+			found = missing();
+		} catch {
+			found = null;
+		}
+		gaps.replaceChildren(...(found === null || !preview ? []
+			: found.length ? [h('p', {class: 'late'}, `Not ready for PubMed Central: ${found.length} required ${found.length === 1 ? 'item is' : 'items are'} missing. They cannot be added after publication.`),
+				h('ul', {}, found.map((words) => h('li', {dir: 'auto'}, words))),
+				h('p', {class: 'muted'}, 'Add the full text with the link above, and fill in the volume, pages and licence here. What belongs to the whole journal (ISSN, publisher, copyright holder) is set under “Journal and website”. A journal that does not apply to PubMed Central may publish as it is.')]
+			: [h('p', {class: 'note'}, 'PubMed Central: nothing required is missing from this article.')]));
+	};
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		const details = Object.fromEntries(new FormData(form));
@@ -354,6 +377,7 @@ function publishForm(ctx, paper, files, fullText, rules, proofStatus) {
 			}, {stay: true});
 			return;
 		}
+		const lacking = missing();
 		const summary = [`Publish \u201c${paper.title}\u201d?`,
 			`File: the uploaded ${ready.extension.toUpperCase()}${ready.extension === 'pdf' ? '' : ' (Google Scholar reads PDF only)'}.`,
 			`Volume ${details.volume || 'none'}, issue ${details.issue || 'none'}, pages ${details.first_page || '?'} to ${details.last_page || '?'}.`,
@@ -361,7 +385,8 @@ function publishForm(ctx, paper, files, fullText, rules, proofStatus) {
 			saved ? 'The saved full text is published with it.' : 'No full text is saved.',
 			proofStatus.approved ? `The authors approved proof ${proofStatus.number}.`
 				: 'The authors have not approved a proof of it as it stands; your reason is recorded.',
-			'These cannot be changed afterwards, except by a public correction.'].join(' ');
+			lacking.length ? `Not ready for PubMed Central: ${lacking.join(' ')} None of this can be added afterwards.` : '',
+			'These cannot be changed afterwards, except by a public correction.'].filter(Boolean).join(' ');
 		ctx.confirm(summary, 'Publish article', () => ctx.attempt(() => ctx.store.rpc('publish',
 			{p_submission: paper.id, p_expected_version: paper.version, p_details: JSON.stringify(details)}),
 		{done: 'Published. Download the website again and upload it to your host.', draft}));
@@ -381,9 +406,12 @@ function publishForm(ctx, paper, files, fullText, rules, proofStatus) {
 		proofStatus.approved
 			? `Leave empty: the authors approved proof ${proofStatus.number}. If you change the licence, that approval no longer covers the article and a reason is needed.`
 			: 'Needed because the authors have not approved a proof of the article as it now stands. Recorded in the decision record.'),
+		gaps,
 		h('button', {type: 'submit', disabled: !ready}, 'Publish article'));
 	// Kept while a file is uploaded or the page is redrawn
 	draft = ctx.keepDraft(form, `publish.${paper.id}`);
+	form.addEventListener('input', showGaps);
+	showGaps();
 	return h('section', {},
 		h('h2', {}, 'Publish'),
 		h('p', {}, h('a', {href: `#/editor/${paper.id}/fulltext`}, 'Full text and PDF layout'), ' ',
@@ -542,6 +570,8 @@ export async function editorPaper(ctx, id) {
 		ctx.store.select('revisions', {submission_id: id}),
 	]);
 	const appendices = await ctx.store.select('appendices', {submission_id: id});
+	// The article as publication would make it, to say what PubMed Central would still need
+	const preview = paper.shown === 'accepted' ? await ctx.store.rpc('article_preview', {p_submission: id}).catch(() => null) : null;
 	const checks = await editorChecks(ctx, paper);
 	const automatic = checks ? await ctx.store.select('automatic_invitations', {submission_id: id}) : [];
 	const rows = (list) => h('ul', {class: 'rows'}, list.map((a) => reviewerRow(ctx, paper, a,
@@ -647,7 +677,7 @@ export async function editorPaper(ctx, id) {
 			&& [heading('Close this manuscript'), decisionForm(ctx, paper, received, templates)],
 		paper.shown === 'accepted' && proofSection(ctx, paper, proofs, proofStatus, authors),
 		paper.shown === 'accepted' && h('div', {id: 'publish'},
-			publishForm(ctx, paper, files, fullText, doiRules, proofStatus)),
+			publishForm(ctx, paper, files, fullText, doiRules, proofStatus, preview)),
 		paper.shown === 'published' && proofs.length > 0
 			&& h('p', {}, h('a', {href: `#/editor/${id}/proof`}, 'See the proofs sent to the authors')),
 		paper.shown === 'published' && noticeForm(ctx, paper, notices, article, doiRules),

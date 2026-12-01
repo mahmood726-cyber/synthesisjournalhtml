@@ -170,6 +170,10 @@ test('once published, anyone downloads them from the article page and the plain 
 	await manager.locator('#yes').click();
 	await message(manager, 'Decision recorded.');
 	await manager.getByRole('heading', {name: 'Appendices (optional)'}).waitFor();
+	// Before publishing for good, the editor is told what PubMed Central would still need
+	await manager.getByText(/Not ready for PubMed Central: \d+ required items? (is|are) missing/).waitFor();
+	await manager.getByLabel('Volume (optional)').fill('1');
+	await shot(manager, '4-publish');
 	// The file readers download, and publication, as the publishing form does them
 	const place = await owner.store.rpc('add_file', {p_submission: paper.id, p_kind: 'published', p_extension: 'pdf'});
 	await owner.store.upload(place, new TextEncoder().encode('%PDF-1.7 invented article'));

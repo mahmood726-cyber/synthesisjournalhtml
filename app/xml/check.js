@@ -3,7 +3,7 @@
 // files the way it asks for them. This is not validation against the DTD, and
 // passing it does not mean PubMed Central will accept anything.
 import {zip} from '../site.js';
-import {PUBLIC_ID} from './jats.js';
+import {PUBLIC_ID, jatsArticle, figuresOf} from './jats.js';
 import {packageName, SAY} from './common.js';
 
 export {packageName};
@@ -256,6 +256,20 @@ export function pmcCheck(xml, facts = {}) {
 		}
 	}
 	return found.filter((f, i) => found.findIndex((g) => g.message === f.message) === i);
+}
+
+/**
+ * What PubMed Central would still require of an article as it stands, before it is
+ * published: the record it would have, with its full text and statements. These
+ * cannot be added afterwards, so they are said while there is time.
+ * @param {object} data journal, article (the record publication would make), hasPdf
+ * @returns {string[]} one plain sentence for each required item
+ */
+export function publishingGaps({journal, article, hasPdf = false}) {
+	const graphics = new Map(figuresOf(article.full_text).map((figure) => [figure.id, 'tif']));
+	const {xml} = jatsArticle({journal, article: {...article, published_at: article.published_at ?? new Date()}, graphics});
+	return pmcCheck(xml, {pdf: hasPdf ? true : null, imagesLater: true}).filter((p) => p.level === 'must')
+		.map((p) => p.message);
 }
 
 /** The files the supplementary material points at */
