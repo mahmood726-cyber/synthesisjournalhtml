@@ -17,6 +17,37 @@ const SHARE = /(\d{1,7})\s?(?:\/|\bof\b|out of)\s?(\d{1,7})\s?\(\s?(\d{1,3}(?:[.
 const RATIO = /\b(?:a?(?:OR|RR|HR|IRR)|odds ratio|risk ratio|hazard ratio|rate ratio|relative risk)\b[\s:=,]{0,4}(\d{1,4}(?:[.·]\d{1,4})?)\s?[([;,]\s?95\s?% (?:CI|confidence interval)[\s:=,]{0,4}(\d{1,4}(?:[.·]\d{1,4})?)\s?(?:to|[-–—,])\s?(\d{1,4}(?:[.·]\d{1,4})?)(?:[^.\n]{0,30}?\bp\s?([<=>≤])\s?(0?[.·]\d{1,8}))?/gi;
 
 /**
+ * “Of 212, 61 were walkers and 158 were non-walkers”: two groups, the second of
+ * them the opposite of the first, must add up to the whole. Read only where the
+ * second says so (“non-…”, “not”, or the other sex), so that a list of
+ * overlapping or partial groups is not taken for a split.
+ */
+const SPLIT = /\b[Oo]f (?:(these|those|them|whom)|(?:the |all )?(\d{1,3}(?:,\d{3})+|\d{1,7})(?: [\p{L}-]{2,20}){0,3}),? (\d{1,3}(?:,\d{3})+|\d{1,7}) (?:were|was|had|have|did) (?:([\p{L}-]{2,30})\b)?[^.;]{0,60}?,? and (\d{1,3}(?:,\d{3})+|\d{1,7})(?: (?:were|was|had|have|did))? (non-?[\p{L}]{2,30}|not\b|women\b|female\b|men\b|male\b)/gu;
+const OTHER = {men: 'women', women: 'men', male: 'female', female: 'male'};
+const COUNT = /(?<![\p{L}\p{N}.])(?:\d{1,3}(?:,\d{3})+|\d{1,7})(?![\p{L}\p{N}%]|[.,]\d)/gu;
+
+function splits(source, add) {
+	let checked = 0;
+	for (const m of source.matchAll(SPLIT)) {
+		const [, , stated, one, word, other, second] = m;
+		// A sex is the opposite only of the other sex
+		if (Object.hasOwn(OTHER, second) && OTHER[second] !== word) continue;
+		let whole = stated;
+		if (!whole) {
+			// “Of these”: the last number of the sentence before
+			const before = source.slice(Math.max(0, m.index - 300), m.index).replace(/[.\s]+$/, '');
+			const sentence = before.slice(Math.max(before.lastIndexOf('. '), before.lastIndexOf('\n')) + 1);
+			whole = [...sentence.matchAll(COUNT)].at(-1)?.[0];
+		}
+		if (!whole) continue;
+		checked += 1;
+		const [a, b, all] = [number(one), number(other), number(whole)];
+		if (a + b !== all) add('look', `${a} and ${b} make ${a + b}, but the group they are split from is given as ${all}.`, m);
+	}
+	return checked;
+}
+
+/**
  * @param {string} text  an abstract or a results section
  * @returns {{checked: number, findings: {severity: 'high'|'look', message: string, where: string}[]}}
  */
@@ -65,6 +96,7 @@ export function checkText(text) {
 			}
 		}
 	}
+	checked += splits(source, add);
 	return {checked, findings};
 }
 

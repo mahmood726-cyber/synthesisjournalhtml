@@ -9,7 +9,7 @@ import {writingChecks} from './writing.js';
 import {similarityChecks} from './overlap.js';
 import {retractionChecks} from './retraction.js';
 
-export const RULES_VERSION = '2';
+export const RULES_VERSION = '3';
 
 export const ROUTES = {
 	PASS: 'These checks found nothing that must be put right first.',

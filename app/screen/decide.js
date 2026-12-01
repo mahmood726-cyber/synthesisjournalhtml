@@ -20,6 +20,9 @@ export const OUTCOMES = Object.freeze({
 export const DEFAULT_POLICY = Object.freeze({
 	// Whether a model's points may send a manuscript back by themselves
 	modelMayReturn: false,
+	// Whether they are advice for editors only: they change no outcome, and authors
+	// are not asked to answer them. One meant for editors alone still holds
+	modelAdvice: false,
 	// Whether a manuscript may pass where no model is set up at all
 	passWithoutModel: false,
 	// Whether a manuscript may pass where no Retraction Watch file is named
@@ -186,7 +189,8 @@ export function decide({checks, report, references = [], gaps = [], notes = [], 
 	const points = model?.points ?? [];
 	const unfinished = model ? model.state !== 'complete' : !policy.passWithoutModel;
 	const rulesAlone = holds.length ? 'HOLD' : returns.length ? 'RETURN' : missing.length ? 'NOT_ENOUGH_INFO' : 'PASS';
-	const items = [...authorItems(checks, references), ...modelItems(points)];
+	const weighed = policy.modelAdvice ? points.filter((p) => p.editorOnly) : points;
+	const items = [...authorItems(checks, references), ...modelItems(weighed)];
 
 	// The model can only add caution: nothing it says turns any other outcome into
 	// a pass, and a pass needs the rules to find nothing and everything to be read
@@ -194,7 +198,7 @@ export function decide({checks, report, references = [], gaps = [], notes = [], 
 	if (reading) outcome = 'STILL_READING';
 	else if (holds.length || disputed.length) outcome = 'HOLD';
 	else if (returns.length) outcome = 'RETURN';
-	else if (points.length) outcome = policy.modelMayReturn && modelItems(points).length ? 'RETURN' : 'HOLD';
+	else if (weighed.length) outcome = policy.modelMayReturn && modelItems(weighed).length ? 'RETURN' : 'HOLD';
 	else if (missing.length || unfinished) outcome = 'NOT_ENOUGH_INFO';
 	else outcome = 'PASS';
 	// A return that shows the author nothing is no use to anyone: an editor looks
@@ -204,7 +208,7 @@ export function decide({checks, report, references = [], gaps = [], notes = [], 
 		...holds.map((c) => `Held for an editor: ${c.title}`),
 		...(disputed.length ? [`The author disputes ${disputed.length} point(s): ${disputed.join(', ')}`] : []),
 		...returns.map((c) => `Goes back to the authors: ${c.title}`),
-		...(points.length && !holds.length && !returns.length
+		...(weighed.length && !holds.length && !returns.length
 			? [policy.modelMayReturn ? 'The model raised points, and the journal lets them return a manuscript.'
 				: 'The model raised points. They do not return a manuscript by themselves.'] : []),
 		...missing.map((g) => g.why),
@@ -212,7 +216,10 @@ export function decide({checks, report, references = [], gaps = [], notes = [], 
 		...(model && model.state !== 'complete' && !reading ? ['The language model did not finish a sure reading.'] : []),
 	];
 	const editor = {outcome, meaning: OUTCOMES[outcome], rulesAlone, reasons,
-		notes: [...notes, ...(outcome === 'PASS' && !model ? ['No language model read this manuscript.'] : [])],
+		notes: [...notes, ...(outcome === 'PASS' && !model ? ['No language model read this manuscript.'] : []),
+			...(points.length > weighed.length
+				? [`The language model’s ${points.length - weighed.length} point(s) are advice: they changed nothing, and the authors were not asked about them.`]
+				: [])],
 		gaps: missing, checks, model, reading};
 	editor.text = editorText(title, editor);
 	return {outcome, passed: outcome === 'PASS', rulesAlone, author: forAuthors(title, outcome, items, missing), editor};

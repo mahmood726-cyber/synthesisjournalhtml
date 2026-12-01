@@ -10,6 +10,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {randomUUID, createHash} from 'node:crypto';
 import {screen, authorDraft} from '../app/screen/report.js';
+import {checkText} from '../app/stats/check.js';
 import {manuscript} from '../app/screen/text.js';
 import {similarityChecks} from '../app/screen/overlap.js';
 import {writingChecks} from '../app/screen/writing.js';
@@ -235,6 +236,29 @@ describe('what follows from the findings', () => {
 		assert.doesNotMatch(everythingSaid(only), /fraud/);
 	});
 
+	test('points taken as advice change nothing and are not put to the authors', () => {
+		const advice = {modelAdvice: true};
+		const passed = judged({}, {model: withPoints(point()), policy: advice});
+		assert.equal(passed.outcome, 'PASS');
+		assert.deepEqual(passed.author.items, []);
+		assert.match(passed.editor.text, /Say who was analysed/);
+		assert.match(passed.editor.notes.join(' '), /1 point\(s\) are advice/);
+		const returned = judged({pasted: GOOD.replace('(25%)', '(35%)')}, {model: withPoints(point()), policy: advice});
+		assert.equal(returned.outcome, 'RETURN');
+		assert.deepEqual([...new Set(returned.author.items.map((i) => i.source))], ['rules']);
+		assert.doesNotMatch(returned.author.text, /Say who was analysed/);
+		// What is meant for editors alone is never mere advice, however the journal is set
+		for (const modelMayReturn of [false, true]) {
+			const held = judged({}, {model: withPoints(point(), point({editorOnly: true, concern: 'Possible fraud.'})),
+				policy: {...advice, modelMayReturn}});
+			assert.equal(held.outcome, 'HOLD');
+			assert.doesNotMatch(everythingSaid(held), /fraud/);
+		}
+		// A reading that did not finish still stops a pass
+		assert.equal(judged({}, {model: {...CLEAN, state: 'incomplete'}, policy: advice}).outcome, 'NOT_ENOUGH_INFO');
+		assert.equal(judged({}, {model: null, policy: advice}).outcome, 'NOT_ENOUGH_INFO');
+	});
+
 	test('the model’s points go along with rule failures', () => {
 		const decision = judged({pasted: GOOD.replace('(25%)', '(35%)')},
 			{model: withPoints(point(), point({editorOnly: true, concern: 'Only for the editor.'}))});
@@ -286,6 +310,49 @@ describe('what follows from the findings', () => {
 		const decision = decide({checks: [unknown], report, model: CLEAN});
 		assert.equal(decision.outcome, 'HOLD');
 		assert.doesNotMatch(everythingSaid(decision), /secret|Private/);
+	});
+});
+
+describe('faults a trial with a real model showed', () => {
+	const one = (input, id) => screen(input).checks.find((c) => c.id === id);
+	const study = (pasted, abstract = '') => ({title: 'Walking and blood pressure: an observational study', abstract, pasted});
+
+	test('dates, missing data and a Limitations heading are found, and a miss is named as one', () => {
+		const input = study(`Methods\nStaff were seen between March and June 2025. No data were missing.\n\nLimitations\nTwo offices only.`);
+		for (const id of ['setting', 'missing', 'limitations']) assert.equal(one(input, `report.observational.${id}`).result, 'pass', id);
+		const bare = one(study('Methods\nStaff were seen.'), 'report.observational.limitations');
+		assert.deepEqual([bare.result, bare.title], ['review', 'Limitations: no mention found']);
+	});
+
+	test('a small measured number in the abstract must stand with its unit in the text', () => {
+		const abstract = 'Pressure was 9 mmHg lower in walkers.';
+		const wrong = one(study('Results\nThe difference was 7 mmHg across 9 offices.', abstract), 'numbers.abstract');
+		assert.equal(wrong.result, 'review');
+		assert.equal(one(study('Results\nThe difference was 9 mm Hg.', abstract), 'numbers.abstract').result, 'pass');
+		// A table gives the unit once, in its heading
+		assert.equal(one(study('Results\nDifference in pressure (mmHg): 9', abstract), 'numbers.abstract').result, 'pass');
+		// Times are often written out, so they are not compared
+		assert.equal(one(study('Results\nSeen after seven days.', 'Seen after 7 days.'), 'numbers.abstract').result, 'insufficient');
+	});
+
+	test('two opposite groups must add up to the group they are split from', () => {
+		const said = (text) => checkText(text).findings.map((f) => f.message);
+		assert.match(said('We invited 400 staff and 212 took part. Of these, 61 were walkers and 158 were non-walkers.')[0],
+			/61 and 158 make 219.*212/);
+		assert.match(said('Of the 100 patients, 60 were men and 30 were women.')[0], /make 90.*100/);
+		for (const fine of ['Of 240 adults, 120 had received a reminder and 120 had not.',
+			'Of 1,200 people, 700 were women and 500 were men.',
+			// Not opposites, so they need not add up
+			'Of the 100 patients, 60 were men and 30 were smokers.', 'Of 50, 10 had diabetes and 20 had asthma.',
+			'Of these, 5 were smokers and 3 were non-smokers.']) assert.deepEqual(said(fine), [], fine);
+	});
+
+	test('adults who were studied count as research participants', () => {
+		for (const text of ['Adults aged 18 or older with a booked check were eligible.', 'We invited staff at three offices.',
+			'The study included 240 adults.']) {
+			assert.equal(one(study(`Methods\n${text}`), 'people').result, 'review', text);
+		}
+		assert.equal(one(study('Methods\nThe assay was run twice.'), 'people').result, 'na');
 	});
 });
 
@@ -685,6 +752,7 @@ describe('settings', () => {
 		assert.equal(set.retractionWatch, path.resolve('/data', 'rw.csv'));
 		assert.equal(set.model.url, 'http://127.0.0.1:8080/v1');
 		assert.ok(set.model.timeoutMinutes >= 10);
+		assert.equal(set.policy.modelAdvice, false);
 		assert.deepEqual([set.policy.modelMayReturn, set.policy.passWithoutModel, set.policy.passWithoutRetractionFile], [false, false, false]);
 		assert.equal(screeningSettings(null, '/data'), null);
 	});

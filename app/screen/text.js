@@ -17,11 +17,11 @@ function headed(text) {
 		const heading = HEADING.exec(line.trim());
 		if (heading) {
 			parts.push(current);
-			current = {label: line.trim().replace(/\s*:$/, ''), lines: []};
+			current = {label: line.trim().replace(/\s*:$/, ''), heading: true, lines: []};
 		} else current.lines.push(line);
 	}
 	parts.push(current);
-	return parts.map((p) => ({label: p.label, text: p.lines.join('\n').trim()})).filter((p) => p.text);
+	return parts.map((p) => ({label: p.label, heading: p.heading, text: p.lines.join('\n').trim()})).filter((p) => p.text);
 }
 
 const isReferences = (label) => /^(?:\d+\.?\s*)?(references|bibliography)$/i.test(label.trim());
@@ -42,7 +42,7 @@ export function manuscript({title, abstract = '', keywords = [], fullText = null
 	let body = [];
 	if (fullText) {
 		body = fullText.sections.map((section) => ({label: section.title || 'Text',
-			heading: true, text: clean(plainText({version: 1, sections: [{...section, title: ''}],
+			heading: Boolean(section.title), text: clean(plainText({version: 1, sections: [{...section, title: ''}],
 				references: [], acknowledgements: null}, fullText).trim() || ' '),
 			cites: section.blocks.flatMap(citesOf)}));
 		if (fullText.acknowledgements) body.push({label: 'Acknowledgements', text: clean(fullText.acknowledgements)});

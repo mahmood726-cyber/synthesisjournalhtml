@@ -163,6 +163,21 @@ describe('the switches', () => {
 		[true, false, false, false, false, true, 3, 7, 21, 2]);
 	}));
 
+	test('a model’s points hold, advise or return: never two at once', withSite(async (site) => {
+		await announce(site);
+		await save(site, {active: true});
+		const wanted = async () => (await system(site, 'select model_advice, model_returns from app.system_wanted()'))[0];
+		await sent(site, {pledge: false});
+		assert.deepEqual(await wanted(), {model_advice: false, model_returns: false});
+		await save(site, {model_advice: true});
+		assert.deepEqual(await wanted(), {model_advice: true, model_returns: false});
+		await assert.rejects(save(site, {model_returns: true}), /advice only and also return/);
+		await save(site, {model_advice: false, model_returns: true});
+		assert.deepEqual(await wanted(), {model_advice: false, model_returns: true});
+		await assert.rejects(system(site, 'update public.automation set model_advice = true'), /model_points_one_way/);
+		await denied(save(site, {model_advice: true}, 'editor'));
+	}));
+
 	test('only a manager without a conflicting paper changes them, and only sensible values', withSite(async (site) => {
 		await announce(site);
 		for (const who of ['editor', 'author', 'reviewer1', 'stranger', 'otherEditor', null]) {

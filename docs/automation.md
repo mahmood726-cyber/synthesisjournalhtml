@@ -75,8 +75,12 @@ and the hosted edition say so.
 | Days for a review | 21 | The due date of an automatic invitation |
 | Open limit | 2 | Most invitations and reviews one person may have open when asked again |
 
-`screening.modelMayReturn` in `settings.json` does not apply to journal
-submissions; the journal's switch does. The other screening settings
+A manager chooses what a language model's points do: hold the paper for an
+editor (the usual choice), return it to its authors, or serve as advice, where
+the rules alone decide and editors still read the points. A point the engine
+marks for editors alone holds the paper whichever is chosen.
+`screening.modelMayReturn` and `screening.modelAdvice` in `settings.json` do not
+apply to journal submissions; the journal's choice does. The other screening settings
 (`docs/server-model.md`) apply, so a paper passes by itself only where there is a
 model and a Retraction Watch file, unless those settings say otherwise.
 

@@ -50,8 +50,6 @@ const SWITCHES = [
 		'The sending author is asked to promise to review at least four other manuscripts and joins your reviewer list.'],
 	['return_early', 'Send a rule problem back at once, without waiting for the model',
 		'Works with automatic return.'],
-	['model_returns', 'Let a language model’s points return a paper by themselves',
-		'Off: its points hold the paper for an editor. No accuracy has been measured for any model.'],
 	['require_readable', 'Require a Word (.docx) or plain text manuscript',
 		'The checks cannot read the text of a PDF, so a PDF can never pass by itself.'],
 ];
@@ -62,10 +60,20 @@ const NUMBERS = [
 	['open_limit', 'Most invitations and reviews one reviewer has open at once', 1, 20],
 ];
 
+/** What a model's points do: one choice, kept as two switches */
+const POINTS = [
+	['hold', 'Hold the paper for an editor'],
+	['advice', 'Advice only: editors see them, and the rules alone decide'],
+	['return', 'Return the paper to its authors by themselves'],
+];
+const pointsChoice = (settings) => (settings.model_advice ? 'advice' : settings.model_returns ? 'return' : 'hold');
+
 function switchForm(ctx, settings) {
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
+		const points = form.elements.model_points.value;
 		const given = Object.fromEntries([
+			['model_advice', points === 'advice'], ['model_returns', points === 'return'],
 			...SWITCHES.map(([key]) => [key, form.elements[key].checked]),
 			...NUMBERS.map(([key]) => [key, Number(form.elements[key].value)])]);
 		ctx.attempt(() => ctx.store.rpc('save_automation',
@@ -79,6 +87,9 @@ function switchForm(ctx, settings) {
 					key === 'require_readable' && ctx.journal.preprints
 						&& ' While this is on, authors cannot ask for a preprint, which is posted as the PDF manuscript.'));
 		}),
+		field('A language model’s points', h('select', {name: 'model_points'}, POINTS.map(([value, label]) =>
+			h('option', {value, selected: value === pointsChoice(settings)}, label))),
+		'No accuracy has been measured for any model. As advice, a paper can pass by itself although the model raised points; one it marks for editors alone still holds the paper.'),
 		h('div', {class: 'pair'}, NUMBERS.map(([key, label, least, most]) => field(label,
 			h('input', {type: 'number', name: key, required: true, min: least, max: most, value: String(settings[key])})))),
 		h('button', {type: 'submit'}, 'Save automatic steps'));

@@ -112,7 +112,7 @@ export function automation({data, engine, log = console.log, every = EVERY_MS, p
 		if (held && looked.get(key) === now) return;
 		looked.delete(key);
 		const status = await engine.request({submission: wanted.submission_id, round: wanted.round,
-			disputed: wanted.disputed, policy: {modelMayReturn: wanted.model_returns}, tag: wanted.attempt});
+			disputed: wanted.disputed, policy: {modelMayReturn: wanted.model_returns, modelAdvice: wanted.model_advice}, tag: wanted.attempt});
 		if (status.state === 'done' || status.state === 'failed') {
 			await record(wanted, paper.version, status, false);
 			return;

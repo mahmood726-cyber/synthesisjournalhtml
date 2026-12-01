@@ -160,17 +160,22 @@ test('the manager switches the automatic steps on, all of which start off', asyn
 	await yes(manager);
 	await message(manager, 'Automatic steps are on.');
 	const box = (name) => manager.getByRole('checkbox', {name});
-	for (const name of [/^Return failing papers/, /^Invite reviewers/, /^Send a rule problem/, /^Let a language model/]) {
+	for (const name of [/^Return failing papers/, /^Invite reviewers/, /^Send a rule problem/]) {
 		assert.equal(await box(name).isChecked(), false, String(name));
 	}
+	const points = () => manager.getByLabel('A language model’s points');
+	assert.equal(await points().inputValue(), 'hold');
 	assert.equal(await box(/^Require a Word/).isChecked(), true);
 	await manager.getByText('The checks cannot read the text of a PDF').waitFor();
 	await manager.getByText('Automatic e-mail is off').waitFor();
 	await box(/^Return failing papers/).check();
 	await box(/^Invite reviewers/).check();
 	await manager.getByLabel('Reviewers invited for each manuscript').fill('1');
+	await points().selectOption('advice');
 	await manager.getByRole('button', {name: 'Save automatic steps'}).click();
 	await message(manager, 'Automatic steps saved.');
+	assert.deepEqual(await rows('select model_advice, model_returns from public.automation'),
+		[{model_advice: true, model_returns: false}]);
 	await until(async () => {
 		await go(manager, '#/editor/automation');
 		await manager.reload();

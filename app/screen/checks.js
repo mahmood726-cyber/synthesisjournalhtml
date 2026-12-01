@@ -59,9 +59,18 @@ function statements(doc, stated) {
 	});
 }
 
+const PEOPLE = '(?:adults|children|adolescents|infants|newborns|women|men|students|residents|employees|workers|staff|people|persons|individuals)';
+/** Words for those a study is about: a group counted, or said to have been enrolled */
+const HUMANS = new RegExp('\\b(?:patients|participants|volunteers|respondents|interviewees)\\b'
+	// A count starts where a run of figures starts: otherwise a long run is read
+	// again from every comma in it
+	+ `|(?<![\\d,])\\d[\\d,]{0,11} ${PEOPLE}\\b`
+	+ `|\\b${PEOPLE}\\b[^.]{0,60}\\b(?:were (?:eligible|recruited|enrolled|invited|included|interviewed|surveyed)|took part)\\b`
+	+ `|\\b(?:recruited|enrolled|invited|interviewed|surveyed) (?:the )?${PEOPLE}\\b`, 'i');
+
 function people(doc, design) {
 	const text = everything(doc);
-	const humans = /\b(?:patients|participants|volunteers|respondents|interviewees)\b/i.exec(text);
+	const humans = HUMANS.test(text);
 	if (!humans || design === 'review' || design === 'nma') {
 		return finding({id: 'people', group: 'integrity', title: 'Research with people has an ethics approval or waiver',
 			result: 'na', detail: design === 'review' || design === 'nma'
@@ -170,12 +179,18 @@ function numbers(doc) {
 	return finding({id: 'numbers.arithmetic', group: 'numbers', title: 'Percentages, intervals and p values agree with each other',
 		result: wrong.length ? 'review' : checked ? 'pass' : 'insufficient', action: 'return',
 		detail: wrong.length ? 'A mismatch is not proof of an error: check the denominator, rounding and method against the source.'
-			: checked ? `${checked} expressions recalculated and found consistent. Only these two forms are read: “x of y (z%)” and a ratio with its 95% interval.`
+			: checked ? `${checked} expressions recalculated and found consistent. Only these forms are read: “x of y (z%)”, a ratio with its 95% interval, and a group split into those who did and those who did not.`
 				: 'No expression in a form that can be recalculated was found.', evidence: wrong});
 }
 
 const FIGURES = /(?<![\p{L}\p{N}.,])(\d{1,3}(?:,\d{3})+|\d+)([.·]\d+)?(\s?%)?(?![\p{L}\p{N}])/gu;
 const plain = (m) => `${m[1].replace(/,/g, '')}${(m[2] ?? '').replace('·', '.')}`;
+// Measured amounts, which are written in figures however small. Times are left out:
+// “7 days” is often “seven days” elsewhere.
+const UNIT = /^[ \u00a0\u202f]?(mm ?Hg|mmol(?:\/(?:L|mol))?|[µμ]mol(?:\/L)?|(?:mg|ng|[µμ]g|IU|g|U)(?:\/(?:dL|mL|L|kg|day))?|kg(?:\/m(?:2|²))?|mL(?:\/min)?|mm|cm|bpm|percentage points?)(?![\p{L}\p{N}])/u;
+/** The unit written straight after a figure, in one spelling; '' where none is */
+const unitAfter = (text, m) => (UNIT.exec(text.slice(m.index + m[0].length, m.index + m[0].length + 24))?.[1] ?? '')
+	.replace(/ /g, '').replace('μ', 'µ').replace(/points$/, 'point');
 
 function abstractAgainstText(doc) {
 	const abstract = doc.parts.find((p) => p.label === 'Abstract');
@@ -185,17 +200,26 @@ function abstractAgainstText(doc) {
 			detail: abstract ? 'The manuscript’s text could not be read.' : 'There is no abstract.'});
 	}
 	const body = doc.body.filter((p) => !/abstract|summary/i.test(p.label));
-	const there = new Set(body.flatMap((p) => [...p.text.matchAll(FIGURES)].map(plain)));
+	const found = body.flatMap((p) => [...p.text.matchAll(FIGURES)].map((m) => [plain(m), unitAfter(p.text, m)]));
+	const there = new Set(found.map(([value]) => value));
+	const measured = new Set(found.filter(([, unit]) => unit).map(([value, unit]) => `${value} ${unit}`));
+	const written = new Set(found.map(([, unit]) => unit).filter(Boolean));
 	const missing = [];
 	let compared = 0;
 	for (const m of abstract.text.matchAll(FIGURES)) {
 		const value = plain(m);
 		const number = Number(value);
+		const unit = m[3] ? '' : unitAfter(abstract.text, m);
 		// Small counts, years and "95%" intervals are written in words or not repeated
-		if ((!m[2] && !m[3] && number < 13) || (!m[2] && !m[3] && number >= 1900 && number <= 2100)
+		if ((!m[2] && !m[3] && !unit && number < 13) || (!m[2] && !m[3] && !unit && number >= 1900 && number <= 2100)
 			|| (value === '95' && m[3])) continue;
 		compared += 1;
-		if (!there.has(value)) missing.push({where: 'Abstract', quote: around(abstract.text, m.index, m[0].length)});
+		// A small whole number turns up by chance almost anywhere, so where the text
+		// writes this unit beside its figures, the figure has to stand with it
+		const small = unit && !m[2] && number < 100 && written.has(unit);
+		if (small ? !measured.has(`${value} ${unit}`) : !there.has(value)) {
+			missing.push({where: 'Abstract', quote: around(abstract.text, m.index, m[0].length)});
+		}
 	}
 	return finding({id: 'numbers.abstract', group: 'numbers', title,
 		result: missing.length ? 'review' : compared ? 'pass' : 'insufficient', action: 'return',

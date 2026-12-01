@@ -123,6 +123,7 @@ A setting that is misspelt or out of range stops the journal from starting.
 |---|---|---|
 | `retractionWatch` | none | Path of the CSV file; a bare name is looked for in the data folder |
 | `modelMayReturn` | false | For the command line. For the journal's submissions its own switch decides instead |
+| `modelAdvice` | false | For the command line. For the journal's submissions its own setting decides instead |
 | `passWithoutModel` | false | Whether anything may pass where **no model is set up** |
 | `passWithoutRetractionFile` | false | Whether anything may pass where no file is named |
 | `minimumWords` | 200 | Fewer words of text than this never pass |

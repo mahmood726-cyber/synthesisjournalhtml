@@ -9,6 +9,14 @@ const item = (id, title, cue) => ({id, title, cue});
 const ETHICS = item('ethics', 'Ethics approval or consent', /ethic|institutional review board|\bIRB\b|informed consent|consented|waived/i);
 const FUNDING = item('funding', 'Funding', /fund(?:ed|ing|er)|grant|financial support|sponsor/i);
 const LIMITS = item('limitations', 'Limitations', /limitation/i);
+const MONTH = '(?:january|february|march|april|may|june|july|august|september|october|november|december'
+	+ '|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\\.?';
+/** “between March and June 2025”, “from January 2025 to June 2025”, “2019–2023” */
+const DATES = new RegExp(`\\b${MONTH}(?: \\d{4})? ?(?:and|to|until|through|[-–]) ?${MONTH} \\d{4}`
+	+ '|between \\w+ \\d{4}|from \\w+ \\d{4}|from \\d{4} (?:to|until)|between \\d{4} and \\d{4}'
+	+ '|(?:19|20)\\d\\d ?[-–] ?(?:19|20)\\d\\d', 'i');
+const MISSING = item('missing', 'Missing data',
+	/missing (?:data|values|information)|(?:data|values) (?:were |was |are )?missing|no missing|missingness|imput(?:ed|ation)|complete[- ]case/i);
 
 /** In the order tried: the narrower kind first */
 export const DESIGNS = [
@@ -39,7 +47,7 @@ export const DESIGNS = [
 		items: [item('data', 'Where the data came from', /cohort|registry|database|participants were/i),
 			item('outcome', 'The outcome predicted', /outcome/i),
 			item('size', 'Sample size or events', /sample size|events per (?:variable|predictor|parameter)|number of events/i),
-			item('missing', 'Missing data', /missing (?:data|values)|imputation|complete[- ]case/i),
+			MISSING,
 			item('discrimination', 'Discrimination', /c[- ]statistic|C[- ]index|area under|AUC|discrimination/i),
 			item('calibration', 'Calibration', /calibrat/i),
 			item('validation', 'Validation', /validation|bootstrap/i), ETHICS, FUNDING]},
@@ -67,11 +75,11 @@ export const DESIGNS = [
 	{key: 'observational', name: 'Observational study', guide: 'STROBE',
 		title: /cohort|case[- ]control|cross[- ]sectional|observational|registry[- ]based|retrospective|prospective study|prevalence/i,
 		abstract: /cohort study|case[- ]control|cross[- ]sectional|retrospective(?:ly)? (?:study|review|analys)|observational study/i,
-		items: [item('setting', 'Setting and dates', /between \w+ \d{4}|from \w+ \d{4}|from \d{4} (?:to|until)|(?:19|20)\d\d ?[-–] ?(?:19|20)\d\d/i),
+		items: [item('setting', 'Setting and dates', DATES),
 			item('eligibility', 'Who was eligible', /(?:inclusion|exclusion|eligibility) criteria|were eligible|were included/i),
 			item('bias', 'Efforts against bias', /bias|confound|adjusted for/i),
 			item('size', 'How the study size arose', /sample size|power|all eligible|consecutive/i),
-			item('missing', 'Missing data', /missing (?:data|values)|imputation|complete[- ]case/i), LIMITS, ETHICS, FUNDING]},
+			MISSING, LIMITS, ETHICS, FUNDING]},
 ];
 
 export const designNamed = (key) => DESIGNS.find((d) => d.key === key) ?? null;
@@ -104,9 +112,12 @@ export function reportingChecks(doc, key) {
 	}
 	const places = doc.parts.filter((p) => p.label !== 'Title' && p.label !== 'Keywords');
 	return design.items.map((it) => {
-		const [hit] = search(places, new RegExp(it.cue.source, `${it.cue.flags.replace('g', '')}g`), 1);
+		let [hit] = search(places, new RegExp(it.cue.source, `${it.cue.flags.replace('g', '')}g`), 1);
+		// A section headed “Limitations” says so without using the word again
+		const headed = !hit && places.find((p) => p.heading && it.cue.test(p.label));
+		if (headed) hit = {where: headed.label, quote: `Heading: ${headed.label}`};
 		return finding({id: `report.${design.key}.${it.id}`, group: 'reporting',
-			title: `${it.title} is mentioned`, result: hit ? 'pass' : 'review',
+			title: hit ? `${it.title} is mentioned` : `${it.title}: no mention found`, result: hit ? 'pass' : 'review',
 			detail: hit ? 'Words about this were found. Whether it is reported fully was not judged.'
 				: `No mention found (${design.guide}). It may be worded in another way.`,
 			evidence: hit ? [{where: hit.where, quote: hit.quote}] : []});
