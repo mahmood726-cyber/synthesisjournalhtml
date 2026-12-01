@@ -1,6 +1,7 @@
 // Starts the self-contained journal, and looks after its data.
 //   node server/main.mjs [start] [--open]
 //   node server/main.mjs backup | restore <folder> | reset-password <address> | mail-test <address>
+//   node server/main.mjs pmc-tools    fetches NLM's checking files for "Indexing files"
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {homedir} from 'node:os';
@@ -13,6 +14,7 @@ import {crossrefSettings} from './crossref.mjs';
 import {screeningSettings} from './screening-settings.mjs';
 import {screeningEngine} from './screening.mjs';
 import {automation} from './automation.mjs';
+import {fetchTools, toolsFound} from './pmc-check.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -156,6 +158,14 @@ async function command(args) {
 		if (!value) throw new Error('give the backup folder: restore <folder>');
 		const aside = await restore(dataDir, path.resolve(value));
 		console.log(`Restored.${aside ? ` What was there before is in ${aside}` : ''}`);
+		return;
+	}
+
+	// Needs no database, so the journal may be running
+	if (action === 'pmc-tools') {
+		await fetchTools(dataDir);
+		const {ready, why} = await toolsFound(dataDir);
+		console.log(ready ? 'Ready: open "Indexing files" in the journal and check all published articles.' : why.join('\n'));
 		return;
 	}
 

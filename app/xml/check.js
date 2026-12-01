@@ -111,6 +111,7 @@ const NOTICE = {correction: 'corrected-article', retraction: 'retracted-article'
  * @param {object} [facts]  what is known beyond the file
  * @param {Uint8Array|boolean|null} [facts.pdf]  the matching PDF, or whether there is one
  * @param {Map<string, Uint8Array>} [facts.figures]  image files by the name the XML calls them
+ * @param {boolean} [facts.imagesLater]  the XML alone is being judged: image files are not looked for
  * @returns {{level: 'must'|'should', message: string}[]}
  */
 export function pmcCheck(xml, facts = {}) {
@@ -225,7 +226,7 @@ export function pmcCheck(xml, facts = {}) {
 		const wanted = ['tif', 'tiff', 'eps'].includes(extension);
 		must(wanted, `${name}: PubMed Central asks for figures as high-resolution TIFF or EPS.`);
 		const bytes = facts.figures?.get(name);
-		if (!bytes?.length) must(false, `The image file ${name} has not been supplied.`);
+		if (!bytes?.length) must(facts.imagesLater, `The image file ${name} has not been supplied.`);
 		else if (wanted) {
 			const eps = extension === 'eps';
 			must(eps ? isEps(bytes) : isTiff(bytes), `${name} is not really ${eps ? 'an EPS' : 'a TIFF'} file.`);

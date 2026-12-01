@@ -65,6 +65,11 @@ export function createServerSite({base = '', storage = browserStorage(), fetch =
 			make: (password, {name, days, readOnly}) => ask('keys/make', {password, name, days, readOnly}),
 			revoke: (id) => ask('keys/revoke', {id}),
 		},
+		// NLM's published checks over every published article, run on the server
+		pmc: {
+			status: () => ask('pmc/status'),
+			check: (facts = {}) => ask('pmc/check', facts),
+		},
 		// Only this server sends to Crossref; it holds the account, the screens never do
 		crossref: {
 			status: () => ask('crossref/status'),

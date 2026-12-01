@@ -6,24 +6,15 @@ import {issuesOf, issueName, issueSlug} from '../issues.js';
 import {jatsArticle, jatsNotice, figuresOf} from '../xml/jats.js';
 import {pubmedSet} from '../xml/pubmed.js';
 import {pmcCheck, pmcPackage, packageName} from '../xml/check.js';
+import {noticeHolder} from '../xml/common.js';
+
+export {noticeHolder};
 
 const AT_ONCE = 25;
 const IMAGE = /^(.*)\.(tif|tiff|eps)$/i;
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const KIND = {correction: 'Correction', retraction: 'Retraction'};
-
-/**
- * Who holds copyright in a correction or retraction. An article carries its own
- * record of this; a notice has none, so the journal's one setting speaks for it,
- * with "{authors}" standing for those who sign the notice.
- */
-export function noticeHolder(journal, notice) {
-	const setting = String(journal.about?.copyright_holder ?? '').trim();
-	if (!setting.includes('{authors}')) return setting;
-	const signers = (notice.author_details ?? []).map((a) => String(a?.name ?? '').trim()).filter(Boolean);
-	return signers.length ? setting.replaceAll('{authors}', signers.join(', ')) : '';
-}
 
 /** What is missing, most serious first; `notes` are remarks made while writing the file */
 function report(problems, notes = []) {
@@ -220,6 +211,62 @@ export async function indexingPage(ctx) {
 			made.left.map((l) => h('li', {dir: 'auto'}, `${l.title}: ${l.reason}.`)))] : []);
 	}, {stay: true, done: 'PubMed file checked. Nothing has been sent.'});
 
+	/** Every published article against NLM's own checks, where the server can run them */
+	function checkAll() {
+		const tools = ctx.accounts?.pmc;
+		const head = h('h3', {}, 'Check every article before applying');
+		if (!tools) {
+			return [head, h('p', {class: 'muted'},
+				'Only the self-contained server edition runs PubMed Central’s Style Checker over every article.')];
+		}
+		const result = h('div', {id: 'pmc-result'});
+		const run = () => ctx.attempt(async () => {
+			result.replaceChildren(h('p', {role: 'status'}, 'Checking every article…'));
+			try {
+				result.replaceChildren(...checked(await tools.check({language: language.box.value.trim().toLowerCase(),
+					noticeLicence: noticeLicence.box.value.trim()})));
+			} catch (error) {
+				result.replaceChildren();
+				throw error;
+			}
+		}, {stay: true, done: 'Check finished. Nothing has been sent.'});
+		return [head,
+			h('p', {class: 'muted'}, 'Runs the NLM Style Checker and the JATS 1.3 definition over the XML of every published article, correction and retraction, on this server.'),
+			h('p', {}, h('button', {type: 'button', onclick: run}, 'Check all published articles')),
+			result];
+	}
+
+	const lines = (title, items, total = items.length) => items.length > 0 && [h('p', {}, title),
+		h('ul', {}, items.map((item) => h('li', {dir: 'auto'}, item)),
+			total > items.length && h('li', {}, `and ${total - items.length} more`))];
+
+	function checked(found) {
+		if (!found.ready) return found.why.map((why) => h('p', {class: 'alert'}, why));
+		const failing = found.files.filter((f) => !f.clean);
+		const warned = found.files.filter((f) => f.clean && f.warningCount);
+		const one = (f) => h('li', {},
+			h('details', {},
+				h('summary', {dir: 'auto'}, `${f.notice ? `${KIND[f.notice]}: ` : ''}${f.title} (${
+					f.failed ? 'not checked' : [f.errorCount && plural(f.errorCount, 'Style Checker error'),
+						!f.valid && 'not valid JATS', f.missing.length && `${f.missing.length} required missing`,
+						f.warningCount && plural(f.warningCount, 'warning')].filter(Boolean).join(', ')})`),
+				h('p', {class: 'muted'}, f.name),
+				f.failed && h('p', {class: 'alert'}, f.failed),
+				lines('Style Checker errors:', f.errors, f.errorCount),
+				lines('Against the JATS 1.3 definition:', f.invalid),
+				lines('Required by PubMed Central:', f.missing),
+				lines('Style Checker warnings:', f.warnings, f.warningCount)));
+		return [
+			h('p', {class: failing.length ? 'late' : 'note'}, found.files.length
+				? `${found.clean} of ${plural(found.files.length, 'file')} passed. Style Checker ${found.version}.`
+				: 'Nothing is published yet, so nothing was checked.'),
+			h('p', {}, `${plural(found.research, 'research article')} published. PubMed Central asks for at least 25 peer-reviewed research articles before a journal applies.`),
+			failing.length > 0 && [h('h4', {}, 'To put right'), h('ul', {class: 'indexing'}, failing.map(one))],
+			warned.length > 0 && [h('h4', {}, 'Passed, with warnings'), h('ul', {class: 'indexing'}, warned.map(one))],
+			h('p', {class: 'muted'}, 'A pass covers these checks only. Figures, PDFs and the packages are not looked at here, and PubMed Central also runs its Article Previewer and judges the science: try a sample of packages in the Previewer before applying.'),
+		].flat().filter(Boolean);
+	}
+
 	const unrecorded = articles.filter((a) => !a.copyright_holder).length;
 	const top = [h('h1', {}, 'Indexing files'), tabs('#/editor/indexing')];
 	if (!articles.length) return [...top, empty('Files for indexes appear here once an article is published.')];
@@ -240,6 +287,7 @@ export async function indexingPage(ctx) {
 		h('p', {}, h('button', {type: 'button', onclick: pubmed}, 'Download PubMed file')),
 		left,
 		h('h2', {}, 'PubMed Central'),
+		checkAll(),
 		count,
 		list,
 		h('p', {}, more),

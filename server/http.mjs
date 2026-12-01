@@ -13,6 +13,7 @@ import {TABLES} from '../app/schema.js';
 import {accounts, address as checkAddress, checkPassword, hashPassword, limiter, place, Refused, KEY_PREFIX}
 	from './accounts.mjs';
 import {crossref} from './crossref.mjs';
+import {checkPublished, toolsFound} from './pmc-check.mjs';
 import {brief} from './database.mjs';
 import {files} from './files.mjs';
 import {publicSite} from './public-site.mjs';
@@ -33,7 +34,7 @@ const NOT_BY_KEY = new Set(['POST password', 'POST keys', 'POST keys/make', 'POS
 // All that a key which may only read can ask for. Its "rpc" runs where the
 // database refuses changes.
 const READING = new Set(['POST select', 'POST rpc', 'GET file', 'POST usage', 'POST crossref/status',
-	'POST functions']);
+	'POST functions', 'POST pmc/status', 'POST pmc/check']);
 const KEY_ENDED = 'this API key is not valid: it may have been revoked or have run out';
 // How long to wait, in milliseconds: for the whole of a small request; between two
 // pieces of a larger one; and for a reader to take more of an answer
@@ -220,6 +221,16 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 		return user;
 	};
 
+	/** Stops anyone who is not a manager or an editor of the journal */
+	async function staffOnly(request) {
+		const user = await signedIn(request);
+		const found = await journal();
+		const [may] = await data.asUser(user.id, 'select app.has_role($1, $2) as ok', [found.id, ['manager', 'editor']]);
+		if (!may?.ok) throw new Refused('not allowed', 403);
+	}
+	// One check of the published XML at a time: it runs other programs
+	let checking = false;
+
 	/** Gives a part in the journal, as the inviter and under the usual rules */
 	async function give({role, name: fullName, email, by}) {
 		const found = await journal();
@@ -400,6 +411,25 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			return {rows: await data.own(`select submission_id, sum(views)::int as views, sum(downloads)::int as downloads,
 				coalesce(sum(views) filter (where day > current_date - 30), 0)::int as recent
 				from local.usage group by submission_id`)};
+		},
+
+		'POST pmc/status': async ({request}) => {
+			await staffOnly(request);
+			const {ready, why} = await toolsFound(data.dataDir);
+			return {ready, why};
+		},
+		'POST pmc/check': async ({request, input}) => {
+			await staffOnly(request);
+			const language = String(input.language ?? '');
+			const noticeLicence = String(input.noticeLicence ?? '');
+			if (!/^[a-z]{0,3}$/.test(language) || noticeLicence.length > 200) throw new Refused('those facts are not understood');
+			if (checking) throw new Refused('a check is already running; try again when it has finished', 409);
+			checking = true;
+			try {
+				return await checkPublished(data, {facts: {language, noticeLicence}});
+			} finally {
+				checking = false;
+			}
 		},
 
 		'POST crossref/status': async ({request}) => doi.status(await signedIn(request)),

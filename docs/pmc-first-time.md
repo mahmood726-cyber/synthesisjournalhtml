@@ -42,9 +42,13 @@ only), and no AOSIS page found says how they apply to PMC.
    approve. Preparing it for every article is the editors' work.
 5. Still to do: print-resolution figures (TIFF or EPS) stored with the article.
    Today they are chosen from the computer each time a package is made.
-6. Before applying: run a sample of 25 packages through PMC's **Article
-   Previewer** (needs a free MyNCBI account) and the online Style Checker, and fix
-   every error. This is the closest rehearsal of the technical evaluation.
+6. Before applying: on **Indexing files**, press **Check all published articles**
+   (self-contained server) and fix every error. It runs the NLM Style Checker 5.49
+   (the downloadable one) and the JATS 1.3 definition over every article and
+   notice; NLM says errors must be fixed and warnings are suggestions.
+7. Then run a sample of 25 packages through PMC's **Article Previewer** (needs a
+   free MyNCBI account), which NLM describes as running many of the processes its
+   own production uses. Nothing here can do that step.
 
 ## Only the publisher can do
 

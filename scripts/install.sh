@@ -198,13 +198,13 @@ case "\${1:-}" in
 		systemctl stop plainjournal
 		trap 'systemctl start plainjournal' EXIT
 		run "\$@" ;;
-	mail-test) run "\$@" ;;
+	mail-test|pmc-tools) run "\$@" ;;
 	setup-code) runuser -u plainjournal -- cat $DATA/setup-code 2>/dev/null || echo "The journal is already set up." ;;
 	restart|stop|start) systemctl "\$1" plainjournal ;;
 	status) systemctl status plainjournal plainjournal-https --no-pager ;;
 	logs) journalctl -u plainjournal -u plainjournal-https -n 100 --no-pager ;;
 	*) echo "plainjournal backup | restore <folder> | reset-password <address> | mail-test <address>
-             setup-code | start | stop | restart | status | logs"; exit 1 ;;
+             pmc-tools | setup-code | start | stop | restart | status | logs"; exit 1 ;;
 esac
 END
 chmod 755 /usr/local/bin/plainjournal

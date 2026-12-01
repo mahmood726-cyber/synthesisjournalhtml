@@ -40,6 +40,7 @@ body are `POST` with `Content-Type: application/json`.
 | `POST /api/invite` | `{"email": "…", "role": "author"}` | a link, or `sent` |
 | `POST /api/usage` | `{}` | views and downloads (staff) |
 | `POST /api/crossref/status`, `send`, `check`, `lookup` | see `docs/crossref.md` | |
+| `POST /api/pmc/status`, `check` | `{}`, or `{"language": "en"}` | whether PubMed Central's checks can run; every published file's result (managers and editors; a key that may only read is enough) |
 
 A refusal has a status of 400 or more and a `message` in plain words. 401 means
 the key is unknown, revoked or out of date; 403 that this key or person may not.

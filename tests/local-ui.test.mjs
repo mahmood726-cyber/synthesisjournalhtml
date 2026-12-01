@@ -256,10 +256,26 @@ test('an API key is made, used on its own page and revoked', async () => {
 	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
 });
 
+test('every published article can be checked from "Indexing files", or the server says what it lacks', async () => {
+	await manager.evaluate(async () => {
+		const {createServerSite} = await import('/app/server-store.js');
+		const {store} = createServerSite({base: location.origin});
+		const [journal] = await store.select('journals');
+		await store.rpc('import_prepare', {p_journal: journal.id, p_source_id: 'old-1', p_extension: null});
+		await store.rpc('import_article', {p_journal: journal.id, p_source_id: 'old-1', p_details: JSON.stringify(
+			{title: 'A made-up older article', published: '2025-03-01', authors: [{name: 'Ada Author'}]})});
+	});
+	await manager.goto(`${running.address}#/editor/indexing`);
+	await manager.getByRole('heading', {name: 'Indexing files'}).waitFor();
+	await manager.getByRole('button', {name: 'Check all published articles'}).click();
+	// NLM's files have not been fetched on this machine
+	await manager.locator('#pmc-result').getByText('pmc-tools').waitFor();
+});
+
 test('it fits a phone screen', async () => {
 	await manager.setViewportSize({width: 360, height: 800});
 	for (const route of ['#/', '#/todo', '#/editor', '#/editor/people', '#/editor/contents', '#/editor/reports',
-		'#/editor/wording', '#/editor/journal', '#/account', '#/author/new']) {
+		'#/editor/wording', '#/editor/journal', '#/editor/indexing', '#/account', '#/author/new']) {
 		await manager.goto(`${running.address}${route}`);
 		await manager.getByRole('heading', {level: 1}).waitFor();
 		assert.equal(await manager.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, route);

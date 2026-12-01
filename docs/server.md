@@ -38,6 +38,7 @@ sudo plainjournal restore /var/lib/plainjournal/backups/NAME
 sudo plainjournal reset-password person@example.org
 sudo plainjournal mail-test you@example.org
 sudo plainjournal setup-code
+sudo plainjournal pmc-tools
 ```
 
 `backup`, `restore` and `reset-password` stop the journal for a moment.
@@ -48,6 +49,26 @@ sudo plainjournal setup-code
 - For e-mail, edit `/var/lib/plainjournal/settings.json` (see `docs/install.txt`
   for the form), then `sudo plainjournal restart`. To send DOI deposits, add the
   Crossref account to the same file (`docs/crossref.md`).
+
+## Checking articles for PubMed Central
+
+On **Indexing files**, a manager or editor can run the NLM Style Checker and the
+JATS 1.3 definition over the XML of every published article, correction and
+retraction at once. The programs run on the server and nothing is sent anywhere.
+Once, beforehand:
+
+```
+sudo apt-get install xsltproc libxml2-utils unzip
+sudo plainjournal pmc-tools
+```
+
+The second command fetches two files from NLM (the Style Checker and the JATS
+definition) into the data folder, and refuses anything but the exact files this
+version of the program names. When NLM issues a newer checker, a newer program
+is needed. The same check is at `POST /api/pmc/check` for an API key.
+
+A pass covers the XML only. Figures, PDFs and packages are not looked at, and
+PubMed Central also uses its Article Previewer and judges the science.
 
 ## Update
 

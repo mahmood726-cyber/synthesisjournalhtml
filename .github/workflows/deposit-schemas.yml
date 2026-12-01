@@ -6,7 +6,7 @@ on:
     paths: ['app/deposit.js', 'app/xml/**', 'app/statements.js', 'app/languages.js', 'server/oai.mjs',
       'tests/deposit.test.mjs', 'tests/features.test.mjs', 'tests/xml.test.mjs', 'tests/crossref.test.mjs',
       'tests/editorial.test.mjs', 'tests/languages.test.mjs', 'app/preprints.js', 'tests/preprints.test.mjs',
-      '.github/workflows/deposit-schemas.yml']
+      'server/pmc-check.mjs', 'tests/pmc-check.test.mjs', '.github/workflows/deposit-schemas.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -153,3 +153,10 @@ jobs:
             case "$(basename "$f")" in jats-full*) [ "$errors" = 0 ] || failed=1 ;; esac
           done
           exit $failed
+
+      # The journal's own command and check, with the files it fetches itself
+      - name: Check a journal's articles as its manager would
+        run: |
+          sudo apt-get install -y -qq unzip > /dev/null
+          node server/main.mjs pmc-tools --data "$RUNNER_TEMP/pmc-journal"
+          PMC_DATA="$RUNNER_TEMP/pmc-journal" PMC_SAMPLES="$RUNNER_TEMP/xml" node --test tests/pmc-check.test.mjs

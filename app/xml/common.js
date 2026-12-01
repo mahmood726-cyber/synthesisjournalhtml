@@ -209,3 +209,15 @@ export const SAY = {
 	noFunding: 'There is no funding statement.',
 	noReferences: 'There is no reference list.',
 };
+
+/**
+ * Who holds copyright in a correction or retraction. An article carries its own
+ * record of this; a notice has none, so the journal's one setting speaks for it,
+ * with "{authors}" standing for those who sign the notice.
+ */
+export function noticeHolder(journal, notice) {
+	const setting = String(journal.about?.copyright_holder ?? '').trim();
+	if (!setting.includes('{authors}')) return setting;
+	const signers = (notice.author_details ?? []).map((a) => String(a?.name ?? '').trim()).filter(Boolean);
+	return signers.length ? setting.replaceAll('{authors}', signers.join(', ')) : '';
+}
