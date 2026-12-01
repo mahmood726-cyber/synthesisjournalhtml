@@ -194,6 +194,11 @@ export async function newPaper(ctx) {
 				name: i ? coauthors[i - 1].name : myName, ...readAuthor(box)}));
 			const names = boxes.map((box, i) => partsOf(box, people[i].name));
 			requireRoles(people);
+			for (const [i, value] of [data.get('myOrcid'), ...data.getAll('coOrcid')].entries()) {
+				if (value?.trim() && !/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(value.trim())) {
+					throw new Error(`the ORCID of ${people[i].name} should look like 0000-0002-1825-0097, without a web address`);
+				}
+			}
 			const statements = JSON.stringify({...stated.read(form), ...authorsPart(people),
 				checklist: checklist.read(form)});
 			const toEditor = notes.empty() ? null : notes.read();
@@ -287,6 +292,13 @@ export async function newPaper(ctx) {
 	return [h('h1', {}, 'New submission'), form];
 }
 
+/** What to say where a file was chosen but never added, or nothing */
+function unsavedFile() {
+	const box = [...document.querySelectorAll('#main input[data-unsaved]')].find((input) => input.files.length);
+	return box ? `you chose “${box.files[0].name}” but did not press “${box.dataset.unsaved}”: press it, or clear the box`
+		: null;
+}
+
 const competingField = (value) => field('Competing interests', h('textarea', {name: 'competing', rows: 2, required: true,
 	maxlength: 5000, dir: 'auto', value: value ?? ''}), 'Published with the article. If there are none, write "None".');
 const fundingField = (value) => field('Anything else about funding (optional)', h('textarea', {name: 'funding', rows: 2,
@@ -370,7 +382,8 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 	const early = preparedChoice(ctx, paper, records, paper.round);
 	const upload = (kind, hint) => {
 		const current = files.find((f) => f.kind === kind);
-		const input = h('input', {type: 'file', accept: mustRead(ctx, auto, kind) ? READABLE_ACCEPT : ACCEPT});
+		const input = h('input', {type: 'file', accept: mustRead(ctx, auto, kind) ? READABLE_ACCEPT : ACCEPT,
+			'data-unsaved': kind === 'manuscript' ? 'Upload manuscript' : 'Upload copy without names'});
 		return h('div', {class: 'upload'},
 			field(current ? `Replace: ${KIND[kind]}` : `Add: ${KIND[kind]}`, input,
 				current ? `A ${current.extension.toUpperCase()} file is saved. ${hint}` : hint),
@@ -400,14 +413,19 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 	const saveKind = () => ctx.store.rpc('classify', {p_submission: id, ...kind.read(classForm)});
 	// Kept apart from the section, but follows it
 	const abstract = abstractBoxes(sections, kind.choice, paper.abstract, {needed: false});
-	const saveAbstract = () => ctx.store.rpc('save_abstract', {p_submission: id, p_abstract: abstract.value()});
+	const title = h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto', value: paper.title});
+	const saveAbstract = async () => {
+		await ctx.store.rpc('save_title', {p_submission: id, p_title: title.value});
+		await ctx.store.rpc('save_abstract', {p_submission: id, p_abstract: abstract.value()});
+	};
 	const abstractForm = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		ctx.attempt(async () => {
 			await saveAbstract();
 			abstractDraft.clear();
 		}, {done: 'Saved.'});
-	}}, abstract.view, h('button', {type: 'submit', class: 'quiet', formnovalidate: true}, 'Save abstract'));
+	}}, field('Title', title), abstract.view,
+		h('button', {type: 'submit', class: 'quiet', formnovalidate: true}, 'Save title and abstract'));
 	const abstractDraft = ctx.keepDraft(abstractForm, `abstract.${paper.id}`);
 	abstract.refresh();
 	const key = `languages.${paper.id}`;
@@ -428,8 +446,13 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 	const send = () => {
 		if (!classForm.reportValidity() || !abstractForm.reportValidity() || !languageForm.reportValidity()
 			|| !details.form.reportValidity()) return;
+		const forgotten = unsavedFile();
+		if (forgotten) {
+			ctx.attempt(async () => { throw new Error(forgotten); }, {stay: true});
+			return;
+		}
 		ctx.confirm(
-			`Send “${paper.title}” to the journal with these authors: ${authors.map((a) => a.full_name).join(', ')}?${
+			`Send “${title.value.trim()}” to the journal with these authors: ${authors.map((a) => a.full_name).join(', ')}?${
 				early?.wanted() ? ' You also ask to post it as a public preprint; an editor decides that.' : ''} You cannot change it after sending.`,
 			'Submit manuscript',
 			() => ctx.attempt(async () => {
@@ -456,7 +479,7 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 	return h('section', {},
 		h('h2', {}, sections.length ? 'Section and keywords' : 'Keywords'),
 		classForm,
-		h('h2', {}, 'Abstract'),
+		h('h2', {}, 'Title and abstract'),
 		abstractForm,
 		languageForm,
 		h('h2', {}, 'Authors'),
@@ -479,7 +502,8 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }
 
-function revisionForm(ctx, paper, authors, statement, sections, current, kept, said, records, {auto, checks} = {}) {
+function revisionForm(ctx, paper, authors, statement, sections, current, kept, said, records,
+	{auto, checks, appendices = []} = {}) {
 	const id = paper.id;
 	const early = preparedChoice(ctx, paper, records, paper.round + 1);
 	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
@@ -498,6 +522,12 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 		const chosen = kind.read(form);
 		ctx.attempt(async () => {
 			abstract.check();
+			const needed = sections.find((x) => x.id === chosen.p_section)?.checklist;
+			if (needed && !appendices.some((x) => x.round === paper.round + 1 && x.checklist === needed && x.stored)) {
+				throw new Error(`attach the completed ${needed.toUpperCase()} reporting checklist above, with “Add this file”`);
+			}
+			const forgotten = unsavedFile();
+			if (forgotten) throw new Error(forgotten);
 			const files = [data.get('manuscript'), data.get('anonymised')];
 			checkReadable(auto, files[0], ...(mustRead(ctx, auto, 'anonymised_manuscript') ? [files[1]] : []));
 			const [full, blind] = await Promise.all(files.map(readFile));
@@ -646,7 +676,7 @@ export async function authorPaper(ctx, id) {
 				sections.find((x) => x.id === paper.section_id)?.checklist),
 			revisionForm(ctx, paper, authors, statement, sections, statementsFor(declared), kept,
 				// What was saved for the new version, or what went with the last
-				languagesFor(languages), records, {auto, checks})),
+				languagesFor(languages), records, {auto, checks, appendices})),
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),

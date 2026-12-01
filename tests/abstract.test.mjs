@@ -122,6 +122,18 @@ describe('what a section asks', () => {
 		await denied(site.call('author', 'save_abstract', paper, 'Changed after sending.'));
 	}));
 
+	test('the title of a draft can be corrected by its authors, and only while a draft', withSite(async (site) => {
+		const paper = await draft(site, await sectionNamed(site), 'One line.');
+		for (const who of ['editor', 'manager', 'reviewer1', 'stranger', null]) {
+			await denied(site.call(who, 'save_title', paper, 'Not theirs'));
+		}
+		await site.call('author', 'save_title', paper, 'A corrected title');
+		await assert.rejects(site.call('author', 'save_title', paper, ''), /check/);
+		await site.send('author', paper);
+		await denied(site.call('author', 'save_title', paper, 'After sending'));
+		assert.equal((await site.run('author', 'select title from public.submissions'))[0].title, 'A corrected title');
+	}));
+
 	test('a revision is asked again, and what was sent before is left as it was', withSite(async (site) => {
 		const section = await sectionNamed(site);
 		const paper = await draft(site, section, 'Sent before there were rules.');

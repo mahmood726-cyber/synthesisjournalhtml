@@ -71,7 +71,11 @@ export async function toolsFound(dataDir, {run = runProgram} = {}) {
 	for (const program of PROGRAMS) {
 		await run(program, ['--version']).catch(() => absent.push(program));
 	}
-	if (absent.length) why.push(`This computer lacks ${absent.join(' and ')}. On Ubuntu or Debian: ${INSTALL}`);
+	if (absent.length) {
+		why.push(`This computer lacks ${absent.join(' and ')}. ${process.platform === 'win32'
+			? 'This check needs the Linux edition of the journal: it does not run on Windows.'
+			: `On Ubuntu or Debian: ${INSTALL}`}`);
+	}
 	const xsl = await stylesheet(folder);
 	const named = await access(path.join(dtd, DTD)).then(() => true, () => false);
 	if (!xsl || !named) {
@@ -149,19 +153,26 @@ export async function checkXml(files, tools, {run = runProgram} = {}) {
 		await cp(tools.dtd, beside, {recursive: true});
 		const results = [];
 		for (const {name, xml} of files) {
-			const file = path.join(beside, 'under-check.xml');
-			const out = path.join(work, 'out.xml');
-			await writeFile(file, xml);
-			await rm(out, {force: true});
-			const valid = await run('xmllint', ['--noout', '--nonet', '--dtdvalid', path.join(beside, DTD), file]);
-			const style = await run('xsltproc', ['--nonet', '--stringparam', 'style', 'article', '-o', out, tools.xsl, file]);
-			const written = style.code === 0 ? await readFile(out, 'utf8').catch(() => null) : null;
-			const ran = Boolean(written?.includes('<article'));
-			results.push({name, valid: valid.code === 0,
-				invalid: valid.code === 0 ? [] : valid.stderr.split('\n').map((line) => line.replaceAll(file, name).trim())
-					.filter((line) => line && !/^\^$/.test(line)).slice(0, SHOWN),
-				...(ran ? reported(written) : {errors: [], warnings: []}),
-				failed: ran ? null : 'The Style Checker did not finish for this file.'});
+			try {
+				const file = path.join(beside, 'under-check.xml');
+				const out = path.join(work, 'out.xml');
+				await writeFile(file, xml);
+				await rm(out, {force: true});
+				const valid = await run('xmllint', ['--noout', '--nonet', '--dtdvalid', path.join(beside, DTD), file]);
+				const style = await run('xsltproc', ['--nonet', '--stringparam', 'style', 'article', '-o', out, tools.xsl, file]);
+				const written = style.code === 0 ? await readFile(out, 'utf8').catch(() => null) : null;
+				const ran = Boolean(written?.includes('<article'));
+				results.push({name, valid: valid.code === 0,
+					invalid: valid.code === 0 ? [] : valid.stderr.split('\n').map((line) => line.replaceAll(file, name).trim())
+						.filter((line) => line && !/^\^$/.test(line)).slice(0, SHOWN),
+					...(ran ? reported(written) : {errors: [], warnings: []}),
+					failed: ran ? null : 'The Style Checker did not finish for this file.'});
+			} catch (error) {
+				// One program that stops must not lose what the others found
+				if (error.code === 'ENOENT') throw error;
+				results.push({name, valid: false, invalid: [], errors: [], warnings: [],
+					failed: 'The check did not finish for this file.'});
+			}
 		}
 		return results;
 	} finally {
@@ -186,6 +197,8 @@ export async function publishedFiles(data, {language = '', noticeLicence = ''} =
 	articles.sort((a, b) => a.published_at - b.published_at || String(a.title).localeCompare(String(b.title)));
 	const files = [];
 	for (const article of articles) {
+		// Others are served between one article and the next
+		await new Promise(setImmediate);
 		const add = (notice, make) => {
 			const about = {title: article.title, notice: notice?.kind ?? null,
 				research: !notice && kindOf(article).jats === 'research-article'};

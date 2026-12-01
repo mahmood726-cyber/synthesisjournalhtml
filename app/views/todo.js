@@ -74,7 +74,12 @@ async function editorTasks(ctx) {
 	const papers = await desk(ctx);
 	const early = (await preprintTasks(ctx, papers)).map((t) => task({rank: 2, href: `#/editor/${t.paper.id}`,
 		title: t.paper.title, why: t.why, action: t.action}));
-	return early.concat(papers.filter((p) => p.need).map((p) => task({rank: p.need.late ? 0 : 2 + p.need.rank,
+	// Where nothing sends itself, say that somebody must
+	const unsent = ctx.mail && ctx.journal.mail_since ? []
+		: (await ctx.store.select('messages')).filter((m) => !m.sent_at);
+	const send = unsent.length ? [task({rank: 2, href: '#/editor/messages', title: 'Messages to send', action: 'Open',
+		why: `${plural(unsent.length, 'message waits', 'messages wait')} for a person to send: nothing goes by itself.`})] : [];
+	return early.concat(send, papers.filter((p) => p.need).map((p) => task({rank: p.need.late ? 0 : 2 + p.need.rank,
 		href: `#/editor/${p.id}`, title: p.title, why: `${p.need.text}.`,
 		urgent: Boolean(p.need.late || p.need.proofLate),
 		action: p.need.action ?? (p.need.rank === 3 ? 'Publish' : p.need.rank === 2 ? 'Decide' : 'Open')})));
@@ -83,7 +88,8 @@ async function editorTasks(ctx) {
 /** What a journal still needs before it can work well; for managers */
 async function setUp(ctx) {
 	const people = await ctx.store.rpc('journal_people', {p_journal: ctx.journal.id});
-	const others = new Set(people.filter((p) => p.user_id !== ctx.person.id).map((p) => p.user_id));
+	const others = new Set(people.filter((p) => p.user_id !== ctx.person.id && ['manager', 'editor'].includes(p.role))
+		.map((p) => p.user_id));
 	const steps = [
 		[people.some((p) => p.role === 'reviewer'), 'Add your reviewers', 'Editors can only invite people on this list.',
 			'#/editor/people'],

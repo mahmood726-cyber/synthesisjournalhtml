@@ -10,6 +10,7 @@ import {mkdtemp, mkdir, writeFile, readFile, rm} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {sample, BASE, LONG_ARTICLE} from './looks-sample.mjs';
 
 const journal = {name: 'J <script>', issn: '1234-5678', contact_email: 'a@example.org', about: {fees: 'None & "free"'}};
 const article = {submission_id: 'abc', title: 'A "quoted" <b>title</b>', abstract: 'Text', authors: ['A One', 'B Two'],
@@ -182,4 +183,21 @@ test('a licence gets a standard address only when its words name one', () => {
 test('a notice with its own DOI shows it where the DOI leads', () => {
 	const files = build({notices: [{submission_id: 'abc', kind: 'correction', body: 'A name was misspelt.', doi: '10.5555/x.c1', published_at: new Date()}]});
 	assert.match(files.get('articles/abc/index.html'), /href="https:\/\/doi\.org\/10\.5555\/x\.c1"/);
+});
+
+test('every labelled part of a structured abstract stands by itself, and signed-in ways follow the look', () => {
+	const data = sample();
+	data.articles[0] = {...data.articles[0], abstract: ['Background: One.', 'Case presentation: Two.', 'Conclusions: Three.'].join(String.fromCharCode(10))};
+	const out = buildSite({...data, app: '../'}, BASE);
+	const page = out.get(LONG_ARTICLE);
+	for (const label of ['Background:', 'Case presentation:', 'Conclusions:']) {
+		assert.ok(page.includes(`<strong>${label}</strong>`), label);
+	}
+	assert.doesNotMatch(out.get('index.html'), /Case presentation: Two/);
+	// Whatever the look, a visitor finds the way to sign in
+	for (const look of ['', 'weekly', 'blocks', 'summary', 'magazine']) {
+		const front = buildSite({...sample({look}), app: '../'}, BASE).get('index.html');
+		assert.ok(front.includes('href="../#/sign-in"'), look || 'own design');
+		assert.ok(!buildSite(sample({look}), BASE).get('index.html').includes('#/sign-in'), look || 'own design');
+	}
 });

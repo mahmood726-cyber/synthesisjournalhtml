@@ -53,7 +53,8 @@ export function mailer(settings, {log = console.error, transport} = {}) {
 				try {
 					await send({to: message.to_email, subject: message.subject.replace(/[\r\n]+/g, ' '),
 						replyTo: message.reply_to,
-						text: `${message.body}\n\n${message.journal}\n${address}\n`});
+						// The plain address shows visitors the website: this one asks to sign in
+						text: `${message.body}\n\n${message.journal}\n${address.replace(/\/?$/, '/')}#/todo\n`});
 					return {outcome: 'sent'};
 				} catch (error) {
 					return {outcome: judge(error), problem: `the mail server said: ${error.message}`};

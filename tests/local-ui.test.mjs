@@ -126,8 +126,9 @@ test('the author submits a manuscript', async () => {
 	assert.equal(await readFile(await (await download).path(), 'utf8'), 'by Ada');
 	// Signing out, then in again with the password
 	await page.getByRole('button', {name: 'Sign out'}).click();
+	// Signing out leads to the public website, which has the way back in
 	await heading(page, 'Journal of Local Trials');
-	await page.getByRole('link', {name: 'Sign in'}).click();
+	await page.getByRole('link', {name: 'Sign in'}).first().click();
 	await shot(page, '5-sign-in');
 	await page.getByLabel('E-mail address').fill('ada@example.org');
 	await page.getByLabel('Password').fill(PASSWORD);

@@ -34,7 +34,7 @@ function sectionForm(ctx, section, count) {
 			value: section?.position ?? count + 1}))),
 	field(`What belongs in it (${named})`,
 		h('textarea', {name: 'policy', rows: 2, maxlength: 5000, dir: 'auto', value: section?.policy ?? ''}),
-		'Authors see this when they choose a section.'),
+		'Authors see this when they choose a section, and it is shown on the public website.'),
 	h('div', {class: 'pair'},
 		field(`Abstract headings (${named})`, headings),
 		field(`Most words in the abstract, optional (${named})`, h('input', {name: 'abstractWords', type: 'number',

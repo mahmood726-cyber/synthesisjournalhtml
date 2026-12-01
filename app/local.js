@@ -42,7 +42,9 @@ async function start() {
 		await auth.signOut();
 		// Unsent text must not wait for the next person at this computer
 		clearAllDrafts();
-		shell.become('#/');
+		// Back to what readers see, where that is a website of its own
+		if (about.public) location.assign(about.public);
+		else shell.become('#/');
 	};
 	const account = (user) => $('#account').replaceChildren(...user
 		? [h('a', {href: '#/account', dir: 'auto'}, user.email),

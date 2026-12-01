@@ -208,6 +208,28 @@ describe('who may open them', () => {
 	}));
 });
 
+describe('a release that was a mistake', () => {
+	test('is taken back by an editor even after the decision, but never given then', withSite(async (site) => {
+		const paper = await draft(site);
+		const place = await attach(site, 'author', paper, 'A table');
+		await site.send('author', paper);
+		const assignment = await underReview(site, paper);
+		const id = await idOf(site, place);
+		await site.call('editor', 'release_appendix', id, true);
+		// A reviewer who has sent a review keeps sight of that version
+		await site.call('reviewer1', 'submit_review', assignment, 'To the authors', '', 'major_revisions');
+		await decide(site, 'editor', paper, 'revisions', 'Please revise.');
+		assert.deepEqual(await seen(site, 'reviewer1'), ['A table']);
+		for (const who of ['author', 'reviewer1', 'stranger', 'otherEditor', null]) {
+			await denied(site.call(who, 'release_appendix', id, false));
+		}
+		await site.call('editor', 'release_appendix', id, false);
+		assert.deepEqual(await seen(site, 'reviewer1'), []);
+		assert.equal(await opens(site, 'reviewer1', place), false);
+		await denied(site.call('editor', 'release_appendix', id, true));
+	}));
+});
+
 describe('a section that requires a checklist', () => {
 	test('only a manager chooses it, and every version sent must hold it', withSite(async (site) => {
 		const section = await site.call('manager', 'save_section', JOURNAL, null, 'Reviews', '', 1, true);

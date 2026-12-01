@@ -169,6 +169,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.save_question',
 		'public.save_section',
 		'public.save_template',
+		'public.save_title',
 		'public.screening_report',
 		'public.screening_service',
 		'public.send_proof',

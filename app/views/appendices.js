@@ -162,11 +162,9 @@ export function publishedAppendices(ctx, article) {
 export function editorAppendices(ctx, paper, records) {
 	const hidden = ctx.journal.review_model === 'double_anonymous';
 	const open = ['submitted', 'under_review'].includes(paper.status);
-	if (paper.shown === 'accepted') {
-		return [appendixList(ctx, records.filter((a) => a.round < paper.round)),
-			appendixPanel(ctx, paper, paper.round, records, null)];
-	}
-	const release = (item) => hidden && open && item.round === paper.round && item.stored && [
+	// Hiding is offered wherever reviewers can still open a file; showing only while
+	// the version is with them
+	const release = (item) => hidden && item.stored && (item.released || (open && item.round === paper.round)) && [
 		h('p', {class: 'muted'}, item.released ? 'Reviewers can open it.' : 'Reviewers cannot see it.'),
 		h('button', {type: 'button', class: 'quiet',
 			'aria-label': `${item.released ? 'Hide from' : 'Show to'} reviewers: ${item.title}`,
@@ -176,6 +174,10 @@ export function editorAppendices(ctx, paper, records) {
 					'Show to reviewers', () => ctx.attempt(() => ctx.store.rpc('release_appendix',
 						{p_appendix: item.id, p_released: true}), {done: 'Reviewers can now open it.'})))},
 		item.released ? 'Hide from reviewers' : 'Show to reviewers')];
+	if (paper.shown === 'accepted') {
+		return [appendixList(ctx, records.filter((a) => a.round < paper.round), release),
+			appendixPanel(ctx, paper, paper.round, records, null, release)];
+	}
 	return records.length > 0 && [h('h3', {}, 'Appendices'), appendixList(ctx, records, release)];
 }
 
@@ -186,8 +188,9 @@ export function editorAppendices(ctx, paper, records) {
  * @param {number} round  the version being prepared
  * @param {object[]} records  from the "appendices" table
  * @param {string|null} required  the checklist the paper's section asks for
+ * @param {(item: object) => *} [more]  what else is offered beside one
  */
-export function appendixPanel(ctx, paper, round, records, required) {
+export function appendixPanel(ctx, paper, round, records, required, more = () => null) {
 	const mine = ofVersion(records, round);
 	const title = h('input', {maxlength: 300, dir: 'auto'});
 	const kind = h('select', {onchange: () => {
@@ -195,7 +198,7 @@ export function appendixPanel(ctx, paper, round, records, required) {
 		if (kind.value && !title.value.trim()) title.value = checklistTitle(kind.value);
 	}}, h('option', {value: ''}, 'An appendix'),
 		CHECKLISTS.map(([key, name]) => h('option', {value: key}, `The completed ${name} checklist`)));
-	const file = h('input', {type: 'file', accept: ACCEPT});
+	const file = h('input', {type: 'file', accept: ACCEPT, 'data-unsaved': 'Add this file'});
 	const lacking = required && !mine.some((a) => a.checklist === required && a.stored);
 	if (lacking) {
 		kind.value = required;
@@ -219,7 +222,8 @@ export function appendixPanel(ctx, paper, round, records, required) {
 			item.stored && downloadButton(ctx, item),
 			h('button', {type: 'button', class: 'quiet', 'aria-label': `Remove ${appendixName(item)}: ${item.title}`,
 				onclick: () => ctx.confirm(`Remove “${item.title}”?`, 'Remove file', () => ctx.attempt(
-					() => ctx.store.rpc('remove_appendix', {p_appendix: item.id}), {done: 'File removed.'}))}, 'Remove')))),
+					() => ctx.store.rpc('remove_appendix', {p_appendix: item.id}), {done: 'File removed.'}))}, 'Remove'),
+			more(item)))),
 		mine.length < MOST_APPENDICES && form,
 	];
 }

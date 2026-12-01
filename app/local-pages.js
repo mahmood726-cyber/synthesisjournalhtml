@@ -68,7 +68,8 @@ export function setupPage(attempt, auth, done, needsCode = false) {
 export function signInPage(ctx, auth, mail, website) {
 	const signIn = form(ctx.attempt, 'Sign in', async (value) => {
 		await auth.signIn(value.email, value.password);
-		location.hash = '#/todo';
+		// Somebody sent to sign in on the way to a page goes on to it
+		if (!location.hash || location.hash === '#/sign-in') location.hash = '#/todo';
 	}, 'Signed in.',
 	field('E-mail address', email()),
 	field('Password', h('input', {type: 'password', name: 'password', required: true, autocomplete: 'current-password'})));
@@ -79,7 +80,8 @@ export function signInPage(ctx, auth, mail, website) {
 		mail
 			? form(ctx.attempt, 'E-mail me a link', (value) => auth.emailLink(value.email),
 				'If the address is right, an e-mail is on its way.', field('Your e-mail address', email()))
-			: h('p', {}, 'Ask the journal’s manager for an invitation. For a forgotten password, ask whoever runs the computer the journal is on.'),
+			: [h('p', {}, 'Ask the journal’s manager for an invitation. For a forgotten password, ask whoever runs the computer the journal is on.'),
+				ctx.journal.contact_email && h('p', {}, 'The journal’s address: ', h('a', {href: `mailto:${ctx.journal.contact_email}`}, ctx.journal.contact_email))],
 	], website);
 }
 

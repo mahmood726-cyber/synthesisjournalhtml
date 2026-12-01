@@ -202,6 +202,7 @@ h3.title { font-size: 1.35rem; }
 .masthead { padding-block: 2.25rem 1.25rem; border-block-end: 3px solid var(--accent); }
 .masthead h1 { font-size: clamp(2.1rem, 5vw, 3.2rem); margin-block: 0 0.4rem; }
 .reading { max-width: 46rem; margin-inline: auto; font: 1.1rem/1.65 var(--serif); }
+.reading * { font-variant-numeric: lining-nums; }
 .reading h1.title { font-size: clamp(2rem, 4.2vw, 2.75rem); line-height: 1.14; }
 .reading .prose { line-height: 1.65; }
 .reading .authors { display: flex; flex-wrap: wrap; gap: 0.2rem 1.5rem; font: 600 1rem/1.6 var(--sans); }

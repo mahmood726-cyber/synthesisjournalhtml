@@ -28,11 +28,11 @@ export function frontDesign({journal, sections = [], app = null}, {escape, voice
 		return to ? `<a class="button primary" href="${escape(to)}">${say(app !== null ? 'submitManuscript' : 'forAuthors')}</a>` : '';
 	};
 
-	function head({name, nav, up}) {
+	function head({name, nav, up, front = false}) {
 		const strap = strapline(journal);
 		return `<div class="utility"><div class="wrap"><span>${say('openAccess')}</span>${journal.issn ? `<span>ISSN ${escape(journal.issn)}</span>` : ''}${
 			app !== null ? `<a class="end" href="${escape(`${up}${app}#/sign-in`)}">${say('signIn')}</a>` : ''}</div></div>
-<header class="mast"><div class="wrap">${name}${strap ? `<p class="strap"${written}>${escape(strap)}</p>` : ''}${submit(up)}</div></header>
+<header class="mast${front ? '' : ' inner'}"><div class="wrap">${name}${strap ? `<p class="strap"${written}>${escape(strap)}</p>` : ''}${submit(up)}</div></header>
 <div class="navbar"><nav class="wrap" aria-label="${say('journalNav')}">${nav}</nav></div>`;
 	}
 
@@ -42,17 +42,21 @@ export function frontDesign({journal, sections = [], app = null}, {escape, voice
 			? `<nav aria-label="${title}"><h2>${title}</h2><ul>${items.map(([to, words]) => `<li><a href="${escape(to)}">${words}</a></li>`).join('')}</ul></nav>` : '');
 		const known = new Set(links.map(([to]) => to));
 		const pick = (...chosen) => chosen.filter(([to]) => known.has(to)).map(([to, key]) => [up + to, say(key)]);
-		const write = pick(['guidelines.html', 'navGuidelines']);
+		const write = pick(['guidelines.html', 'readGuidelines']);
 		if (app !== null) write.push([`${up}${app}#/author/new`, say('submitManuscript')], [`${up}${app}#/sign-in`, say('signIn')]);
 		return `<footer class="footer"><div class="wrap">
 <div><p class="foot-name"${written}>${escape(journal.name)}</p>${publisher ? `<p class="text"${written}>${escape(publisher)}</p>` : ''}${
 	journal.contact_email ? `<p>${say('contactLine', {address: escape(journal.contact_email)})}</p>` : ''}</div>
 ${column(say('footRead'), [[`${up}index.html`, say('navArticles')], ...pick(['archive.html', 'navIssues'], ['feed.xml', 'navFeed'])])}
 ${column(say('footWrite'), write)}
-${column(say('footStandards'), pick(['about.html', 'navAbout'], ['editorial.html', 'board'], ['policies.html', 'policies']))}
+${column(say('journalNav'), pick(['about.html', 'navAbout'], ['editorial.html', 'board'], ['policies.html', 'policies']))}
 <p class="foot-last">${v.wrote(journal.name)}${journal.issn ? `. ISSN ${escape(journal.issn)}` : ''}</p>
 </div></footer>`;
 	}
+
+	/** For a chosen look: the ways to sign in and to submit, where the journal has them */
+	const signLinks = (up) => (app === null ? '' : `<p><a href="${escape(`${up}${app}#/sign-in`)}">${say('signIn')}</a> <a href="${
+		escape(`${up}${app}#/author/new`)}">${say('submitManuscript')}</a></p>`);
 
 	/** A cover for a journal that has no issue yet: its name over drawn shapes */
 	function firstCover() {
@@ -119,5 +123,5 @@ ${actions ? `<p class="hero-actions">${actions}</p>` : ''}
 			`<div><h2>${say(name)}</h2><p>${say(text)}</p></div>`).join('')}</div></section>`;
 	}
 
-	return {head, foot, hero, firstCover, types, steps, standards, submit};
+	return {head, foot, hero, firstCover, types, steps, standards, submit, signLinks};
 }
