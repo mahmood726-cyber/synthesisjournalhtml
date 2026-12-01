@@ -46,6 +46,10 @@ const LABELS = ['background', 'context', 'importance', 'aims?', 'objectives?', '
 // A label ends with a colon or a full stop, or stands on its own line
 const LABELLED = new RegExp(`^\\s*(${LABELS.join('|')})(?:[ \\t]*[:.][ \\t]*\\n|[ \\t]*[:.][ \\t]+|[ \\t]*\\n)\\s*(\\S[\\s\\S]*)$`, 'i');
 
+// A capital letter, up to five words, a colon straight after them, then words. A
+// French space before the colon keeps an abstract as it was: "Design and methods: ..."
+const OTHER_LABEL = /^\s*(\p{Lu}(?:[\p{L}&,/'’ -]{0,46}\p{L})?):[ \t]*\n?\s*(\S[\s\S]*)$/u;
+
 /**
  * An abstract as parts. It is taken as structured only when there are at least
  * two parts and every one begins with a recognised label.
@@ -59,6 +63,11 @@ export function abstractParts(text) {
 		if (parts.length > 1 && parts.every(Boolean)) {
 			return parts.map((m) => ({label: tidy(m[1]), text: tidy(m[2])}));
 		}
+	}
+	// Any other short label before a colon, on every part, is a label too
+	for (const split of [/\n\s*\n/, /\n/]) {
+		const parts = whole.split(split).filter((p) => p.trim()).map((p) => OTHER_LABEL.exec(p));
+		if (parts.length > 1 && parts.every(Boolean)) return parts.map((m) => ({label: tidy(m[1]), text: tidy(m[2])}));
 	}
 	return paragraphsOf(whole).map((p) => ({label: null, text: p}));
 }
@@ -93,6 +102,17 @@ export const doiOf = (value) => {
 };
 export const orcidOf = (value) => (/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(value ?? '') ? value : null);
 export const issnOf = (value) => (/^\d{4}-\d{3}[\dX]$/.test(value ?? '') ? value : null);
+/** Whether the last character is the right one for the first seven (modulus 11) */
+export function issnValid(value) {
+	if (!issnOf(value)) return false;
+	const digits = value.replace('-', '');
+	const sum = [...digits.slice(0, 7)].reduce((n, d, i) => n + Number(d) * (8 - i), 0);
+	const check = (11 - (sum % 11)) % 11;
+	return digits[7] === (check === 10 ? 'X' : String(check));
+}
+
+/** What the Word reader writes in place of something it could not carry over */
+export const NOT_CARRIED = /\[(?:equation|field|embedded object|symbol) not carried over\]/;
 
 /** The publisher statement is "name and address": the first line is the name */
 export function publisherOf(journal) {
@@ -101,14 +121,15 @@ export function publisherOf(journal) {
 }
 
 const KINDS = [
-	[/^(research|research articles?|original research|original research articles?|original articles?)$/i,
+	[/^(research|research articles?|original research|original research articles?|original articles?|study protocols?|clinical trials?)$/i,
 		'research-article', 'Journal Article'],
-	[/^(reviews?|review articles?|systematic reviews?)$/i, 'review-article', 'Review'],
+	[/^(reviews?|review articles?|systematic reviews?(?: and meta-analys[ie]s)?|meta-analys[ie]s|narrative reviews?|scoping reviews?)$/i,
+		'review-article', 'Review'],
 	[/^editorials?$/i, 'editorial', 'Editorial'],
-	[/^(letters?|letters to the editor|correspondence)$/i, 'letter', 'Letter'],
-	[/^case reports?$/i, 'case-report', 'Case Reports'],
-	[/^(commentary|commentaries)$/i, 'article-commentary', null],
-	[/^(brief reports?|short reports?)$/i, 'brief-report', null],
+	[/^(letters?|letters? to the editors?|correspondence)$/i, 'letter', 'Letter'],
+	[/^(case reports?|case series)$/i, 'case-report', 'Case Reports'],
+	[/^(commentary|commentaries|perspectives?|viewpoints?)$/i, 'article-commentary', null],
+	[/^(brief reports?|short reports?|brief communications?|short communications?|research letters?)$/i, 'brief-report', null],
 ];
 
 /** The kind of article, told only from a section name that says it plainly */

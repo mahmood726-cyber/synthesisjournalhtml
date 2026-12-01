@@ -4,7 +4,7 @@
 // passing it does not mean PubMed Central will accept anything.
 import {zip} from '../site.js';
 import {PUBLIC_ID, jatsArticle, figuresOf} from './jats.js';
-import {packageName, SAY} from './common.js';
+import {packageName, SAY, NOT_CARRIED} from './common.js';
 
 export {packageName};
 
@@ -216,8 +216,16 @@ export function pmcCheck(xml, facts = {}) {
 	walk(root);
 	for (const rid of new Set(pointers)) must(ids.has(rid), `Something points to “${rid}”, which is not there.`);
 
+	if (!notice && body) {
+		must(!NOT_CARRIED.test(words(body)),
+			'The text still holds a note that an equation, symbol or field was not carried over from Word: put each back as text or a picture, and read the file again.');
+	}
+	for (const wrap of every(root, 'table-wrap')) {
+		must(has(wrap, 'caption'), `${words(at(wrap, 'label')[0]).trim() || 'A table'} has no caption.`);
+	}
 	for (const figure of every(root, 'fig')) {
 		const label = words(at(figure, 'label')[0]).trim() || 'A figure';
+		must(has(figure, 'caption'), `${label} has no caption.`);
 		should(has(figure, 'alt-text'), `${label} has no description for people who cannot see it.`);
 		must(every(figure, 'graphic').length, `${label} has no image file.`);
 	}
@@ -267,9 +275,11 @@ export function pmcCheck(xml, facts = {}) {
  */
 export function publishingGaps({journal, article, hasPdf = false}) {
 	const graphics = new Map(figuresOf(article.full_text).map((figure) => [figure.id, 'tif']));
-	const {xml} = jatsArticle({journal, article: {...article, published_at: article.published_at ?? new Date()}, graphics});
-	return pmcCheck(xml, {pdf: hasPdf ? true : null, imagesLater: true}).filter((p) => p.level === 'must')
-		.map((p) => p.message);
+	const {xml, problems} = jatsArticle({journal, article: {...article, published_at: article.published_at ?? new Date()}, graphics});
+	// Text the reader left out is lost for good once the article is out
+	const lost = problems.filter((say) => /was left out|not carried over/.test(say) && /text/.test(say));
+	return [...pmcCheck(xml, {pdf: hasPdf ? true : null, imagesLater: true}).filter((p) => p.level === 'must')
+		.map((p) => p.message), ...lost];
 }
 
 /** The files the supplementary material points at */

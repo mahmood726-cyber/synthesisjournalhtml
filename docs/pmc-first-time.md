@@ -59,5 +59,31 @@ only), and no AOSIS page found says how they apply to PMC.
 Register the ISSN; publish at least 25 peer-reviewed articles over about two
 years on schedule; appoint a real, varied editorial board; adopt and follow the
 policies; join the services listed; apply through the PMC Publisher Portal. A
-rejection at screening or scientific review blocks reapplying for 24 months, and
-after technical review for 12, so apply late rather than early.
+rejection at screening or scientific review blocks reapplying for 24 months. After
+technical evaluation PMC rejects a journal whose errors are still unresolved after
+three rounds; no waiting time was found on its pages (an earlier version of this
+note said 12 months without a source). Apply late rather than early.
+
+## Added on 1 December 2026, from a review against PMC's current pages
+
+- **Three deliverables the steps above did not list.** The Technical Evaluation
+  Checklist (returned before PMC starts any work), the Participation Agreement and
+  banner images (75 by 500 pixels), for pre-production. They are on the readiness
+  list under "Only you can confirm".
+- **Prepare the sample before publishing it.** The sample must be recently published
+  articles, and PMC allows three rounds of correction, but a published article's
+  record is changed only by notice. Add full text, volume, pages, licence and figures
+  before pressing Publish: the Publish screen now lists what PMC would still need.
+  An article published without full text cannot be given it afterwards; publish a
+  replacement instead.
+- **What counts towards 25.** Primary research, reviews, case reports and brief
+  reports, each with full text, a PDF and a volume. Editorials and letters do not.
+- **A clean check is not a pass.** "Check all published articles" does not look at
+  figure files; the Article Previewer does not report missing files and cannot show
+  supplementary files. Look at a sample package yourself.
+- **Word manuscripts.** Titles, authors, keywords and a writing address at the top
+  of a Word file are now left out of the text, a title typed as the only first
+  heading is left out, and "Table 1" or "Figure 1" typed in the text link to the
+  table or figure. Equations are still not converted: type them as ordinary text,
+  and the check refuses an article that still holds an "equation not carried over"
+  note.

@@ -3,7 +3,7 @@
 // is missing. It cannot say that a journal will be accepted: reviewers judge
 // quality, and several requirements cannot be seen from here.
 import {policiesOf, adoptedOn, boardOf, NEEDED} from './policies.js';
-import {licenceOf} from './xml/common.js';
+import {licenceOf, issnValid, kindOf} from './xml/common.js';
 
 const YEAR = 365.25 * 86400000;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -22,10 +22,14 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	const published = articles.filter((a) => !retracted.has(a.submission_id));
 
 	const group1 = 'Before applying';
-	add(group1, 'must', Boolean(journal.issn), 'An ISSN', journal.issn
-		? `${journal.issn}. Check that it appears in the ISSN Register.` : 'Apply to your national ISSN centre, then enter it.');
-	add(group1, 'must', published.length >= 25, 'At least 25 peer-reviewed articles',
-		`${plural(published.length, 'article')} published. Only primary peer-reviewed articles count; check that these do.`);
+	add(group1, 'must', issnValid(journal.issn), 'An ISSN', !journal.issn ? 'Apply to your national ISSN centre, then enter it.'
+		: issnValid(journal.issn) ? `${journal.issn}. Check that it appears in the ISSN Register, which cannot be done from here.`
+			: `${journal.issn} is not a valid ISSN: its last character does not fit the others. Check it against the ISSN Register.`);
+	// Only primary, peer-reviewed articles count, each in its final form
+	const primary = published.filter((a) => ['research-article', 'review-article', 'case-report', 'brief-report']
+		.includes(kindOf(a).jats) && a.full_text && a.file_extension === 'pdf' && a.volume);
+	add(group1, 'must', primary.length >= 25, 'At least 25 peer-reviewed articles',
+		`${plural(primary.length, 'article')} count: research, review, case or brief reports with full text, a PDF and a volume, of ${plural(published.length, 'published article')}. PubMed Central also asks that they were peer reviewed.`);
 	const oldest = published.length ? Math.min(...published.map((a) => new Date(a.published_at).getTime())) : null;
 	const years = oldest === null ? 0 : (now.getTime() - oldest) / YEAR;
 	add(group1, 'should', years >= 2, 'About two years of publishing',
@@ -59,7 +63,7 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	};
 	share('Full text held for XML', 'must', (a) => Boolean(a.full_text),
 		'PubMed Central needs each article’s full text. Add it from the manuscript’s page before publishing: a published article cannot be given it afterwards.');
-	share('A PDF', 'should', (a) => a.file_extension === 'pdf', 'Publish a PDF with each article.');
+	share('A PDF', 'must', (a) => a.file_extension === 'pdf', 'The sample sent for technical evaluation needs a PDF with each article.');
 	share('Abstract', 'should', (a) => Boolean(a.abstract?.trim()), 'Add the missing abstracts.');
 	share('A licence with a version and an address', 'must', (a) => Boolean(licenceOf(a.licence).url),
 		'Each article states its licence in full, such as CC BY 4.0, so that its address is known.');
@@ -89,6 +93,8 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 		['Figures at print resolution', 'TIFF or EPS originals, not screen images.'],
 		['A kept schedule', 'Publish when you said you would.'],
 		['Technical sample', 'PubMed Central asks for about 25 recent articles as XML packages, and checks them.'],
+		['Technical Evaluation Checklist', 'PubMed Central sends it, and it must be returned before PubMed Central starts any work.'],
+		['Participation Agreement and banner', 'Needed for pre-production: the signed agreement, and a banner image of 75 by 500 pixels (PNG or JPEG).'],
 	]) add(group4, 'you', null, title, detail);
 	return out;
 }

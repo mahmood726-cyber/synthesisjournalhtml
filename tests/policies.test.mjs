@@ -5,7 +5,7 @@ import {policiesOf, adoptedOn, boardOf, ownKey, POLICIES} from '../app/policies.
 import {readiness} from '../app/readiness.js';
 import {buildSite, ABOUT} from '../app/site.js';
 
-const journal = {name: 'Journal <of> Tests', issn: '1234-5678', contact_email: 'desk@example.org',
+const journal = {name: 'Journal <of> Tests', issn: '1234-5679', contact_email: 'desk@example.org',
 	review_model: 'double_anonymous', about: {}};
 const full = {scope: 'Made-up medicine.', publisher: 'Test Press\nLondon', address: '1 Test Street', fees: 'No charges.',
 	licence: 'CC BY 4.0.', frequency: 'Four issues a year.', preservation: 'None joined yet.'};
@@ -75,7 +75,8 @@ test('readiness says what is missing and claims nothing it cannot see', () => {
 	assert.equal(item(empty, 'Abstract').met, false);
 	assert.ok(empty.filter((i) => i.level === 'you').every((i) => i.met === null));
 	const articles = Array.from({length: 25}, (_, i) => ({submission_id: `a${i}`, published_at: new Date('2024-01-01'),
-		abstract: 'A', licence: 'CC BY 4.0', competing_interests: 'None', funding: 'None', file_extension: 'pdf'}));
+		abstract: 'A', licence: 'CC BY 4.0', competing_interests: 'None', funding: 'None', file_extension: 'pdf',
+		section: 'Original research', volume: '1', full_text: {sections: []}}));
 	const board = 'A | Editor | U | 0000-0002-1825-0097';
 	const ready = readiness({journal: {...journal, about: {...full, board, policies_adopted: '2026-01-01'}}, articles},
 		{address: 'https://j.example.org/', now});
@@ -83,7 +84,11 @@ test('readiness says what is missing and claims nothing it cannot see', () => {
 		'Policies adopted by the publisher', 'Every policy complete', 'Editorial board with affiliations']) {
 		assert.equal(item(ready, title).met, true, title);
 	}
-	assert.equal(item(ready, 'Full text held for XML').met, false);
+	assert.equal(item(ready, 'Full text held for XML').met, true);
+	// Without full text, a PDF or a volume an article does not count towards 25
+	const bare = readiness({journal, articles: articles.map((a) => ({...a, full_text: null}))}, {now});
+	assert.equal(item(bare, 'Full text held for XML').met, false);
+	assert.equal(item(bare, 'At least 25 peer-reviewed articles').met, false);
 	// A retracted article does not count
 	const fewer = readiness({journal, articles, notices: [{submission_id: 'a0', kind: 'retraction'}]}, {now});
 	assert.equal(item(fewer, 'At least 25 peer-reviewed articles').met, false);

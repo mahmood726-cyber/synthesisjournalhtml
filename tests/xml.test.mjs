@@ -45,7 +45,7 @@ const fullText = {
 				body: [[{content: [{text: 'Walk'}], colspan: 1, rowspan: 1}, {content: [{text: '60'}], colspan: 1, rowspan: 1},
 					{content: [], colspan: 1, rowspan: 1}]],
 				notes: [{text: 'Counts of people.'}]},
-			{type: 'table', id: 't2', label: 'Table 2', caption: [], body: [],
+			{type: 'table', id: 't2', label: 'Table 2', caption: [{text: 'An empty table'}], body: [],
 				head: [[{content: [{text: 'Only headings'}], colspan: 1, rowspan: 1}]], notes: []},
 			{type: 'figure', id: 'g001', label: 'Figure 1', caption: [{text: 'Glucose after lunch'}],
 				alt: 'Two lines; the walking group is lower.', file: 'g001.png', width: 800, height: 600},
@@ -192,10 +192,10 @@ describe('JATS', () => {
 		const bad = {sections: [
 			{id: 's1', title: 'One', level: 3, blocks: [
 				{type: 'paragraph', content: [{cite: ['r9']}, {ref: 't9'}, {text: 'x', link: 'javascript:alert(1)'}]},
-				{type: 'figure', id: 's1', label: 'Figure 1', caption: [], alt: '', file: null},
+				{type: 'figure', id: 's1', label: 'Figure 1', caption: [{text: 'Words'}], alt: '', file: null},
 				{type: 'video'}, {type: 'table', id: 'Bad Id', label: '', caption: [], head: [], body: [], notes: []},
 				{type: 'paragraph', content: []},
-				{type: 'table', id: 't5', label: 'Table 5', caption: [], head: [], body: [], notes: []},
+				{type: 'table', id: 't5', label: 'Table 5', caption: [{text: 'Words'}], head: [], body: [], notes: []},
 				{type: 'list', ordered: false, items: []},
 			]},
 			{id: 's2', title: '', level: 1, blocks: []},

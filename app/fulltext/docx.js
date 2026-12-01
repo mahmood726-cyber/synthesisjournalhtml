@@ -17,6 +17,12 @@ const CITATION = /\[\s*(\d{1,4}(?:\s*[-\u2013\u2014]\s*\d{1,4})?(?:\s*[,;]\s*\d{
 // Words after which two figures in brackets are more likely a range than a citation
 const INTERVAL = /\b(?:CI|CrI|PI|IQR|ranges?|intervals?|limits|quartiles)\b[^.[\]]{0,15}$/i;
 const KNOWN_HEADING = /^(abstract|structured abstract|references|reference list|bibliography|acknowledge?ments?)$/i;
+// A first heading that is a part of an article, not its title
+const STANDARD_FIRST = /^(abstract|introduction|background|methods?|materials and methods|summary|objectives?|purpose)\b/i;
+// What a title page holds besides the title: keywords, who to write to, where people work
+const FRONT = {keywords: /^\s*(?:key ?words?|index terms)\s*[:.]/i,
+	writer: /^\s*\*?\s*(?:corresponding author|correspondence|e-?mail)\b|\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/i,
+	place: /^\s*[\d*†‡§¶a-d]{0,3}\s*(?:department|dept\.?|school|faculty|division|university|college|institute|hospital|centre|center|clinic|laborator)/i};
 
 const excerpt = (text) => {
 	const whole = String(text).replace(/\s+/g, ' ').trim();
@@ -799,11 +805,35 @@ export async function readDocx(source) {
 		}
 	}
 
+	// A title typed as the only first-level heading would wrap the whole article in one section
+	const firstHeading = rest.findIndex((item) => item.kind === 'p' && item.heading);
+	const firsts = rest.filter((item) => item.kind === 'p' && item.heading === 1);
+	if (firsts.length === 1 && rest[firstHeading] === firsts[0] && !STANDARD_FIRST.test(firsts[0].title)
+		&& rest.some((item) => item.kind === 'p' && item.heading === 2)) {
+		problems.say(`The first heading, “${excerpt(firsts[0].title)}”, looks like the title, so it was left out: the page uses the title in the manuscript’s record.`);
+		rest.splice(firstHeading, 1);
+	}
 	const levels = rest.filter((item) => item.kind === 'p' && item.heading).map((item) => item.heading);
 	const shift = levels.length ? Math.min(...levels) - 1 : 0;
 	if (shift) problems.say(`The highest heading in the file is Heading ${shift + 1}; it was treated as the first level.`);
 	if (!levels.length) problems.say('No headings were found. Mark each heading in Word with the styles Heading 1, 2 or 3.');
-	const before = rest.findIndex((item) => item.kind === 'p' && item.heading);
+	let before = rest.findIndex((item) => item.kind === 'p' && item.heading);
+	// The title page of a typical manuscript: names, places, a writing address, keywords
+	if (before > 0) {
+		const lead = rest.slice(0, before);
+		const said = (item) => words(item.runs ?? []).trim();
+		const gone = lead.filter((item) => item.kind === 'p' && !item.heading && said(item)
+			&& (FRONT.keywords.test(said(item)) || FRONT.writer.test(said(item)) || FRONT.place.test(said(item))
+				|| (said(item).length < 300 && item.runs.some((run) => run.sup && /^[\d,*†‡§¶\s]+$/.test(run.text)))));
+		if (gone.length) {
+			// The title above them, if it is set in bold
+			const top = lead.find((item) => item.kind === 'p' && !gone.includes(item) && said(item));
+			if (top && lead.indexOf(top) < lead.indexOf(gone[0]) && top.runs.every((run) => run.bold) && said(top).length < 300) gone.unshift(top);
+			for (const item of gone) rest.splice(rest.indexOf(item), 1);
+			problems.say(`The title page (${gone.length} ${gone.length === 1 ? 'line' : 'lines'}, beginning “${excerpt(gone.map(said).join(' '))}”) was left out: the page shows the title, authors and keywords from the manuscript’s record.`);
+			before = rest.findIndex((item) => item.kind === 'p' && item.heading);
+		}
+	}
 	if (before > 0) {
 		const lead = rest.slice(0, before);
 		problems.say(`Text comes before the first heading (${lead.length} ${lead.length === 1 ? 'part' : 'parts'}, beginning “${
@@ -997,6 +1027,24 @@ export async function readDocx(source) {
 
 	// Word's cross-references to a table or figure become mentions of it
 	const labelled = new Map(sections.flatMap((s) => s.blocks).filter((b) => b.id).map((b) => [b.id, b.label]));
+	// A mention typed as "Table 1" or "Fig. 2" leads to the table or figure it names
+	const normLabel = (text) => text.toLowerCase().replace(/^fig(?:ure)?\.?\s*/, 'figure ').replace(/\s+/g, ' ').trim();
+	const byLabel = new Map([...labelled].map(([id, label]) => [normLabel(label), id]));
+	const typed = (run) => {
+		if (run.text === undefined || run.link || run.ref || run.cite) return [run];
+		const out = [];
+		let last = 0;
+		for (const found of run.text.matchAll(/\b(Table|Figure|Fig\.?)\s+(\d{1,3}[A-Za-z]?)(?![\d.]\d)/g)) {
+			const target = byLabel.get(normLabel(`${found[1]} ${found[2]}`));
+			if (!target) continue;
+			if (found.index > last) out.push({...run, text: run.text.slice(last, found.index)});
+			out.push({ref: target});
+			last = found.index + found[0].length;
+		}
+		if (!out.length) return [run];
+		if (last < run.text.length) out.push({...run, text: run.text.slice(last)});
+		return out;
+	};
 	const mention = (runs) => {
 		const out = [];
 		for (let i = 0; i < runs.length; i += 1) {
@@ -1020,7 +1068,7 @@ export async function readDocx(source) {
 				}
 				if (!target) problems.count('internal', 'A link to another place in the document is shown as ordinary text', text);
 			}
-			out.push(plain);
+			out.push(...typed(plain));
 		}
 		// Joined again where taking away a link's mark left two alike side by side
 		return out.reduce((all, run) => {
@@ -1066,7 +1114,7 @@ export async function readDocx(source) {
 		sections.splice(thanks, 1);
 	}
 	for (const s of sections) {
-		if (/^(funding|competing interests?|conflicts? of interest|declaration of (competing )?interests?)\b/i.test(s.title)) {
+		if (/^(funding|competing interests?|conflicts? of interest|declaration of (competing )?interests?|disclosures?|data availability|availability of data|ethic\w*|consent|author(?:s['’])? contributions?|trial registration|(?:use of )?(?:artificial intelligence|ai)\b)/i.test(s.title)) {
 			problems.say(`The section “${excerpt(s.title)}” was kept. The page also shows the statements in the manuscript’s record, so delete it in Word if they repeat.`);
 		}
 	}

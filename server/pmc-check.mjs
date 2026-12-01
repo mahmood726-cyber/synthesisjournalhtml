@@ -201,6 +201,7 @@ export async function publishedFiles(data, {language = '', noticeLicence = ''} =
 		await new Promise(setImmediate);
 		const add = (notice, make) => {
 			const about = {title: article.title, notice: notice?.kind ?? null,
+				figures: notice ? 0 : figuresOf(article.full_text).length,
 				research: !notice && kindOf(article).jats === 'research-article'};
 			try {
 				const name = `${packageName(journal, article, notice)}.xml`;

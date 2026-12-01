@@ -266,6 +266,7 @@ export async function indexingPage(ctx) {
 			h('p', {class: failing.length ? 'late' : 'note'}, found.files.length
 				? `${found.clean} of ${plural(found.files.length, 'file')} passed. Style Checker ${found.version}.`
 				: 'Nothing is published yet, so nothing was checked.'),
+			found.files.some((f) => f.figures) && h('p', {class: 'muted'}, `${plural(found.files.filter((f) => f.figures).length, 'article')} ${found.files.filter((f) => f.figures).length === 1 ? 'has' : 'have'} figures. The TIFF or EPS files are not looked at here: check them in the package, or in the Article Previewer.`),
 			h('p', {}, `${plural(found.research, 'research article')} published. PubMed Central asks for at least 25 peer-reviewed research articles before a journal applies.`),
 			failing.length > 0 && [h('h4', {}, 'To put right'), h('ul', {class: 'indexing'}, failing.map(one))],
 			warned.length > 0 && [h('h4', {}, 'Passed, with warnings'), h('ul', {class: 'indexing'}, warned.map(one))],

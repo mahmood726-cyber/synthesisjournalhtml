@@ -45,18 +45,36 @@ schedule; HTTPS website. SHOULD: data sharing, trial registration, corrections /
 retractions / expressions of concern, preprints, preservation.
 
 ## Technical evaluation (MUST)
-- About 25 recent sample articles, up to three rounds of correction.
+- About 25 recently published sample articles, representative of the journal's article
+  types, as a package set (XML, PDF, high-resolution images and supplementary files).
+  A Technical Evaluation Checklist must be returned before PMC starts any work. PMC
+  rejects the journal after three rounds of evaluation with errors unresolved.
+  Later, pre-production needs a signed Participation Agreement, complete article files
+  and banner images (75 by 500 pixels, PNG or JPEG).
 - One XML file per article containing the **full text**, NISO JATS preferred
-  (tagging guidelines ask JATS Journal Publishing 1.3; 1.4 is current), valid
-  against the DTD named by its PUBLIC identifier.
+  (the tagging guidelines read on 1 December 2026 cover JATS 1.0 to 1.3; PMC's
+  validation page says only "NISO JATS or NLM" and no statement about 1.4 was found),
+  valid against the DTD named by its PUBLIC identifier.
 - Metadata in every file: ISSN, publisher, copyright and licence statements,
   volume, issue, pages or elocation-id, DOI if any, accurate publication dates.
 - Matching PDF where one exists (same base file name; PDF/A preferred).
-- Figures as high-resolution TIFF or EPS (no SVG; no low-resolution images).
+- Figures as uncompressed high-resolution TIFF or EPS (no SVG), at or above their
+  intended display size: line art 900 to 1200 dpi, combination 500 to 900, halftone 300.
 - One zip per article, no folders inside; names without spaces or ?%#/: ; XML and
   PDF base names identical, other files named as the XML calls them, e.g.
   `jour-vol-uid.xml`, `jour-vol-uid.pdf`, `jour-vol-uid-g001.tif`. Delivery by
-  (S)FTP.
+  (S)FTP. Accepted archives: .zip, .tar, .gz, .tgz; no nested zips; collection-based
+  packaging ended on 1 January 2026. A revision carries a suffix such as `.r1`, holds
+  only the files that changed, and a replaced file keeps its name exactly.
+- The Article Previewer takes one article per zip, does not report missing files that
+  the XML refers to, cannot preview supplementary files, and wants formulas in MathML:
+  a clean Previewer run does not prove a package is complete.
+
+Read on 1 December 2026 at pmc.ncbi.nlm.nih.gov/pub/: addjournal, journalselect,
+min_requirements, filespec, filespec-delivery, filespec-images, filespec-banner,
+prodreq, validation, and /about/guidelines/. The Style Checker information page
+could not be read, so it is not confirmed that Style Checker 5.49 is current; check
+it before applying.
 
 ## After acceptance (MUST)
 Deposit within 4 weeks of publication, including corrections and retractions as

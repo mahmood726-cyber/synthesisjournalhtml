@@ -368,7 +368,8 @@ function fullTextXml(fullText, {base, graphics, say}) {
 		};
 		mark('doi', doiOf(r.doi));
 		mark('pmid', /^\d{1,9}$/.test(r.pmid ?? '') ? r.pmid : null);
-		return element('mixed-citation', text);
+		return element('mixed-citation', text,
+			{'publication-type': doiOf(r.doi) || /^\d{1,9}$/.test(r.pmid ?? '') ? 'journal' : null});
 	};
 
 	const refList = references.length ? block('ref-list', [
