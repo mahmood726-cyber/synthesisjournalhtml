@@ -29,6 +29,12 @@ async function start() {
 		}, about.code).flat(Infinity).filter(Boolean));
 		return;
 	}
+	// Somebody who arrives at the plain address and is not signed in gets the
+	// journal's public website; every address with "#" opens these screens
+	if (!location.hash && !auth.user() && about.public) {
+		location.replace(about.public);
+		return;
+	}
 	$('#brand').textContent = about.journal.name;
 
 	let shell;
@@ -58,10 +64,12 @@ async function start() {
 		},
 		page: (area, ctx) => {
 			if (area === 'link') return linkPage(ctx, auth, location.hash.split('/')[2] ?? '');
-			if (!ctx.person && (area === 'sign-in' || PRIVATE.includes(area))) return signInPage(ctx, auth, about.mail);
+			if (!ctx.person && (area === 'sign-in' || PRIVATE.includes(area))) return signInPage(ctx, auth, about.mail, about.public);
 			if (area === 'account') return accountPage(ctx, auth);
 			return null;
 		},
+		// "Journal" leads to the public website readers see
+		website: about.public,
 		links: (person) => [['#/sign-in', 'Sign in', !person]],
 	});
 

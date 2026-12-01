@@ -27,9 +27,9 @@ export function publicSite({data, store, base}) {
 		const {select} = makeVerbs((sql, params) => data.asUser(null, sql, params));
 		const [journal] = await select('journals');
 		if (!journal) return new Map();
-		const [articles, notices, issues] = await Promise.all([
+		const [articles, notices, issues, sections] = await Promise.all([
 			select('articles', {journal_id: journal.id}), select('article_notices'),
-			select('issues', {journal_id: journal.id})]);
+			select('issues', {journal_id: journal.id}), select('sections', {journal_id: journal.id})]);
 		// Files are fetched when asked for; here only their places
 		const files = new Map(articles.filter((a) => a.file_path)
 			.map((a) => [a.submission_id, {place: a.file_path}]));
@@ -44,7 +44,8 @@ export function publicSite({data, store, base}) {
 		const preprintFiles = new Map(preprintVersions.filter((v) => v.file_path)
 			.map((v) => [v.id, {place: v.file_path}]));
 		const coverFiles = new Map(own.covers.map((c) => [c.storage_path, {place: c.storage_path}]));
-		const pages = buildSite({journal, articles, notices, issues, files, figures, appendixFiles,
+		// These pages lie in journal/, one folder below the journal's own screens
+		const pages = buildSite({journal, articles, notices, issues, sections, app: '../', files, figures, appendixFiles,
 			coverFiles, preprints,
 			preprintVersions, preprintFiles, ...own}, base());
 		// Each lies beside its article's page

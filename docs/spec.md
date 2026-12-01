@@ -113,6 +113,14 @@ manager.
   the public pages, in the article XML as supplementary material and in the
   PubMed Central package. A proof names them, and an approval covers their
   contents. The EPUB and the print layout do not list them.
+- The website's own design (where no look is chosen) opens the front page with
+  the newest article that is not retracted, or says the first issue is in
+  preparation; then lists open sections with what each asks, the steps from
+  submission to publication and what readers can rely on. Every such statement
+  is the journal's own words or follows from the program and its review model.
+  In the self-contained edition, a visitor who is not signed in and opens the
+  plain address is taken to the public website; addresses with "#" open the
+  journal's own screens.
 - A manager may have a section require a completed reporting checklist (CONSORT,
   PRISMA, STROBE or CARE), attached as an appendix to every version sent. The
   program holds none of their wording: authors get each from the guideline's own

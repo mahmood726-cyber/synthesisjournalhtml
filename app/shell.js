@@ -61,9 +61,11 @@ export function say(message, kind = 'ok', extra) {
  *   that keep their own accounts
  * @param {() => Promise<object[]>} [site.usage]  readers' figures, where counted
  * @param {boolean} [site.automation]  whether this site runs the automatic checks
+ * @param {string|null} [site.website]  where the public website is, if apart from
+ *   these screens
  */
 export function createShell({viewer, journalKey, name, page = () => null, links: ownLinks = () => [],
-	halted = () => false, mail = false, accounts, usage, automation = false}) {
+	halted = () => false, mail = false, accounts, usage, automation = false, website = null}) {
 	// The link must move to the content, not change the address the pages are read from
 	$('.skip').addEventListener('click', (event) => {
 		event.preventDefault();
@@ -103,7 +105,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 			const [, area = '', part, extra] = location.hash.split('/');
 
 			const links = [['#/todo', 'To do', person],
-				['#/', 'Journal', true],
+				[website ?? '#/', 'Journal', true],
 				['#/preprints', 'Preprints', journal.preprints],
 				['#/author', 'Your manuscripts', person],
 				['#/reviews', 'Your reviews', person],

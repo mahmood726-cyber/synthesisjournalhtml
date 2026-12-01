@@ -27,12 +27,23 @@ function form(attempt, button, action, done, ...fields) {
 	return node;
 }
 
+/**
+ * A page somebody comes in by: the journal's name on one side, what to fill in
+ * on the other.
+ */
+function doorway(name, says, entry, website = null) {
+	return [h('div', {class: 'doorway'},
+		h('div', {class: 'welcome'}, h('p', {class: 'welcome-name', dir: 'auto'}, name), h('p', {class: 'says'}, says),
+			website && h('p', {}, h('a', {href: website}, 'Read the journal'))),
+		h('div', {class: 'entry'}, entry))];
+}
+
 /** A web address part made from a name, such as "journal-of-x" */
 export const shortName = (value) => value.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-')
 	.replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
 
 export function setupPage(attempt, auth, done, needsCode = false) {
-	return [
+	return doorway('Your journal', 'One form, and it is ready: its website, submissions, peer review and publishing.', [
 		h('h1', {}, 'Set up your journal'),
 		h('p', {}, 'This is done once. You can change the journal’s details later.'),
 		form(attempt, 'Create the journal', async (value) => {
@@ -51,17 +62,17 @@ export function setupPage(attempt, auth, done, needsCode = false) {
 			h('option', {value: 'open'}, 'Names are open'))),
 		field('Your e-mail address', email()),
 		field('Choose a password', password('password', 'new-password'), 'At least 10 characters.')),
-	];
+	]);
 }
 
-export function signInPage(ctx, auth, mail) {
+export function signInPage(ctx, auth, mail, website) {
 	const signIn = form(ctx.attempt, 'Sign in', async (value) => {
 		await auth.signIn(value.email, value.password);
 		location.hash = '#/todo';
 	}, 'Signed in.',
 	field('E-mail address', email()),
 	field('Password', h('input', {type: 'password', name: 'password', required: true, autocomplete: 'current-password'})));
-	return [
+	return doorway(ctx.journal.name, 'For authors, reviewers and editors.', [
 		h('h1', {}, 'Sign in'),
 		signIn,
 		h('h2', {}, 'New here, or forgot your password?'),
@@ -69,7 +80,7 @@ export function signInPage(ctx, auth, mail) {
 			? form(ctx.attempt, 'E-mail me a link', (value) => auth.emailLink(value.email),
 				'If the address is right, an e-mail is on its way.', field('Your e-mail address', email()))
 			: h('p', {}, 'Ask the journal’s manager for an invitation. For a forgotten password, ask whoever runs the computer the journal is on.'),
-	];
+	], website);
 }
 
 export async function linkPage(ctx, auth, token) {

@@ -17,6 +17,8 @@ import {declarationsHtml} from './statements.js';
 import {siteLook} from './site-looks.js';
 import {epubFiles, hasEpub, bookDate} from './epub.js';
 import {numbered, sizeOf} from './appendices.js';
+import {frontDesign} from './site-front.js';
+import {FRONT_STYLE} from './site-front-style.js';
 
 const escape = (value) => String(value ?? '')
 	// Characters XML does not allow at all; one of them would break the news feed
@@ -98,7 +100,10 @@ const page = ({title, head = '', body, up = '', journal, links, here, front = fa
 		: `<a class="name"${v.theirs} dir="auto" href="${up}index.html">${escape(journal.name)}</a>`;
 	// A journal's chosen look arranges the nameplate and navigation itself
 	const top = v.look ? v.look.masthead({name, nav, front, issn: journal.issn})
-		: `<div class="band"><header class="top${front ? ' front' : ''}">${name}<nav aria-label="${v.say('journalNav')}">${nav}</nav></header></div>`;
+		: v.design.head({name, nav, up});
+	const bottom = v.look ? `<footer class="foot"><p>${v.wrote(journal.name)}${journal.issn ? `. ISSN ${escape(journal.issn)}` : ''}</p>
+<p>${journal.contact_email ? v.say('contactLine', {address: escape(journal.contact_email)}) : ''}</p></footer>`
+		: v.design.foot({up, links});
 	return `<!doctype html>
 ${root(v)}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)}</title><link rel="stylesheet" href="${up}style.css">
@@ -107,8 +112,7 @@ ${head}</head><body${v.look?.body(front) ?? ''}>
 <a class="skip" href="#content">${v.say('skip')}</a>
 ${top}
 ${body}
-<footer class="foot"><p>${v.wrote(journal.name)}${journal.issn ? `. ISSN ${escape(journal.issn)}` : ''}</p>
-<p>${journal.contact_email ? v.say('contactLine', {address: escape(journal.contact_email)}) : ''}</p></footer>
+${bottom}
 </body></html>
 `;
 };
@@ -360,7 +364,7 @@ function epubFor(journal, article, notices, pictures = new Map()) {
  * @returns {Map<string, string|Uint8Array>} file name to contents
  */
 export function buildSite({journal, articles, notices, issues: notes = [], files, figures = new Map(),
-	appendixFiles = new Map(),
+	appendixFiles = new Map(), sections = [], app = null,
 	preprints = [], preprintVersions = [], preprintFiles = new Map(), ...more}, base) {
 	if (!/^https?:\/\/[^\s"<>]+\/$/.test(base)) {
 		throw new Error('give the full web address of the site, ending in /');
@@ -416,7 +420,8 @@ ${p.meta}</li>`;
 	// The nameplate of a chosen look names the issue that is out
 	v.look = siteLook(journal, {escape, voice: v,
 		folio: current ? [addressOf(current), issueHtml(current, v), monthOf(current)] : null});
-	if (v.look) out.set('style.css', out.get('style.css') + v.look.css);
+	v.design = frontDesign({journal, sections, app}, {escape, voice: v});
+	out.set('style.css', out.get('style.css') + (v.look ? v.look.css : FRONT_STYLE));
 
 	for (const article of ordered) {
 		const own = notices.filter((n) => n.submission_id === article.submission_id)
@@ -495,8 +500,8 @@ ${panel.actions}
 	const shelfPart = issues.length > 1 ? `<h2>${say('browseIssues')}</h2>\n${shelf(issues, '')}` : '';
 	const arranged = v.look?.home({strip: shown.strip(), current: currentPanel, issue: panel, latest,
 		count: ordered.length, facts, shelf: shelfPart, list});
-	out.set('index.html', page({title: journal.name, journal, links, here: 'index.html', front: true, v,
-		body: arranged ?? `<main id="content">
+	/** The front page as the looks that do not arrange their own share it */
+	const usual = () => `<main id="content">
 ${shown.strip()}
 ${currentPanel}
 <div class="front-grid">
@@ -506,7 +511,49 @@ ${ordered.length ? `<p><a href="all.html">${v.number('allCount', ordered.length)
 ${facts ? `<aside class="facts" aria-label="${say('publishingHere')}">${facts}</aside>` : ''}
 </div>
 ${shelfPart}
-</main>`}));
+</main>`;
+	/** The website's own front page: an opening panel, the articles, then what to rely on */
+	const designed = () => {
+		const lead = ordered.find((a) => !retracted.has(a.submission_id));
+		const issue = lead && issues.find((i) => i.articles.includes(lead));
+		const opening = lead ? v.design.hero({
+			kind: lead.section ? v.wrote(lead.section) : '',
+			title: `<h2${v.record(lead)}><a href="${articlePath(lead)}index.html">${escape(lead.title)}</a></h2>`,
+			summary: lead.abstract ? `<p class="hero-text"${v.record(lead)}>${escape(summary(lead.abstract))}</p>` : '',
+			by: `<p class="hero-by" dir="auto">${escape(lead.authors.join(', '))}</p>`,
+			actions: `<a class="button primary" href="${articlePath(lead)}index.html">${say('readThisArticle')}</a>${
+				issue ? `<a class="button outline" href="${addressOf(issue)}">${say('readIssue')}</a>` : ''}`,
+			cover: current ? shown.framed(current, '') : v.design.firstCover(),
+		}) : v.design.hero({
+			title: `<h2>${say(ordered.length ? 'articles' : 'firstIssue')}</h2>`,
+			summary: `${journal.about?.scope ? `<p class="hero-text"${v.theirs} dir="auto">${escape(summary(journal.about.scope))}</p>` : ''}${
+				ordered.length ? '' : `<p class="hero-text">${say('nothingYet')}</p>`}`,
+			actions: `${v.design.submit('')}${journal.about?.guidelines && app !== null
+				? `<a class="button outline" href="guidelines.html">${say('readGuidelines')}</a>` : ''}`,
+			cover: v.design.firstCover(),
+		});
+		// The article that opens the page is not listed twice, unless it is the only one
+		const others = latest.filter((a) => a !== lead);
+		const listed = others.length ? others : latest;
+		const beside = [currentPanel, facts ? `<div class="facts" aria-label="${say('publishingHere')}">${facts}</div>` : '']
+			.filter(Boolean).join('\n');
+		return `<main id="content" class="home">
+${opening}
+${shown.strip()}
+${ordered.length ? `<div class="front-grid">
+<div><h2>${say('latestArticles')}</h2>
+${list(listed, '')}
+<p><a href="all.html">${v.number('allCount', ordered.length)}</a></p></div>
+${beside ? `<aside class="beside">${beside}</aside>` : ''}
+</div>` : beside ? `<div class="front-grid"><aside class="beside">${beside}</aside></div>` : ''}
+${shelfPart ? `<div class="shelf-part">${shelfPart}</div>` : ''}
+${v.design.types()}
+${v.design.steps()}
+${v.design.standards()}
+</main>`;
+	};
+	out.set('index.html', page({title: journal.name, journal, links, here: 'index.html', front: true, v,
+		body: arranged ?? (v.look ? usual() : designed())}));
 	const addresses = [];
 	for (const [i, issue] of issues.entries()) {
 		const address = addressOf(issue);

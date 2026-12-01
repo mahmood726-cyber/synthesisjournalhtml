@@ -19,6 +19,7 @@ import {issuesOf} from '../app/issues.js';
 import {readXml} from '../app/xml/check.js';
 import {siteLabels} from '../app/site-labels.js';
 import {sample, BASE, LONG_ARTICLE, ISSUE} from './looks-sample.mjs';
+import {FRONT_STYLE} from '../app/site-front-style.js';
 
 const IDS = Object.keys(LOOKS);
 const figure = new Uint8Array([137, 80, 78, 71]);
@@ -37,6 +38,13 @@ function undrawn(page) {
 	}
 	return out;
 }
+/**
+ * A page of the usual website without what only its own design adds: its opening
+ * panel, what it publishes, the route and standards, and its foot. A look keeps
+ * everything else.
+ */
+const shared = (page) => page.replace(/<section class="(?:hero|part|standards)">[\s\S]*?<\/section>\n?/g, '')
+	.replace(/<footer class="footer">[\s\S]*?<\/footer>/, '');
 const found = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[0]);
 /** The outermost drawings of a page */
 function drawings(page) {
@@ -64,7 +72,8 @@ describe('a journal that has chosen no look', () => {
 			for (const [name, content] of files) assert.deepEqual(content, standard.get(name), `${look}: ${name}`);
 		}
 		const {journal} = sample();
-		assert.equal(standard.get('style.css'), STYLE + ARTICLE_CSS + PRESENCE_CSS + PREPRINT_CSS + colourRules(journal));
+		assert.equal(standard.get('style.css'), STYLE + ARTICLE_CSS + PRESENCE_CSS + PREPRINT_CSS + colourRules(journal)
+			+ FRONT_STYLE);
 		for (const [name, content] of pages(standard)) assert.doesNotMatch(content, /class="look|more-issues|class="folio/, name);
 	});
 
@@ -143,7 +152,7 @@ for (const id of IDS) {
 			const summaries = id === 'summary' ? null : /<p class="summary"[^>]*>.*?<\/p>/g;
 			for (const [name, content] of pages(standard)) {
 				const next = undrawn(files.get(name));
-				const old = undrawn(content);
+				const old = shared(undrawn(content));
 				for (const part of [...found(old, said), ...(summaries ? found(old, summaries) : [])]) {
 					assert.ok(next.includes(part), `${name}: ${part}`);
 				}

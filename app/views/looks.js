@@ -31,6 +31,7 @@ function samples() {
 /** Everything the website is built from, read once; files are left where they are */
 async function records(ctx) {
 	const {store, journal} = ctx;
+	const sections = await store.select('sections', {journal_id: journal.id});
 	const [articles, notices, issues, own, preprints, preprintVersions] = await Promise.all([
 		store.select('articles', {journal_id: journal.id}), store.select('article_notices'),
 		store.select('issues', {journal_id: journal.id}), readPresence(store.select, journal.id),
@@ -38,7 +39,8 @@ async function records(ctx) {
 	const none = new Uint8Array(0);
 	return {
 		sample: articles.length === 0,
-		data: {articles: articles.length ? articles : samples(), notices, issues, ...own, preprints, preprintVersions,
+		data: {articles: articles.length ? articles : samples(), notices, issues, sections, ...own, preprints,
+			preprintVersions,
 			files: new Map(articles.filter((a) => a.file_path).map((a) => [a.submission_id, none])),
 			figures: new Map(articles.map((a) => [a.submission_id,
 				new Map(Object.entries(a.figure_places ?? {}).map(([name, place]) => [name, {place}]))])),

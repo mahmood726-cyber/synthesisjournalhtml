@@ -121,8 +121,10 @@ const faint = () => {
 };
 
 describe('the public website in each look', () => {
-	for (const id of IDS) {
-		test(`${LOOKS[id].name}: no sideways scrolling on a phone or a wide screen, left to right or right to left`, async () => {
+	// The website's own design, used where no look is chosen, is held to the same
+	for (const id of ['standard', ...IDS]) {
+		const own = LOOKS[id] ?? {name: 'The own design', colour: 'teal'};
+		test(`${own.name}: no sideways scrolling on a phone or a wide screen, left to right or right to left`, async () => {
 			const {context, page} = await reader();
 			const wide = [];
 			for (const code of ['en', 'ar']) {
@@ -140,12 +142,12 @@ describe('the public website in each look', () => {
 			await context.close();
 		});
 
-		test(`${LOOKS[id].name}: words stand out from what is behind them, light and dark, in every colour`, async () => {
+		test(`${own.name}: words stand out from what is behind them, light and dark, in every colour`, async () => {
 			const {context, page} = await reader();
 			const low = [];
 			for (const colour of Object.keys(COLOURS)) {
 				site = built({look: id, colour});
-				const suggested = colour === LOOKS[id].colour;
+				const suggested = colour === own.colour;
 				for (const scheme of ['light', 'dark']) {
 					await page.emulateMedia({colorScheme: scheme});
 					for (const name of suggested ? kinds() : ['index.html', ISSUE, LONG_ARTICLE]) {
@@ -160,7 +162,7 @@ describe('the public website in each look', () => {
 			await context.close();
 		});
 
-		test(`${LOOKS[id].name}: the keyboard’s place is always shown`, async () => {
+		test(`${own.name}: the keyboard’s place is always shown`, async () => {
 			const {context, page} = await reader();
 			site = built({look: id});
 			const unseen = [];
@@ -204,7 +206,7 @@ describe('the public website in each look', () => {
 			await context.close();
 		});
 
-		test(`${LOOKS[id].name}: still for those who ask, and black on white on paper`, async () => {
+		test(`${own.name}: still for those who ask, and black on white on paper`, async () => {
 			const {context, page} = await reader({reducedMotion: 'reduce'});
 			site = built({look: id});
 			await open(page, 'index.html');
@@ -218,9 +220,9 @@ describe('the public website in each look', () => {
 					await open(page, name);
 					const paper = await page.evaluate(() => ({
 						body: getComputedStyle(document.body).backgroundColor,
-						blocks: [...document.querySelectorAll('.band,.head,.current,.issue-head,.abstract,.news,.list li,.facts,thead th')]
+						blocks: [...document.querySelectorAll('.band,.head,.current,.issue-head,.abstract,.news,.list li,.facts,thead th,.hero,.footer,.standards,.utility')]
 							.map((node) => getComputedStyle(node)).filter((s) => !['rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'].includes(s.backgroundColor)).length,
-						nav: [...document.querySelectorAll('.top nav,.contents,.actions,.more-issues,.opener')]
+						nav: [...document.querySelectorAll('.top nav,.contents,.actions,.more-issues,.opener,.utility,.navbar,.footer nav,.hero-actions')]
 							.filter((node) => node.getClientRects().length).map((node) => node.className)}));
 					assert.deepEqual(paper, {body: 'rgb(255, 255, 255)', blocks: 0, nav: []}, `${scheme} ${name}`);
 					const {out} = await page.evaluate(faint);
@@ -230,7 +232,7 @@ describe('the public website in each look', () => {
 			await context.close();
 		});
 
-		test(`${LOOKS[id].name}: covers keep their words on them`, async () => {
+		if (id !== 'standard') test(`${own.name}: covers keep their words on them`, async () => {
 			const {context, page} = await reader();
 			const escape = (value) => String(value ?? '').replace(/[&<>"']/g,
 				(c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);

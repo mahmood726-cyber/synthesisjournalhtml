@@ -309,6 +309,7 @@ export async function journalPage(ctx) {
 			preprintFiles.set(v.id, await ctx.store.download(v.file_path));
 		}
 		const archive = zip(buildSite({journal, articles, notices, issues, files, figures, appendixFiles,
+			sections: await ctx.store.select('sections', {journal_id: journal.id}),
 			coverFiles, preprints,
 			preprintVersions, preprintFiles, ...own}, address()));
 		save(archive, 'application/zip', 'journal-website.zip');
