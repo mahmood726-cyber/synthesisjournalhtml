@@ -562,6 +562,11 @@ test('a manager downloads the files indexes take, and sees what is missing', asy
 	assert.equal(pack.name, xml.name.replace('.xml', '.zip'));
 	assert.ok(pack.bytes.includes(xml.name.replace('.xml', '.pdf')));
 	await row.getByText(`In the package: ${xml.name}`).waitFor();
+	// Every article chosen, each as its own package, in one download
+	const all = await fetched('Download all packages (.zip)');
+	assert.match(all.name, /-packages.zip$/);
+	assert.ok(all.bytes.includes(pack.name), 'the article package is inside');
+	assert.ok(all.bytes.includes('README.txt'));
 	await page.setViewportSize({width: 375, height: 800});
 	const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 	await shot('14-indexing-phone');

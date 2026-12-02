@@ -8,6 +8,7 @@ import {pubmedSet} from '../xml/pubmed.js';
 import {pmcCheck, pmcPackage, packageName} from '../xml/check.js';
 import {toTiff, typeOf} from '../xml/raster.js';
 import {noticeHolder} from '../xml/common.js';
+import {zip} from '../site.js';
 
 export {noticeHolder};
 
@@ -154,6 +155,39 @@ export async function indexingPage(ctx) {
 				'Download XML (JATS)'),
 			h('button', {type: 'button', class: 'quiet', 'aria-label': `Download package: ${name}`, onclick: pack},
 				'Download PubMed Central package (.zip)'))];
+	}
+
+	/** Every article chosen above, each as its own package, in one zip for a person to upload one by one */
+	function bulk() {
+		const result = h('div', {});
+		const run = () => ctx.attempt(async () => {
+			const all = chosen();
+			const files = new Map();
+			const unready = [];
+			let n = 0;
+			for (const article of all) {
+				result.replaceChildren(h('p', {role: 'status'}, `Making package ${++n} of ${all.length}…`));
+				const extra = await converted(article);
+				const made = articleFiles(article, extra.images);
+				const pdf = article.file_extension === 'pdf' && article.file_path ? await ctx.store.download(article.file_path) : null;
+				const attached = supplementsOf(journal, article);
+				const fetched = new Map(await Promise.all(attached.map(async (a) => [a.name, await ctx.store.download(a.place)])));
+				const done = pmcPackage({journal, article, xml: made.xml, pdf, figures: made.figures, supplements: fetched});
+				files.set(done.name, done.bytes);
+				const must = [...done.problems, ...made.problems].filter((p) => p.level === 'must');
+				if (must.length) unready.push({title: article.title, count: must.length});
+			}
+			if (!files.size) throw new Error('there is no article to make a package of');
+			files.set('README.txt', new TextEncoder().encode(`One package for each article, named as PubMed Central asks. Unzip this file and upload the packages one at a time; each is a zip of its own. ${unready.length ? `${unready.length} of them lack something PubMed Central requires, listed in the program.` : 'None lacks anything required that the checks can find.'}
+`));
+			save(zip(files), 'application/zip', `${String(journal.slug || "journal").replace(/[^a-z0-9-]/gi, "")}-packages.zip`);
+			result.replaceChildren(h('p', {}, `${plural(files.size - 1, 'package')} in the download.`),
+				unready.length > 0 && [h('p', {class: 'late'}, `${plural(unready.length, 'article')} lack${unready.length === 1 ? 's' : ''} something required:`),
+					h('ul', {class: 'indexing'}, unready.map((u) => h('li', {dir: 'auto'}, `${u.title}: ${plural(u.count, 'required item')}`)))]);
+		}, {stay: true, done: 'Packages created. Nothing has been sent.'});
+		return [h('h3', {}, 'All packages at once'),
+			h('p', {class: 'muted'}, 'One download holding a package for each article chosen above, such as the 25 an application needs. Each package inside is the same as the one made article by article below.'),
+			h('p', {}, h('button', {type: 'button', onclick: run}, 'Download all packages (.zip)')), result];
 	}
 
 	function figureBox(article, figures) {
@@ -341,6 +375,7 @@ export async function indexingPage(ctx) {
 		left,
 		h('h2', {}, 'PubMed Central'),
 		checkAll(),
+		...bulk(),
 		count,
 		list,
 		h('p', {}, more),
