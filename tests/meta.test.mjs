@@ -29,7 +29,9 @@ const ratios = YI.map((y, i) => ({label: `Trial ${String.fromCharCode(65 + i)}`,
 describe('pooling with allmeta’s routines', () => {
 	test('the copy is the one that was audited', async () => {
 		const bytes = await readFile(path.join(HERE, '../app/meta/alm-ma-core.js'));
-		assert.equal(createHash('sha256').update(bytes).digest('hex'), SOURCE.sha256);
+		// Compared with line endings made alike, as git may change them between systems
+		const same = bytes.toString('latin1').split(String.fromCharCode(13, 10)).join(String.fromCharCode(10));
+		assert.equal(createHash('sha256').update(same, 'latin1').digest('hex'), SOURCE.sha256);
 	});
 
 	test('REML on the audited set gives the audited between-study variance', () => {

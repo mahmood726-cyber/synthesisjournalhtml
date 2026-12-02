@@ -11,7 +11,7 @@ import './alm-ma-core.js';
 
 const core = globalThis.AlmMaCore;
 export const SOURCE = Object.freeze({name: 'allmeta shared/ma-core.js', commit: 'b4a432d8',
-	sha256: '486008d2f2fa457e3770850cf5dd794789ece038ebb811861f9fdc9916bbee3b'});
+	sha256: '72e11fb33e72c4cc2b0d350f64be9f3e291089c41e289ac60fbf41fa69cd7089'});
 export const LIMITS = Object.freeze({studies: 100, label: 80, bytes: 30000});
 /** The normal quantile for a 95% interval */
 export const Z95 = 1.959963984540054;
