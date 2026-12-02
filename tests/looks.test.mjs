@@ -11,6 +11,7 @@ import {STYLE} from '../app/site-style.js';
 import {ARTICLE_CSS} from '../app/fulltext/html.js';
 import {PRESENCE_CSS} from '../app/site-presence.js';
 import {PREPRINT_CSS} from '../app/site-preprints.js';
+import {DETAIL_CSS} from '../app/site-details.js';
 import {COLOURS, COVERS, colourOf, coverOf, colourRules, cover} from '../app/site-theme.js';
 import {LOOKS, lookOf} from '../app/looks.js';
 import {lookCss} from '../app/look-styles.js';
@@ -72,7 +73,7 @@ describe('a journal that has chosen no look', () => {
 			for (const [name, content] of files) assert.deepEqual(content, standard.get(name), `${look}: ${name}`);
 		}
 		const {journal} = sample();
-		assert.equal(standard.get('style.css'), STYLE + ARTICLE_CSS + PRESENCE_CSS + PREPRINT_CSS + colourRules(journal)
+		assert.equal(standard.get('style.css'), STYLE + ARTICLE_CSS + PRESENCE_CSS + PREPRINT_CSS + DETAIL_CSS + colourRules(journal)
 			+ FRONT_STYLE);
 		for (const [name, content] of pages(standard)) assert.doesNotMatch(content, /class="look|more-issues|class="folio/, name);
 	});

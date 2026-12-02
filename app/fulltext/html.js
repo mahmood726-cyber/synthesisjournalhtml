@@ -138,9 +138,12 @@ ${b.notes.length ? `<p class="${prefix}notes" dir="auto">${inline(b.notes)}</p>`
 				? `<img src="${escape(address)}" alt="${escape(b.alt)}"${size}${lazy ? ' loading="lazy" decoding="async"' : ''}${xml ? '/' : ''}>`
 				: `<p class="${prefix}missing"${words.attributes}>${escape(words.missing)}${
 					b.alt ? ` ${escape(words.described).replace('{text}', () => escape(b.alt))}` : ''}</p>`;
+			// Where the page offers it, the picture at its own size, in a window of its own
+			const full = address && words.fullSize && !xml
+				? `<p class="ft-full"><a href="${escape(address)}" target="_blank" rel="noopener">${escape(words.fullSize)}</a></p>\n` : '';
 			return `<figure class="${prefix}figure${classOf(b)}" id="${at(b.id)}">
 ${image}
-${caption(b)}
+${full}${caption(b)}
 </figure>`;
 		},
 	};

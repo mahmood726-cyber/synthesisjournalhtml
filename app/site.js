@@ -11,7 +11,8 @@ import {presence, PRESENCE_CSS} from './site-presence.js';
 import {preprintSite, PREPRINT_CSS} from './site-preprints.js';
 import {coverFor} from './presence.js';
 import {POLICIES, policiesOf, adoptedOn, boardOf} from './policies.js';
-import {articleBody, contentsOf, ARTICLE_CSS} from './fulltext/html.js';
+import {articleBody, contentsOf, wordCount, ARTICLE_CSS} from './fulltext/html.js';
+import {faviconOf, ORCID_MARK, DETAIL_CSS} from './site-details.js';
 import {headLinks, structuredData, bibtex, cslJson} from './discover.js';
 import {declarationsHtml} from './statements.js';
 import {siteLook} from './site-looks.js';
@@ -106,7 +107,7 @@ const page = ({title, head = '', body, up = '', journal, links, here, front = fa
 		: v.design.foot({up, links});
 	return `<!doctype html>
 ${root(v)}<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(title)}</title><link rel="icon" href="data:,"><link rel="stylesheet" href="${up}style.css">
+<title>${escape(title)}</title><link rel="icon" href="${faviconOf(journal ?? {})}"><link rel="stylesheet" href="${up}style.css">
 <link rel="alternate" type="application/atom+xml" title="${v.say('newArticles')}" href="${up}feed.xml">
 ${head}</head><body${v.look?.body(front) ?? ''}>
 <a class="skip" href="#content">${v.say('skip')}</a>
@@ -157,7 +158,7 @@ function byline(authors) {
 	const numbered = places.length > 1;
 	return `<ul class="authors">${authors.map((a) => `<li dir="auto">${escape(a.name)}${
 		numbered && a.affiliation ? `<sup>${places.indexOf(a.affiliation) + 1}</sup>` : ''}${
-		a.orcid ? `<a href="https://orcid.org/${escape(a.orcid)}">ORCID ${escape(a.orcid)}</a>` : ''}</li>`).join('')}</ul>
+		a.orcid ? `<a class="orcid" href="https://orcid.org/${escape(a.orcid)}" aria-label="ORCID iD ${escape(a.orcid)}" title="ORCID iD ${escape(a.orcid)}">${ORCID_MARK}</a>` : ''}</li>`).join('')}</ul>
 ${places.length ? `<ol class="affiliations${numbered ? '' : ' one'}">${places.map((place) => `<li dir="auto">${escape(place)}</li>`).join('')}</ol>` : ''}`;
 }
 
@@ -240,6 +241,7 @@ function articlePage(journal, article, notices, base, links, place, v) {
 	const own = v.record(article, false);
 	const fullWords = {acknowledgements: v.words.t('acknowledgements'), references: v.words.t('references'),
 		back: v.words.t('backToText'), missing: v.words.t('pictureMissing'), described: v.words.t('pictureDescribed'),
+		fullSize: v.words.t('fullSizeImage'),
 		attributes: own ? ` lang="${v.words.code}" dir="${v.words.dir}"` : ''};
 	// Asked only about headings of a full text that has been found sound
 	const isSection = (id) => article.full_text.sections.some((s) => `ft-${s.id}` === id);
@@ -264,7 +266,7 @@ function articlePage(journal, article, notices, base, links, place, v) {
 ${place.collection}
 ${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${v.say('noticeHeading', {kind: v.say(n.kind === 'retraction' ? 'retraction' : 'correction'), date: v.date(n.published_at)})}</h2><p class="text"${v.theirs} dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</div>`).join('\n')}
 ${byline(authors)}
-<p class="meta published">${v.say('publishedOn', {date: v.date(article.published_at)})}</p>
+<p class="meta published">${v.say('publishedOn', {date: v.date(article.published_at)})}${article.full_text ? ` <span class="readtime">${v.say('readingTime', {minutes: String(Math.max(1, Math.round(wordCount(article.full_text) / 230)))})}</span>` : ''}</p>
 ${place.preprint}
 ${where || article.doi ? `<p class="meta where">${where ? `${where}. ` : ''}${article.doi ? `<a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}</p>` : ''}`;
 	const actions = `<p class="actions">${file ? `<a class="button" href="${file}">${v.say('downloadArticle', {type: escape(article.file_extension.toUpperCase())})}</a>` : ''}${hasEpub(article) ? `<a href="article.epub">${v.say('downloadEpub')}</a>` : ''}<a href="#cite">${v.say('citeThis')}</a><a href="citation.ris">${v.say('downloadCitation')}</a><a href="citation.bib">BibTeX</a></p>`;
@@ -289,6 +291,7 @@ ${article.imported ? `<p class="meta">${v.say('imported')}</p>` : ''}
 	[v.words.dir, languageOf(article.language)?.dir].includes('rtl') ? (safe) => `<bdi dir="ltr">${safe}</bdi>` : undefined)}</p>
 ${pager(v.say('moreInIssue'), place.before && [v.say('previousArticle'), `../../${articlePath(place.before)}index.html`, escape(place.before.title), v.record(place.before)],
 	place.after && [v.say('nextArticle'), `../../${articlePath(place.after)}index.html`, escape(place.after.title), v.record(place.after)])}
+<p class="top-row"><a class="to-top" href="#content">${v.say('backToTop')}</a></p>
 </article>
 </main>`;
 	return page({title: `${title} | ${journal.name}`, head, body, up: '../../', journal, links, v});
@@ -375,7 +378,7 @@ export function buildSite({journal, articles, notices, issues: notes = [], files
 	if (!/^https?:\/\/[^\s"<>]+\/$/.test(base)) {
 		throw new Error('give the full web address of the site, ending in /');
 	}
-	const out = new Map([['style.css', STYLE + ARTICLE_CSS + PRESENCE_CSS + PREPRINT_CSS + colourRules(journal)]]);
+	const out = new Map([['style.css', STYLE + ARTICLE_CSS + PRESENCE_CSS + PREPRINT_CSS + DETAIL_CSS + colourRules(journal)]]);
 	const v = voice(journal);
 	const {say} = v;
 	const ordered = [...articles].sort((a, b) => b.published_at - a.published_at);
