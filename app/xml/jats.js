@@ -4,6 +4,7 @@
 // left out and listed in `problems`.
 import {escape, tidy, element, holding, dateParts, paragraphsOf, abstractParts, keywordsOf, authorsOf,
 	nameParts, doiOf, orcidOf, issnOf, publisherOf, kindOf, licenceOf, packageName, SAY} from './common.js';
+import {mathMarkup} from '../fulltext/math.js';
 import {rolesOf, creditAddress, CREDIT_VOCABULARY, trialAddress} from '../statements.js';
 import {languageOf, translationsOf} from '../languages.js';
 import {numbered, appendixName} from '../appendices.js';
@@ -252,6 +253,15 @@ function fullTextXml(fullText, {base, graphics, say}) {
 				return '';
 			}
 			return element('xref', escape(target.label || item.ref), {'ref-type': target.type, rid: item.ref});
+		}
+		if (item.math) {
+			const shown = item.display === true;
+			const made = mathMarkup(item.math, {prefix: 'mml:', display: shown});
+			if (!made) {
+				say('An equation in the text was left out because it is not sound.');
+				return '';
+			}
+			return shown ? `<disp-formula>${made}</disp-formula>` : `<inline-formula>${made}</inline-formula>`;
 		}
 		let out = escape(item.text);
 		if (!out) return '';

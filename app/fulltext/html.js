@@ -12,6 +12,7 @@
 //                       each name in article.figure_places, and puts each at
 //                       `${articlePath(article)}${name}`
 // articleBody answers '' if there is no full text or it is not sound.
+import {mathMarkup, mathText} from './math.js';
 import {validateFullText, layoutRows, citationParts, referenceNumbers, labels, plainText, LINK, FIGURE_FILE}
 	from './model.js';
 
@@ -86,6 +87,8 @@ export function renderer(fullText, {escape = escapeText, fileAddress = () => nul
 	function piece(item) {
 		if (item.cite) return citation(item.cite);
 		if (item.ref) return `<a href="#${at(item.ref)}">${escape(names.get(item.ref) ?? '')}</a>`;
+		// Built from the tree alone; the plain words stand in where it is not sound
+		if (item.math) return mathMarkup(item.math, {display: item.display === true}) || escape(mathText(item.math));
 		let html = escape(item.text);
 		if (item.sup) html = `<sup>${html}</sup>`;
 		if (item.sub) html = `<sub>${html}</sub>`;
@@ -202,6 +205,8 @@ export const wordCount = (fullText) => plainText(fullText).split(/\s+/).filter(B
 // Added to the site's style sheet. Uses the variables of app/site-style.js.
 export const ARTICLE_CSS = `
 .fulltext{margin-block-start:2.5rem;overflow-wrap:break-word}
+.fulltext math{font-size:1.1em}
+.fulltext math[display=block]{display:block;margin-block:1rem;text-align:center;overflow-x:auto}
 .fulltext h3{font-size:1.2rem;margin-block:2rem .6rem}
 .fulltext h4{font-size:1.05rem;font-style:italic;margin-block:1.5rem .4rem}
 .fulltext :is(h2,h3,h4,figure,li,.ft-cite){scroll-margin-top:1rem}

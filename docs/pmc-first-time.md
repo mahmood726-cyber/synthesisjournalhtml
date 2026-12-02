@@ -84,6 +84,9 @@ note said 12 months without a source). Apply late rather than early.
 - **Word manuscripts.** Titles, authors, keywords and a writing address at the top
   of a Word file are now left out of the text, a title typed as the only first
   heading is left out, and "Table 1" or "Figure 1" typed in the text link to the
-  table or figure. Equations are still not converted: type them as ordinary text,
-  and the check refuses an article that still holds an "equation not carried over"
-  note.
+  table or figure. Equations made with Word's equation editor (Insert, Equation) are
+  carried over as MathML: fractions, powers, subscripts, roots, brackets, sums,
+  integrals, functions, accents and bars. Matrices and other structures are reduced to
+  their words and the problem list says so. An equation inserted as a picture, or
+  typed with ordinary text and symbols, is not an equation to PubMed Central; and the
+  check refuses an article that still holds an "equation not carried over" note.

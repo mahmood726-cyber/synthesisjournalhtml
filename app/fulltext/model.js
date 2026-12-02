@@ -2,6 +2,8 @@
 // before full text is stored or used, and what every reader of it needs. Used in
 // the browser and in Node.
 
+import {mathProblems, mathText} from './math.js';
+
 export const LIMITS = Object.freeze({
 	// The whole full text written as JSON. Held below the server's request limit.
 	bytes: 700_000,
@@ -154,6 +156,12 @@ export function validateFullText(x) {
 		if (Object.hasOwn(item, 'ref')) {
 			if (!shaped(item, `A mention in ${where}`, ['ref'])) return false;
 			if (!shown.has(item.ref)) report(`${where} mentions a table or figure that is not there (${String(item.ref).slice(0, 20)}).`);
+			return true;
+		}
+		if (Object.hasOwn(item, 'math')) {
+			if (!shaped(item, `An equation in ${where}`, ['math'], ['display'])) return false;
+			if (Object.hasOwn(item, 'display') && typeof item.display !== 'boolean') report(`An equation in ${where}: "display" may only be true or false.`);
+			for (const say of mathProblems(item.math)) report(`${say} (${where})`);
 			return true;
 		}
 		if (!shaped(item, `Text in ${where}`, ['text'], [...MARKS, 'link'])) return false;
@@ -356,6 +364,7 @@ export function plainText(value, fullText) {
 			return found.length ? `[${citationParts(found).map((p) => p.join('–')).join(',')}]` : '';
 		}
 		if (item.ref) return names.get(item.ref) ?? '';
+		if (item.math) return mathText(item.math);
 		return item.text ?? '';
 	};
 	const rows = (list) => list.map((row) => row.map((cell) => inline(cell.content)).join('\t'));

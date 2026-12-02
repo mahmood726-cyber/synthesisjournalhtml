@@ -43,3 +43,20 @@ Database: published records carry `articles.full_text jsonb` (null if none).
 Authors carry optional `given_names` and `family_name` beside the full name; the
 system never guesses them. `author_details` items gain those two keys.
 Nothing missing is ever invented: it is reported.
+
+## Equations (added 2 December 2026)
+
+An inline piece may be `{"math": tree}` or `{"math": tree, "display": true}` instead
+of text. The tree is made only of known parts, never of markup:
+
+- words: `{"t": "mi" | "mn" | "mo" | "mtext", "s": "x"}`, one to 80 characters;
+- parts holding parts: `{"t": name, "c": [parts]}` with `mrow` and `msqrt` taking one
+  or more, `mfrac`, `msup`, `msub`, `mroot`, `mover`, `munder` two, and `msubsup` and
+  `munderover` three.
+
+At most 400 parts and 14 levels. The database refuses an unknown part, a word that
+is not a short string and any hidden control character; the program checks the
+number of parts each holds, and draws MathML from the tree alone (HTML `<math>`,
+JATS `mml:` elements inside `inline-formula` or `disp-formula`). A tree that is not
+sound is drawn as its words, and left out of the JATS file with a note. Checked
+against the JATS 1.3 MathML 2 DTD on 2 December 2026.

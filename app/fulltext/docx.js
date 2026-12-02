@@ -6,6 +6,8 @@ import {parseXml, xmlText, elements, child, below, textIn} from './xml-read.js';
 import {value, toggle, runFormat, readStyles, readNumbering, readRelations, partName, symbol, picture}
 	from './docx-parts.js';
 import {LIMITS, FORBIDDEN, VISIBLE, LINK, DOI} from './model.js';
+import {fromOmml} from './omml.js';
+import {mathText} from './math.js';
 
 const MAIN = 'word/document.xml';
 const EVERY_FORBIDDEN = new RegExp(FORBIDDEN.source, 'g');
@@ -50,8 +52,8 @@ function problemList() {
 	};
 }
 
-const words = (pieces) => pieces.map((p) => p.text ?? (p.brk ? ' ' : '')).join('');
-const visible = (pieces) => pieces.some((p) => p.note || VISIBLE.test(p.text ?? ''));
+const words = (pieces) => pieces.map((p) => (p.math ? '[equation]' : p.text ?? (p.brk ? ' ' : ''))).join('');
+const visible = (pieces) => pieces.some((p) => p.note || p.math || VISIBLE.test(p.text ?? ''));
 const marks = (run) => [run.bold, run.italic, run.sup, run.sub, run.link].join('|');
 
 /** Runs with single spaces, none at either end, and like joined to like */
@@ -71,7 +73,7 @@ function tidy(pieces) {
 		spaced = text.endsWith(' ');
 		const {brk, ...rest} = piece;
 		const last = out.at(-1);
-		if (last && !last.note && last.xref === rest.xref && marks(last) === marks(rest)) last.text += text;
+		if (last && !last.note && !last.math && !rest.math && last.xref === rest.xref && marks(last) === marks(rest)) last.text += text;
 		else out.push({...rest, text});
 	}
 	while (out.length && out.at(-1).text.endsWith(' ')) {
@@ -331,9 +333,20 @@ function reader({styles, numbering, relations, problems}) {
 					break;
 				case 'w:bookmarkStart': paragraph.bookmarks.push(part.attrs['w:name']); break;
 				case 'm:oMath': case 'm:oMathPara': {
-					const letters = [...below(part, 'm:t')].map(textIn).join('');
-					problems.count('equation', 'An equation was not carried over; it is marked in the text. Put it in as a picture, or type it as ordinary text', letters);
-					add(paragraph, context, {}, '[equation not carried over]');
+					const made = fromOmml(part);
+					if (!made.node) {
+						const letters = [...below(part, 'm:t')].map(textIn).join('');
+						problems.count('equation', 'An equation was not carried over; it is marked in the text. Put it in as a picture, or type it as ordinary text', letters);
+						add(paragraph, context, {}, '[equation not carried over]');
+						break;
+					}
+					if (made.simplified) {
+						problems.count('equationsimple', 'An equation uses a structure, such as a matrix, that was reduced to its words; check it against the Word file', mathText(made.node));
+					}
+					if (!fields.some((f) => f.kind === 'TOC')) {
+						// The mark stands in the text so that nothing joins or splits it
+						paragraph.pieces.push({math: made.node, display: part.name === 'm:oMathPara', text: '￼'});
+					}
 					break;
 				}
 				case 'mc:AlternateContent':
@@ -867,8 +880,10 @@ export async function readDocx(source) {
 	const finish = (pieces, {inTable = false, where} = {}) => {
 		const runs = tidy(marked(pieces));
 		const at = where ?? (current?.title ? `in “${excerpt(current.title)}”` : 'before the first heading');
-		return referenceList.numbered
+		const linked = referenceList.numbered
 			? cite(runs, {count: referenceList.references.length, inTable, problems, cited, where: at}) : runs;
+		// An equation is stored as itself, without the mark that kept it in place
+		return linked.map((run) => (run.math ? {math: run.math, ...(run.display ? {display: true} : {})} : run));
 	};
 
 	for (const item of rest) {
@@ -886,7 +901,7 @@ export async function readDocx(source) {
 		}
 		if (item.kind === 'p') {
 			const runs = finish(item.pieces);
-			if (!runs.some((run) => run.cite || VISIBLE.test(run.text))) continue;
+			if (!runs.some((run) => run.cite || run.math || VISIBLE.test(run.text))) continue;
 			if (!item.list) {
 				list = null;
 				const text = words(item.runs);
@@ -1031,7 +1046,7 @@ export async function readDocx(source) {
 	const normLabel = (text) => text.toLowerCase().replace(/^fig(?:ure)?\.?\s*/, 'figure ').replace(/\s+/g, ' ').trim();
 	const byLabel = new Map([...labelled].map(([id, label]) => [normLabel(label), id]));
 	const typed = (run) => {
-		if (run.text === undefined || run.link || run.ref || run.cite) return [run];
+		if (run.text === undefined || run.link || run.ref || run.cite || run.math) return [run];
 		const out = [];
 		let last = 0;
 		for (const found of run.text.matchAll(/\b(Table|Figure|Fig\.?)\s+(\d{1,3}[A-Za-z]?)(?![\d.]\d)/g)) {

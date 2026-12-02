@@ -255,7 +255,7 @@ describe('reading a Word file', () => {
 		assert.deepEqual(validateFullText(fullText), []);
 		const kept = plainText(fullText);
 		const said = problems.join('\n');
-		for (const word of ['Zebra', 'inserted', '[equation not carried over]', '\u03BCg', '\u2265',
+		for (const word of ['Zebra', 'inserted', 'Energy E=mc2','\u03BCg', '\u2265',
 			'[symbol not carried over]', 'Struck', 'under', 'Pangolin footnote', 'Giraffe in a box', 'Beside the box',
 			'[embedded object not carried over]', 'a bad link', 'write', 'A bold line', '[field not carried over]',
 			'Two lines', 'Nested okapi', 'Ibex in an abstract table']) {
@@ -263,7 +263,7 @@ describe('reading a Word file', () => {
 		}
 		assert.equal(kept.split('Giraffe').length, 2, 'the fallback copy of a text box is not read twice');
 		for (const word of ['Deleted', 'Secret', 'Walrus', 'Contents entry']) assert.ok(!kept.includes(word), word);
-		for (const says of [/Walrus/, /before the first heading.*Zebra/, /tracked changes/, /equation.*E=mc2/,
+		for (const says of [/Walrus/, /before the first heading.*Zebra/, /tracked changes/,
 			/picture font|special font/, /Hidden text was left out.*Secret/, /Struck-through/, /Underlining/,
 			/footnote.*Notes/i, /Comments are not carried over/, /text box/, /embedded object/,
 			/link was left out.*javascript/, /EMF/, /no description/, /table of contents.*Contents entry/,
