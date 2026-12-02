@@ -7,6 +7,7 @@ import path from 'node:path';
 import {chromium} from 'playwright-core';
 import {serve} from '../scripts/serve.mjs';
 import {fillStatements} from './ui-statements.mjs';
+import {tiffResolution} from '../app/xml/check.js';
 
 let server;
 let browser;
@@ -673,6 +674,37 @@ test('a manager adopts the policies, sees what PubMed Central asks, and reads th
 	await page.getByRole('button', {name: 'Recalculate'}).click();
 	await page.getByText(/Recalculated from 2 studies: OR 0\.375/).waitFor();
 	await shot('17-statistics');
+});
+
+test('an author makes a forest plot, with the files PubMed Central asks for and a script that checks it', async () => {
+	await viewAs('Ada Author');
+	await page.locator('#nav').getByRole('link', {name: 'Forest plot'}).click();
+	await heading('Forest plot and pooled result').waitFor();
+	await page.getByRole('button', {name: 'Fill in an example'}).click();
+	await page.getByRole('button', {name: 'Make the plot'}).click();
+	await page.locator('svg.forest').waitFor();
+	assert.match(await page.locator('.forest-words').innerText(), /^The pooled risk ratio was 0\.\d\d \(95% CI 0\.\d\d to \d\.\d\d; 4 studies; I² = \d+%, τ² = 0\.\d{3}\), with a 95% prediction interval of \d\.\d\d to \d\.\d\d\.$/);
+	assert.equal(await page.locator('svg.forest rect').count(), 5);
+	const fetched = async (button) => {
+		const download = page.waitForEvent('download');
+		await page.getByRole('button', {name: button}).click();
+		const saved = await download;
+		return {name: saved.suggestedFilename(), bytes: await readFile(await saved.path())};
+	};
+	const tiff = await fetched('Download TIFF (900 dpi)');
+	assert.equal(tiff.name, 'forest-plot.tif');
+	assert.deepEqual([...tiff.bytes.slice(0, 4)], [0x49, 0x49, 42, 0]);
+	assert.equal(tiffResolution(new Uint8Array(tiff.bytes)), 900);
+	const picture = await fetched('Download PNG (900 dpi)');
+	assert.deepEqual([...picture.bytes.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+	const script = await fetched('Download R script');
+	assert.equal(script.name, 'replicate-pooling.R');
+	assert.match(script.bytes.toString(), /rma\(yi = yi, sei = sei/);
+	// A table that cannot be read says where
+	await page.locator('textarea[name="studies"]').fill(['study,estimate,lower,upper', 'A,1,0.5,x'].join(String.fromCharCode(10)));
+	await page.getByRole('button', {name: 'Make the plot'}).click();
+	await message('line 2: “x” is not a number');
+	await shot('15-forest');
 });
 
 test('reset brings back the starting data', async () => {

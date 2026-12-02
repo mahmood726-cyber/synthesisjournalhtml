@@ -6,6 +6,7 @@ import {issuesOf, issueName, issueSlug} from '../issues.js';
 import {jatsArticle, jatsNotice, figuresOf, supplementsOf} from '../xml/jats.js';
 import {pubmedSet} from '../xml/pubmed.js';
 import {pmcCheck, pmcPackage, packageName} from '../xml/check.js';
+import {toTiff, typeOf} from '../xml/raster.js';
 import {noticeHolder} from '../xml/common.js';
 
 export {noticeHolder};
@@ -88,11 +89,31 @@ export async function indexingPage(ctx) {
 	ctx.memory.figures ??= new Map();
 	const picked = (article) => ctx.memory.figures.get(article.submission_id) ?? new Map();
 
-	function articleFiles(article) {
-		const graphics = new Map([...picked(article)].map(([id, image]) => [id, image.extension]));
+	/**
+	 * The TIFF files the program makes from the pictures stored with an article, for
+	 * the figures that have no file picked. They hold the detail those pictures have.
+	 */
+	async function converted(article) {
+		const out = new Map();
+		const notes = [];
+		for (const figure of figuresOf(article.full_text)) {
+			const place = figure.file && article.figure_places?.[figure.file];
+			if (!place || picked(article).has(figure.id) || !typeOf(figure.file)) continue;
+			const made = await toTiff(await ctx.store.download(place), figure.file);
+			out.set(figure.id, {extension: 'tif', bytes: made.tiff});
+			notes.push(`${figure.label || figure.id} was made into a TIFF from a ${made.width} by ${made.height} pixel picture, which states ${made.dpi} dots per inch at 6.5 inches wide.`);
+		}
+		return {images: out, notes};
+	}
+
+	function articleFiles(article, more = new Map()) {
+		const images = new Map([...more, ...picked(article)]);
+		// A figure with a picture stored is named as the TIFF the package will hold
+		const graphics = new Map([...figuresOf(article.full_text).filter((f) => f.file && article.figure_places?.[f.file] && typeOf(f.file))
+			.map((f) => [f.id, 'tif']), ...[...images].map(([id, image]) => [id, image.extension])]);
 		const made = jatsArticle({journal: described(), article, notices, graphics});
 		const base = packageName(journal, article);
-		const figures = new Map([...picked(article)]
+		const figures = new Map([...images]
 			.map(([id, image]) => [`${base}-${id}.${image.extension}`, image.bytes]));
 		return {...made, base, figures};
 	}
@@ -103,7 +124,7 @@ export async function indexingPage(ctx) {
 		base: packageName(journal, article, notice), figures: new Map()});
 
 	/** The two downloads for one file, with what is missing shown above them */
-	function offer(name, make, facts, pdfOf, notice, article) {
+	function offer(name, make, facts, pdfOf, notice, article, convert) {
 		const result = h('div', {});
 		const first = make();
 		// Appendices are fetched only when the package is made, so are taken as present
@@ -116,7 +137,8 @@ export async function indexingPage(ctx) {
 			save(made.xml, 'application/xml', `${made.base}.xml`);
 		}, {stay: true, done: 'File created. Nothing has been sent.'});
 		const pack = () => ctx.attempt(async () => {
-			const made = make();
+			const extra = convert ? await convert() : {images: new Map(), notes: []};
+			const made = make(extra.images);
 			const pdf = pdfOf ? await ctx.store.download(pdfOf) : null;
 			const fetched = new Map(await Promise.all(attached.map(async (a) =>
 				[a.name, await ctx.store.download(a.place)])));
@@ -124,6 +146,7 @@ export async function indexingPage(ctx) {
 				supplements: fetched});
 			save(done.bytes, 'application/zip', done.name);
 			result.replaceChildren(h('p', {}, `In the package: ${done.files.join(', ')}.`),
+				...extra.notes.map((say) => h('p', {class: 'muted'}, say)),
 				...report(done.problems, made.problems).filter(Boolean));
 		}, {stay: true, done: 'Package created. Nothing has been sent.'});
 		return [result, h('div', {class: 'actions'},
@@ -203,9 +226,9 @@ export async function indexingPage(ctx) {
 			h('p', {class: 'muted'}, `${where ? `${where}. ` : ''}Published ${day(article.published_at)}.`),
 			!article.copyright_holder && ctx.roles.includes('manager') && holderForm(article),
 			figures.length > 0 && figureBox(article, figures),
-			offer(article.title, () => articleFiles(article),
+			offer(article.title, (more) => articleFiles(article, more),
 				{pdf: article.file_extension === 'pdf' ? true : null},
-				article.file_extension === 'pdf' ? article.file_path : null, undefined, article),
+				article.file_extension === 'pdf' ? article.file_path : null, undefined, article, () => converted(article)),
 			own.map((notice) => {
 				const name = `${KIND[notice.kind]} of ${day(notice.published_at)}`;
 				return h('div', {class: 'note'}, h('p', {}, `${name}: a file of its own.`),

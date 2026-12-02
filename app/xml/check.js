@@ -5,6 +5,9 @@
 import {zip} from '../site.js';
 import {PUBLIC_ID, jatsArticle, figuresOf} from './jats.js';
 import {packageName, SAY, NOT_CARRIED} from './common.js';
+import {tiffFacts} from './tiff.js';
+import {parityProblems} from './parity.js';
+import {articleBody} from '../fulltext/html.js';
 
 export {packageName};
 
@@ -241,6 +244,11 @@ export function pmcCheck(xml, facts = {}) {
 			const eps = extension === 'eps';
 			must(eps ? isEps(bytes) : isTiff(bytes), `${name} is not really ${eps ? 'an EPS' : 'a TIFF'} file.`);
 			const resolution = eps ? null : tiffResolution(bytes);
+			if (!eps && isTiff(bytes)) {
+				// PubMed Central takes uncompressed files only (1 is none; the tag may be absent)
+				const compression = tiffFacts(bytes)?.compression ?? 1;
+				must(compression === 1, `${name} is compressed; PubMed Central asks for uncompressed TIFF files.`);
+			}
 			// 300 dots per inch is the least accepted for photographs; drawings need more
 			if (resolution !== null) {
 				should(resolution >= 300,
@@ -278,8 +286,10 @@ export function publishingGaps({journal, article, hasPdf = false}) {
 	const {xml, problems} = jatsArticle({journal, article: {...article, published_at: article.published_at ?? new Date()}, graphics});
 	// Text the reader left out is lost for good once the article is out
 	const lost = problems.filter((say) => /was left out|not carried over/.test(say) && /text/.test(say));
+	// The web page and the file must say the same
+	const differ = parityProblems({xml, html: articleBody(article.full_text), article, readXml});
 	return [...pmcCheck(xml, {pdf: hasPdf ? true : null, imagesLater: true}).filter((p) => p.level === 'must')
-		.map((p) => p.message), ...lost];
+		.map((p) => p.message), ...lost, ...differ];
 }
 
 /** The files the supplementary material points at */
@@ -318,5 +328,7 @@ export function pmcPackage({journal, article, notice, xml, pdf = null, figures =
 	}
 	// A revision after a correction carries its number, as PubMed Central asks
 	return {name: `${base}${article.revision > 0 && !notice ? `.r${article.revision}` : ''}.zip`, bytes: zip(files), files: [...files.keys()],
-		problems: pmcCheck(xml, {pdf, figures, supplements})};
+		problems: [...pmcCheck(xml, {pdf, figures, supplements}),
+			...(notice || !article.full_text ? [] : parityProblems({xml, html: articleBody(article.full_text), article, readXml})
+				.map((message) => ({level: 'must', message})))]};
 }

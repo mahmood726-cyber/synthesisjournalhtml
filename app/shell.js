@@ -11,6 +11,7 @@ import {authorHome, newPaper, authorPaper} from './views/author.js';
 import {reviewHome, reviewOne} from './views/reviewer.js';
 import {editorHome, editorPaper} from './views/editor.js';
 import {fullTextPage} from './views/fulltext.js';
+import {forestPage} from './views/forest.js';
 import {proofPage} from './views/proofs.js';
 import {importPage} from './views/import.js';
 import {contentsPage} from './views/contents.js';
@@ -109,6 +110,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 				['#/preprints', 'Preprints', journal.preprints],
 				['#/author', 'Your manuscripts', person],
 				['#/reviews', 'Your reviews', person],
+				['#/forest', 'Forest plot', person],
 				['#/editor', 'Editorial desk', roles.length > 0],
 				...ownLinks(person)];
 			let view = page(area, ctx);
@@ -119,6 +121,8 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 			} else if (area === 'author' && person) {
 				view = part === 'new' ? newPaper(ctx) : extra === 'proof' ? proofPage(ctx, part, 'author')
 					: part ? authorPaper(ctx, part) : authorHome(ctx);
+			} else if (area === 'forest' && person) {
+				view = forestPage(ctx);
 			} else if (area === 'reviews' && person) {
 				view = part ? reviewOne(ctx, part) : reviewHome(ctx);
 			} else if (area === 'editor' && roles.length) {
