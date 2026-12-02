@@ -246,7 +246,11 @@ for (const id of IDS) {
 				assert.doesNotMatch(content, /<script(?! type="application\/ld\+json">)|<style|\sstyle="|\son[a-z]+="/, name);
 				assert.doesNotMatch(content, /<(?:img|source|iframe|video|audio|object|embed)\b[^>]*\s(?:src|data)="https?:/, name);
 			}
-			assert.doesNotMatch(files.get('style.css'), /url\(|@import|@font-face|https?:|<|expression\(/);
+			const css = files.get('style.css');
+			assert.doesNotMatch(css, /@import|https?:|<|expression\(/);
+			// The only address a style sheet may name is one of the site's own font files
+			for (const found of css.matchAll(/url\([^)]*\)/g)) assert.match(found[0], /^url\(fonts\/[A-Za-z0-9-]+\.woff\)$/);
+			for (const found of css.matchAll(/<link[^>]*>/g)) assert.fail(found[0]);
 		});
 
 		test('lets nothing typed become part of a page', () => {

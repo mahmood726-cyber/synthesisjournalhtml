@@ -12,7 +12,7 @@ const FOLDERS = {
 	'/vendor/pglite/': path.join(root, 'node_modules', '@electric-sql', 'pglite', 'dist'),
 };
 const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-	'.css': 'text/css; charset=utf-8', '.sql': 'text/plain; charset=utf-8',
+	'.css': 'text/css; charset=utf-8', '.woff': 'font/woff', '.sql': 'text/plain; charset=utf-8',
 	'.json': 'application/json', '.wasm': 'application/wasm'};
 
 async function find(url) {

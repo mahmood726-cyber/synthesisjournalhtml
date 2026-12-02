@@ -3,7 +3,7 @@
 // journal has chosen no other look.
 export const FRONT_STYLE = `
 :root{--serif:"Sitka Text",Constantia,Charter,"Source Serif 4",Cambria,Georgia,serif;
-  --display:"Sitka Display","Sitka Heading",Constantia,Charter,"Source Serif 4",Georgia,serif;
+  --display:"Source Serif 4","Sitka Display","Sitka Heading",Constantia,Charter,Georgia,serif;
   --dark:color-mix(in srgb,var(--band) 52%,#000);--action:#a8322d}
 h1,h2,h3,.name,.foot-name{font-family:var(--display)}
 .wrap{width:100%;max-width:76rem;margin-inline:auto;padding-inline:clamp(1.1rem,4vw,2rem)}

@@ -24,7 +24,7 @@ export const DETAIL_CSS = `
 .orcid{display:inline-block;margin-inline-start:.3rem;line-height:0;vertical-align:-.15em;text-decoration:none}
 .orcid-mark{width:1.05rem;height:1.05rem}
 .ft-full{margin:.35rem 0 0;font:.82rem/1.3 var(--sans);text-align:end}
-.readtime::before{content:"\\00b7\\00a0";margin-inline:.1rem .15rem}
+.readtime{margin-inline-start:.35rem}
 .to-top{display:inline-block;margin-block:2rem 0;font:600 .85rem/1 var(--sans);text-decoration:none;border:1px solid var(--rule);border-radius:999px;padding:.55rem .95rem}
 .to-top:hover{background:var(--mist);border-color:var(--deep)}
 @media print{.to-top,.ft-full,.orcid{display:none}}

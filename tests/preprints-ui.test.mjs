@@ -362,7 +362,7 @@ test('the downloaded website has the preprint page, readable on a phone, with no
 	const archive = openZip(new Uint8Array(await readFile(await (await download).path())));
 	const names = ['style.css', 'preprints/index.html', `preprints/${preprint}/index.html`,
 		`preprints/${preprint}/v1/index.html`, `preprints/${preprint}/v1/preprint.pdf`, 'preprints/feed.xml',
-		'policies.html'];
+		'policies.html', 'fonts/SourceSerif4-Roman.woff', 'fonts/SourceSerif4-Italic.woff', 'fonts/Inter.woff'];
 	for (const name of names) {
 		assert.ok(archive.has(name), name);
 		const target = path.join(work, 'site', ...name.split('/'));

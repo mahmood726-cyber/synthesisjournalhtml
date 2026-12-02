@@ -20,7 +20,7 @@ import {openZip} from '../app/fulltext/unzip.js';
 import {sample, BASE, LONG_ARTICLE, ISSUE} from './looks-sample.mjs';
 
 const IDS = Object.keys(LOOKS);
-const POLICY = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
+const POLICY = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
 const TYPES = {html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', png: 'image/png'};
 const shots = process.env.SHOTS_DIR;
 const problems = [];

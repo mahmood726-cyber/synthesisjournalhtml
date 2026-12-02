@@ -13,9 +13,9 @@ const PAGE_TYPES = {'.epub': 'application/epub+zip',
 	'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
 	'.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
 	'.bib': 'application/x-bibtex; charset=utf-8',
-	'.json': 'application/vnd.citationstyles.csl+json; charset=utf-8'};
+	'.json': 'application/vnd.citationstyles.csl+json; charset=utf-8', '.woff': 'font/woff'};
 // Its own styles only, and no scripts at all
-const POLICY = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
+const POLICY = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
 
 export function publicSite({data, store, base}) {
 	let built = null;

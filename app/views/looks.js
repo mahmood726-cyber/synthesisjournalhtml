@@ -129,7 +129,8 @@ function preview(ctx, journalAsTyped) {
 		const shown = frame.contentDocument;
 		shown.replaceChild(shown.importNode(page.documentElement, true), shown.documentElement);
 		const sheet = new frame.contentWindow.CSSStyleSheet();
-		sheet.replaceSync(site.pages.get('style.css'));
+		// The preview frame has no folder of its own: the fonts are named by their place in the app
+		sheet.replaceSync(site.pages.get('style.css').replaceAll('url(fonts/', `url(${new URL('../fonts/', import.meta.url).href}`));
 		shown.adoptedStyleSheets = [sheet];
 		fit();
 		const part = anchor && shown.getElementById(anchor);

@@ -21,7 +21,7 @@ import {oai} from './oai.mjs';
 
 const app = fileURLToPath(new URL('../app/', import.meta.url));
 const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-	'.css': 'text/css; charset=utf-8'};
+	'.css': 'text/css; charset=utf-8', '.woff': 'font/woff'};
 // The most one request may send: someone signed in asking for or changing data; a
 // visitor doing the same; and the routes for accounts and links
 const MAX_JSON_BYTES = 1024 * 1024;

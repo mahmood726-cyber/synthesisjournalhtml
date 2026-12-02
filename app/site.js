@@ -13,6 +13,7 @@ import {coverFor} from './presence.js';
 import {POLICIES, policiesOf, adoptedOn, boardOf} from './policies.js';
 import {articleBody, contentsOf, wordCount, ARTICLE_CSS} from './fulltext/html.js';
 import {faviconOf, ORCID_MARK, DETAIL_CSS} from './site-details.js';
+import {fontFiles} from './fonts-data.js';
 import {headLinks, structuredData, bibtex, cslJson} from './discover.js';
 import {declarationsHtml} from './statements.js';
 import {siteLook} from './site-looks.js';
@@ -378,7 +379,8 @@ export function buildSite({journal, articles, notices, issues: notes = [], files
 	if (!/^https?:\/\/[^\s"<>]+\/$/.test(base)) {
 		throw new Error('give the full web address of the site, ending in /');
 	}
-	const out = new Map([['style.css', STYLE + ARTICLE_CSS + PRESENCE_CSS + PREPRINT_CSS + DETAIL_CSS + colourRules(journal)]]);
+	const out = new Map([['style.css', STYLE + ARTICLE_CSS + PRESENCE_CSS + PREPRINT_CSS + DETAIL_CSS + colourRules(journal)],
+		...[...fontFiles()].map(([name, bytes]) => [`fonts/${name}`, bytes])]);
 	const v = voice(journal);
 	const {say} = v;
 	const ordered = [...articles].sort((a, b) => b.published_at - a.published_at);

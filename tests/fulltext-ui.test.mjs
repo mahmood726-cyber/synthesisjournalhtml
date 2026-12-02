@@ -14,6 +14,7 @@ import {articleBody, ARTICLE_CSS} from '../app/fulltext/html.js';
 import {dataAddress} from '../app/fulltext/print.js';
 import {readDocx} from '../app/fulltext/docx.js';
 import {sampleArticle} from './fulltext-docs.mjs';
+import {fontFiles} from '../app/fonts-data.js';
 
 let server;
 let browser;
@@ -189,10 +190,13 @@ test('on a public page, under its rules, the article’s body fits a phone and a
 	const body = articleBody(fullText, {fileAddress: (name) => dataAddress(name, files.get(name))});
 	const own = await page.context().newPage();
 	watch(own);
+	const fonts = fontFiles();
 	await own.route(`${base}public-test/**`, (route) => route.fulfill(route.request().url().endsWith('.css')
 		? {contentType: 'text/css', body: STYLE + ARTICLE_CSS}
-		: {contentType: 'text/html; charset=utf-8',
-			headers: {'Content-Security-Policy': 'default-src \'none\'; style-src \'self\'; img-src \'self\' data:'},
+		: route.request().url().endsWith('.woff')
+			? {contentType: 'font/woff', body: Buffer.from(fonts.get(route.request().url().split('/').pop()) ?? [])}
+			: {contentType: 'text/html; charset=utf-8',
+			headers: {'Content-Security-Policy': 'default-src \'none\'; style-src \'self\'; font-src \'self\'; img-src \'self\' data:'},
 			body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head><body><main id="content" class="article"><nav class="contents" aria-label="In this article"><ol><li><a href="#ft-references">References</a></li></ol></nav><article><h1>Title</h1>${body}</article></main></body></html>`}));
 	for (const [name, width] of [['desktop', 1280], ['phone', 360]]) {
 		await own.setViewportSize({width, height: 800});

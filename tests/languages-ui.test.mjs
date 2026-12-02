@@ -253,9 +253,10 @@ for (const code of ['fr', 'ar']) {
 			const name = new URL(route.request().url()).pathname.slice(`/site-${code}/`.length);
 			const body = files.get(name);
 			if (body === undefined) return route.fulfill({status: 404, body: 'not found'});
-			return route.fulfill({body: String(body),
-				contentType: name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8',
-				headers: {'Content-Security-Policy': 'default-src \'none\'; style-src \'self\'; img-src \'self\' data:'}});
+			// Font files are bytes; everything else is text
+			return route.fulfill({body: body instanceof Uint8Array ? Buffer.from(body) : String(body),
+				contentType: name.endsWith('.css') ? 'text/css; charset=utf-8' : name.endsWith('.woff') ? 'font/woff' : 'text/html; charset=utf-8',
+				headers: {'Content-Security-Policy': 'default-src \'none\'; style-src \'self\'; font-src \'self\'; img-src \'self\' data:'}});
 		});
 		const rtl = code === 'ar';
 		for (const [device, width, height] of [['desktop', 1280, 900], ['phone', 360, 780]]) {

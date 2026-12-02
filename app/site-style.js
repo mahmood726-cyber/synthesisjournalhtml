@@ -3,11 +3,14 @@
 // system's sans.
 import {COVER_CSS} from './site-theme.js';
 
-export const STYLE = `:root{
+export const STYLE = `@font-face{font-family:"Source Serif 4";src:url(fonts/SourceSerif4-Roman.woff) format("woff");font-weight:400 700;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Serif 4";src:url(fonts/SourceSerif4-Italic.woff) format("woff");font-weight:400 700;font-style:italic;font-display:swap}
+@font-face{font-family:"Inter";src:url(fonts/Inter.woff) format("woff");font-weight:400 700;font-style:normal;font-display:swap}
+:root{
   --paper:#fff;--ink:#17262e;--soft:#4e636d;--deep:#0b5963;--on-deep:#fff;--bright:#00879e;
   --mist:#eef5f6;--band:#0b5963;--rule:#cbdcdf;--warn:#a8322d;--warn-mist:#fbeceb;
-  --serif:Constantia,Charter,"Bitstream Charter","Source Serif 4","Source Serif Pro",Cambria,Georgia,serif;
-  --sans:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+  --serif:"Source Serif 4",Constantia,Charter,"Bitstream Charter","Source Serif Pro",Cambria,Georgia,serif;
+  --sans:Inter,"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
   color-scheme:light dark}
 @media (prefers-color-scheme:dark){:root{
   --paper:#0f181c;--ink:#e4edef;--soft:#9fb4bb;--deep:#7cccd4;--on-deep:#06282d;--bright:#4fc1d3;
