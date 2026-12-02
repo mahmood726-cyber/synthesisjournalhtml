@@ -58,6 +58,7 @@ export const TABLES = {
 	statements: ['submission_id'],
 	submission_authors: ['submission_id', 'position'],
 	submissions: ['id'],
+	technical_corrections: ['id'],
 };
 
 /** Columns holding a date or a time; the screens expect Date values */
@@ -70,7 +71,7 @@ export const DATE_COLUMNS = new Set([
 ]);
 
 /** Function arguments the database takes as JSON */
-export const JSON_ARGUMENTS = new Set(['p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_consent', 'p_details',
+export const JSON_ARGUMENTS = new Set(['p_changes', 'p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_consent', 'p_details',
 	'p_full_text', 'p_funders', 'p_settings', 'p_statements', 'p_suggested', 'p_opposed', 'p_translations', 'p_report',
 	'p_points']);
 

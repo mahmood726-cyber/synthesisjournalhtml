@@ -96,8 +96,10 @@ export async function fullTextPage(ctx, id) {
 		ctx.store.select('articles', where), ctx.store.select('article_notices', where)]);
 
 	const open = paper.shown === 'accepted';
+	// After publication an editor may still mend the text, as a logged technical correction
+	const correcting = Boolean(published) && ctx.roles.some((role) => role === 'editor' || role === 'manager');
 	const key = `${ctx.person.id}.${id}`;
-	const pending = open && ctx.memory.fulltext?.key === key ? ctx.memory.fulltext : null;
+	const pending = (open || correcting) && ctx.memory.fulltext?.key === key ? ctx.memory.fulltext : null;
 	// After publication the public record is what counts
 	const stale = !published && saved && saved.round !== paper.round;
 	const stored = published ? published.full_text : saved?.body;
@@ -116,7 +118,7 @@ export async function fullTextPage(ctx, id) {
 		return view;
 	}
 
-	if (open) {
+	if (open || correcting) {
 		const input = h('input', {type: 'file', accept: '.docx', onchange: () => ctx.attempt(async () => {
 			const file = input.files[0];
 			// So that choosing the same file again reads it again
@@ -127,14 +129,17 @@ export async function fullTextPage(ctx, id) {
 			const made = await readDocx(new Uint8Array(await file.arrayBuffer()));
 			ctx.memory.fulltext = {key, name: file.name, ...made};
 		}, {done: 'Word file read. Check it below; nothing is saved yet.'})});
-		view.push(h('section', {}, h('h2', {}, '1. Choose the author’s Word file'),
+		view.push(h('section', {}, h('h2', {}, correcting ? '1. Choose the corrected Word file' : '1. Choose the author’s Word file'),
+			correcting && h('p', {class: 'alert'}, 'This article is published. A correction replaces its text for readers, in its XML and in its PDF, is logged with your reason, and cannot add or remove pictures. Changing what the article says is a correction notice instead.'),
 			field('Word file (.docx)', input,
 				'It is read on this computer. Use Word’s heading, caption and list styles for the best result.')));
 	}
 
 	if (pending) {
 		const wrong = validateFullText(pending.fullText);
+		const reason = h('input', {name: 'reason', maxlength: 1000, dir: 'auto', required: true});
 		view.push(h('section', {}, h('h2', {}, '2. Check what was read'),
+			correcting && field('Why is the text being corrected?', reason, 'Kept with what stood before, and shown to the journal’s editors.'),
 			h('p', {dir: 'auto'}, `From ${pending.name}: ${wrong.length ? 'see below' : counted(pending.fullText)}. Nothing is saved yet.`),
 			wrong.length > 0 && h('div', {class: 'alert', id: 'unsound'}, h('p', {}, 'This cannot be saved yet. Change the Word file and choose it again.'),
 				h('ul', {}, wrong.map((w) => h('li', {dir: 'auto'}, w)))),
@@ -145,9 +150,13 @@ export async function fullTextPage(ctx, id) {
 				: h('p', {}, 'Still compare the preview with the Word file before saving.'),
 			h('p', {class: 'actions'},
 				h('button', {type: 'button', disabled: wrong.length > 0, onclick: () => ctx.attempt(async () => {
-					await save(ctx, paper, pending);
+					if (correcting) {
+						if (!reason.value.trim()) throw new Error('say why the text is being corrected');
+						await ctx.store.rpc('correct_published', {p_submission: id, p_reason: reason.value,
+							p_changes: JSON.stringify({full_text: pending.fullText})});
+					} else await save(ctx, paper, pending);
 					ctx.memory.fulltext = null;
-				}, {done: 'Full text saved.'})}, 'Save this full text'),
+				}, {done: correcting ? 'Corrected. The article’s files will show the new text.' : 'Full text saved.'})}, correcting ? 'Correct the published text' : 'Save this full text'),
 				h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(async () => {
 					ctx.memory.fulltext = null;
 				}, {done: 'Discarded. Nothing was changed.'})}, 'Discard')),

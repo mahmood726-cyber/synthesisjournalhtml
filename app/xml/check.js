@@ -316,6 +316,7 @@ export function pmcPackage({journal, article, notice, xml, pdf = null, figures =
 		if (!SAFE_NAME.test(name) || files.has(name)) throw new Error(`“${name}” cannot be used as a file name`);
 		files.set(name, bytes);
 	}
-	return {name: `${base}.zip`, bytes: zip(files), files: [...files.keys()],
+	// A revision after a correction carries its number, as PubMed Central asks
+	return {name: `${base}${article.revision > 0 && !notice ? `.r${article.revision}` : ''}.zip`, bytes: zip(files), files: [...files.keys()],
 		problems: pmcCheck(xml, {pdf, figures, supplements})};
 }

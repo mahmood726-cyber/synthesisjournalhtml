@@ -171,7 +171,9 @@ test('the details carry to publishing, and the PDF is uploaded with the usual co
 	await page.getByRole('link', {name: 'See the full text and its PDF layout'}).click();
 	await page.getByRole('heading', {name: 'The published full text'}).waitFor();
 	assert.deepEqual(await loaded(page.locator('.fulltext-preview img')), [1200]);
-	assert.equal(await page.getByLabel('Word file (.docx)').count(), 0);
+	// An editor may still correct the text, with a reason, and is told what that means
+	await page.getByRole('heading', {name: '1. Choose the corrected Word file'}).waitFor();
+	await page.getByText('A correction replaces its text for readers').waitFor();
 	await shot('3-published');
 });
 

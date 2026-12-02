@@ -232,6 +232,9 @@ const mutations = {
 	'competing interests not asked': 'drop trigger x_require_interests on public.submissions',
 	'copyright holder replaced': without('public.record_copyright(uuid,text)',
 		`raise exception 'this article already records who holds copyright; that is not changed';`, 'null;'),
+	'correction without a reason': without('public.correct_published(uuid,text,jsonb)', 'if app.blank(reason) then', 'if false then'),
+	'correction of a title': without('public.correct_published(uuid,text,jsonb)', "'copyright_holder', 'funding',", "'copyright_holder', 'title', 'funding',"),
+	'correction adds a picture': without('public.correct_published(uuid,text,jsonb)', 'if not a.figure_places ? fig then', 'if false then'),
 	'unpublished covers read': 'create policy weak on public.issue_covers for select to anon, authenticated using (true)',
 	'draft announcements read': 'create policy weak on public.announcements for select to anon, authenticated using (true)',
 	'anyone fills a cover': `create or replace function app.may_fill_cover(p_path text, p_user uuid) returns boolean
@@ -271,7 +274,7 @@ const only = process.argv.slice(2);
 const FILES = ['tests/editorial.test.mjs', 'tests/access.test.mjs', 'tests/sweep.test.mjs', 'tests/import.test.mjs',
 	'tests/hosted.test.mjs', 'tests/mail.test.mjs', 'tests/features.test.mjs', 'tests/crossref.test.mjs',
 	'tests/languages.test.mjs', 'tests/production.test.mjs', 'tests/presence.test.mjs', 'tests/merged.test.mjs',
-	'tests/preprints.test.mjs', 'tests/automation.test.mjs'];
+	'tests/preprints.test.mjs', 'tests/automation.test.mjs', 'tests/corrections.test.mjs'];
 
 /** Runs one test file and stops as soon as the answer is known */
 const run = (file, sql) => new Promise((resolve) => {

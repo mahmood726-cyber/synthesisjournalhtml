@@ -106,6 +106,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.confirm_anonymised',
 		'public.confirm_reference_doi',
 		'public.correct_languages',
+		'public.correct_published',
 		'public.create_submission',
 		'public.declare_conflict',
 		'public.declare_statements',

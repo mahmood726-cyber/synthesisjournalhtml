@@ -156,6 +156,28 @@ export async function indexingPage(ctx) {
 			`Added: ${[...picked(article)].map(([id, image]) => `${id}.${image.extension}`).join(', ')}.`)];
 	}
 
+	/** A technical correction of the details of a published article, by an editor, with its reason */
+	function correctForm(article) {
+		const box = (name, value) => h('input', {name, value: value ?? '', maxlength: 20});
+		const reason = h('input', {name: 'reason', required: true, maxlength: 1000, dir: 'auto'});
+		const form = h('form', {onsubmit: (event) => {
+			event.preventDefault();
+			const typed = Object.fromEntries([...new FormData(form)].filter(([name]) => name !== 'reason').map(([name, value]) => [name, value.trim()]));
+			const changes = Object.fromEntries(Object.entries(typed).filter(([name, value]) => value !== String(article[name] ?? '')));
+			if (!Object.keys(changes).length) return ctx.attempt(async () => { throw new Error('nothing differs from the published article'); });
+			ctx.confirm(`Correct “${article.title}”? Readers see the new details, its files change, and the old ones are kept in a log.`,
+				'Correct details', () => ctx.attempt(() => ctx.store.rpc('correct_published',
+					{p_submission: article.submission_id, p_reason: reason.value, p_changes: JSON.stringify(changes)}), {done: 'Corrected.'}));
+		}},
+			h('details', {}, h('summary', {}, `Correct the details of ${article.title}`),
+				h('div', {class: 'pair'}, field('Volume', box('volume', article.volume)), field('Issue', box('issue', article.issue)),
+					field('First page', box('first_page', article.first_page)), field('Last page', box('last_page', article.last_page))),
+				field('Licence', h('input', {name: 'licence', value: article.licence ?? '', maxlength: 200})),
+				field('Why is it being corrected?', reason, 'Required. Kept with the old values; a change to the title, authors or abstract is a correction notice.'),
+				h('button', {type: 'submit', class: 'quiet'}, 'Correct details')));
+		return form;
+	}
+
 	/** For an article that records no holder: its own, once */
 	function holderForm(article) {
 		const box = h('input', {name: 'holder', required: true, maxlength: 300, dir: 'auto'});
@@ -188,7 +210,8 @@ export async function indexingPage(ctx) {
 				const name = `${KIND[notice.kind]} of ${day(notice.published_at)}`;
 				return h('div', {class: 'note'}, h('p', {}, `${name}: a file of its own.`),
 					offer(`${name}, ${article.title}`, () => noticeFiles(article, notice), {}, null, notice, article));
-			}));
+			}),
+			ctx.roles.some((role) => role === 'editor' || role === 'manager') && correctForm(article));
 	}
 
 	let limit = AT_ONCE;
