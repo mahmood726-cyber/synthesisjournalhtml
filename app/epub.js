@@ -121,6 +121,8 @@ export function epubFiles({journal, article, notices = [], files = new Map()}) {
 	const keywords = (article.keywords ?? []).filter((word) => String(word).trim());
 	// The authors' own key points, after the abstract
 	const points = (article.key_points ?? []).map((point) => String(point ?? '').trim()).filter(Boolean);
+	// The authors' plain-language summary, in their paragraphs
+	const summary = String(article.plain_language_summary ?? '').split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
 	// Titles, abstracts and keywords in further languages, headed by each one's own name
 	const added = translationsOf(article);
 	const further = added.map(({language, title: named, abstract: said, keywords: words}) =>
@@ -151,6 +153,8 @@ ${article.doi ? `<p class="meta"><a href="${escape(doiAddress(article.doi))}">${
 <p class="meta">Licence: ${escape(article.licence || 'not stated')}</p>
 ${abstract.length ? `<h2 id="abstract">Abstract</h2>
 ${abstract.map((part) => `<p class="text" dir="auto">${escape(part)}</p>`).join('\n')}` : ''}
+${summary.length ? `<h2 id="plain-language-summary">Plain-language summary</h2>
+${summary.map((part) => `<p class="text" dir="auto">${escape(part)}</p>`).join('\n')}` : ''}
 ${points.length ? `<h2 id="key-points">Key points</h2>
 <ul>${points.map((point) => `<li dir="auto">${escape(point)}</li>`).join('\n')}</ul>` : ''}
 ${keywords.length ? `<p id="keywords" dir="auto"><strong>Keywords:</strong> ${keywords.map(escape).join('; ')}</p>` : ''}
@@ -164,6 +168,7 @@ ${statements ? `<h2 id="declarations">Declarations</h2>
 <p dir="auto">${escape(citation(journal, {...article, title}, authors))}</p>`;
 
 	const headings = [['title', title], ...(abstract.length ? [['abstract', 'Abstract']] : []),
+		...(summary.length ? [['plain-language-summary', 'Plain-language summary']] : []),
 		...(points.length ? [['key-points', 'Key points']] : []),
 		...added.map(({language}) => [`lang-${language.code}`, autonym(language)]),
 		...contentsOf(fullText), ...(statements ? [['declarations', 'Declarations']] : []), ['cite', 'How to cite']]

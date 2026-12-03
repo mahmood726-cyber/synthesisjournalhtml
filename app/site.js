@@ -276,6 +276,13 @@ function glance(article, v) {
 		`<div><dt>${escape(p.label.replace(/[.:]$/, ''))}</dt><dd${v.record(article)}>${escape(p.text)}</dd></div>`).join('')}</dl><p class="meta">${v.say('atAGlanceNote')}</p></aside>\n`;
 }
 
+/** The authors' own plain-language summary under the abstract, in their paragraphs; nothing where they wrote none */
+function plainSummary(article, v) {
+	const text = String(article.plain_language_summary ?? '').trim();
+	if (!text) return '';
+	return `<section class="summary"><h2 id="plain-language-summary">${v.say('plainLanguageSummary')}</h2>\n${paragraphs(text, false, v.record(article))}</section>\n`;
+}
+
 /** What the paper stands on, in one line under the names: its licence and how it was reviewed */
 function terms(journal, article, v) {
 	const review = {double_anonymous: 'reviewDouble', single_anonymous: 'reviewSingle', open: 'reviewOpen'}[journal.review_model];
@@ -320,6 +327,7 @@ function articlePage(journal, article, notices, base, links, place, v) {
 	const isSection = (id) => article.full_text.sections.some((s) => `ft-${s.id}` === id);
 	/** One entry of the list of contents: [id, safe words, attributes] */
 	const contents = [...(article.abstract ? [['abstract', v.say('abstract')]] : []),
+		...(String(article.plain_language_summary ?? '').trim() ? [['plain-language-summary', v.say('plainLanguageSummary')]] : []),
 		...added.map((t) => [`lang-${t.language.code}`, escape(autonym(t.language)),
 			` lang="${t.language.code}" dir="${t.language.dir}"`]),
 		...(article.keywords?.length ? [['keywords', v.say('keywords')]] : []),
@@ -348,7 +356,7 @@ ${where || article.doi ? `<p class="meta where">${where ? `${where}. ` : ''}${ar
 <nav class="contents" aria-label="${v.say('inThisArticle')}"><ol>${contents.map(([id, label, marks]) => `<li><a href="#${escape(id)}">${isolated(label, marks)}</a></li>`).join('')}</ol></nav>
 <article>
 ${v.look ? v.look.head(top, actions, {article, retracted}) : `${top}\n${actions}`}
-${glance(article, v)}${article.abstract ? `<section class="abstract"><h2 id="abstract">${v.say('abstract')}</h2>\n${paragraphs(abstractShown(article.abstract, article.title), true, v.record(article))}</section>` : ''}
+${glance(article, v)}${article.abstract ? `<section class="abstract"><h2 id="abstract">${v.say('abstract')}</h2>\n${paragraphs(abstractShown(article.abstract, article.title), true, v.record(article))}</section>` : ''}${plainSummary(article, v)}
 ${added.map((t) => `${translated(t)}\n`).join('')}${route(article, v)}
 ${article.keywords?.length ? `<h2 id="keywords">${v.say('keywords')}</h2><ul class="keywords">${article.keywords.map((word) => `<li${v.record(article)}>${escape(word)}</li>`).join('')}</ul>` : ''}
 ${articleBody(article.full_text, {escape, words: fullWords, own,

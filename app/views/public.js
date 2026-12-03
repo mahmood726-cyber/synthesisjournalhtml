@@ -117,6 +117,9 @@ export async function articlePage(ctx, id) {
 		article.imported && h('p', {class: 'muted'}, 'Imported from the journal’s earlier system.'),
 		article.abstract && h('section', {class: 'abstract'}, h('h2', {}, 'Abstract'),
 			h('p', {class: 'prose', dir: 'auto', lang: languageOf(article.language)?.code}, article.abstract)),
+		article.plain_language_summary && h('section', {class: 'summary'}, h('h2', {}, 'Plain-language summary'),
+			article.plain_language_summary.split(/\n\s*\n/).filter((part) => part.trim())
+				.map((part) => h('p', {class: 'prose', dir: 'auto', lang: languageOf(article.language)?.code}, part.trim()))),
 		article.key_points?.length > 0 && h('section', {class: 'key-points'}, h('h2', {}, 'Key points'),
 			h('ul', {}, article.key_points.map((point) => h('li', {dir: 'auto'}, point)))),
 		article.keywords?.length > 0 && [h('h2', {}, 'Keywords'),

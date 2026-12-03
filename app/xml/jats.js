@@ -215,6 +215,18 @@ function keyPointsXml(article) {
 	{'abstract-type': 'key-points'});
 }
 
+/**
+ * The authors' plain-language summary: an abstract after the key points, one paragraph for each paragraph written.
+ * PMC's tagging guidelines show abstract-type="plain-language-summary" for it, and JATS4R lists that value among
+ * those it groups under "summary".
+ */
+function summaryXml(article) {
+	const parts = paragraphsOf(article.plain_language_summary);
+	if (!parts.length) return '';
+	return block('abstract', [element('title', 'Plain-language Summary'), parts.map((part) => element('p', escape(part)))],
+		{'abstract-type': 'plain-language-summary'});
+}
+
 /** The title, with those recorded in further languages beside it */
 function titleXml(article, added) {
 	return block('title-group', [element('article-title', escape(tidy(article.title))),
@@ -510,6 +522,7 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 		trialXml(article.trial),
 		abstractXml(article.abstract, say),
 		keyPointsXml(article),
+		summaryXml(article),
 		added.map((t) => block('trans-abstract', abstractBlocks(t.abstract), {'xml:lang': t.language.code})),
 		keywordsXml(article, keywords, added),
 		fundingXml(article, funding),
