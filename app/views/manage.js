@@ -354,7 +354,9 @@ export async function journalPage(ctx) {
 
 	const stream = [h('h2', {}, 'Preprint stream'),
 		h('p', {}, journal.preprints
-			? 'On. Authors may ask for a version to be posted as a preprint; an editor releases or declines each one.'
+			? (journal.preprints_auto
+				? 'On, and automatic. Authors may ask for a version to be posted as a preprint. A version they asked for and confirmed is posted at once, by the program, when the automated checks have passed it; no editor reads it first. An editor can still withdraw a preprint by publishing the reason.'
+				: 'On. Authors may ask for a version to be posted as a preprint; an editor releases or declines each one.')
 			: 'Off. Preprints already posted stay public.'),
 		journal.review_model === 'double_anonymous' && h('p', {class: 'note'}, 'This journal reviews double-anonymously, and a preprint names its authors. While the stream is on, or the journal holds a preprint or a request for one, reviewers must undertake not to look for public versions before they accept or send a review. No program can tell whether they keep to it.'),
 		h('p', {class: 'muted'}, 'Preprints are listed apart from articles, and are in no issue and no index file of the journal. Read the policy on preprints under Policies before switching this on.'),
@@ -365,7 +367,15 @@ export async function journalPage(ctx) {
 			journal.preprints ? 'Switch off' : 'Switch on',
 			() => ctx.attempt(() => ctx.store.rpc('set_preprints', {p_journal: journal.id, p_on: !journal.preprints}),
 				{done: journal.preprints ? 'The preprint stream is off.' : 'The preprint stream is on.'}))},
-		journal.preprints ? 'Switch the preprint stream off' : 'Switch the preprint stream on'))];
+		journal.preprints ? 'Switch the preprint stream off' : 'Switch the preprint stream on')),
+		manager && journal.preprints && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: () => ctx.confirm(
+			journal.preprints_auto
+				? 'Switch automatic posting off? Requests then wait for an editor again. What is posted stays public.'
+				: 'Switch automatic posting on? A version that authors asked to post and confirmed will then go public at once, with no person reading it, once the automated checks pass it. Authors answer for what they post. A preprint stays public and citable, and can be withdrawn only with a public notice. Read the policy on preprints first.',
+			journal.preprints_auto ? 'Switch off' : 'Switch on',
+			() => ctx.attempt(() => ctx.store.rpc('set_preprints_automatic', {p_journal: journal.id, p_on: !journal.preprints_auto}),
+				{done: journal.preprints_auto ? 'Automatic posting is off.' : 'Automatic posting is on.'}))},
+		journal.preprints_auto ? 'Switch automatic posting off' : 'Switch automatic posting on'))];
 
 	return [
 		h('h1', {}, 'Journal and website'),

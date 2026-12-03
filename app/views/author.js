@@ -10,7 +10,7 @@ import {noteFields, latestNotes, notesView} from './notes.js';
 import {statementFields, authorStatementFields, readAuthor, authorsPart, checklistFields, refreshRoles, statementList,
 	statementsFor} from './statements.js';
 import {authorProof, newest, waiting} from './proofs.js';
-import {consentFields, needsPdf, preprintRecords, authorPreprint, preparedChoice} from './preprints.js';
+import {consentFields, preprintRecords, authorPreprint, preparedChoice} from './preprints.js';
 import {automationOn, authorChecks, pledgeFields, ofRound, stateMark, readableOnly, checkReadable, READABLE_ACCEPT,
 	READABLE_HINT} from './automation.js';
 
@@ -162,9 +162,9 @@ export async function newPaper(ctx) {
 	const pledge = auto?.auto_invite ? pledgeFields() : null;
 	const checklist = checklistFields(ctx.journal.review_model, [], {pledge: Boolean(pledge), subjects: pledge?.view});
 	const notes = noteFields(null, '', ctx.savedDraft('new-submission'));
-	// Off until ticked, and never kept with the draft. A preprint is the PDF
-	// manuscript, so none is offered where a PDF cannot be sent
-	const early = ctx.journal.preprints && !readableOnly(auto) ? consentFields(ctx) : null;
+	// Off until ticked, and never kept with the draft. A preprint is a PDF: the
+	// manuscript itself, or one sent for it where the checks need a Word file
+	const early = ctx.journal.preprints ? consentFields(ctx) : null;
 
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
@@ -203,11 +203,12 @@ export async function newPaper(ctx) {
 				checklist: checklist.read(form)});
 			const toEditor = notes.empty() ? null : notes.read();
 			const preprint = early?.wanted() ? early.read() : null;
-			if (preprint) needsPdf(data.get('manuscript'));
+			if (preprint) early.requirePdf(data.get('manuscript'));
 			const summary = [`Send “${data.get('title')}” to the journal?`,
 				`Authors: ${[myName, ...coauthors.map((c) => c.name)].join(', ')}.`,
 				`Manuscript: ${files[0].name}. Copy without names: ${files[1].name}.`,
-				preprint && `You also ask to post it as a public preprint, licence ${JSON.parse(preprint).licence}; an editor decides that.`,
+				preprint && `You also ask to post it as a public preprint, licence ${JSON.parse(preprint).licence}; ${ctx.journal.preprints_auto
+					? 'it is posted at once if the automated checks pass it, with no editor reading it first, and you answer for it' : 'an editor decides that'}.`,
 				'You cannot change it after sending.'].filter(Boolean).join(' ');
 			ctx.confirm(summary, 'Submit manuscript', () => ctx.attempt(async () => {
 				const id = await ctx.store.rpc('create_submission', {
@@ -236,6 +237,7 @@ export async function newPaper(ctx) {
 					}
 					await addFile(ctx.store, id, 'manuscript', files[0]);
 					await addFile(ctx.store, id, 'anonymised_manuscript', files[1]);
+					if (preprint) await early.upload(ctx.store, id);
 					for (const one of appendices) await addAppendix(ctx.store, id, one);
 					if (promise) await ctx.store.rpc('pledge_review', {p_submission: id, ...promise});
 					await ctx.store.rpc('submit_submission', {p_submission: id});
@@ -453,12 +455,14 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 		}
 		ctx.confirm(
 			`Send “${title.value.trim()}” to the journal with these authors: ${authors.map((a) => a.full_name).join(', ')}?${
-				early?.wanted() ? ' You also ask to post it as a public preprint; an editor decides that.' : ''} You cannot change it after sending.`,
+				early?.wanted() ? ` You also ask to post it as a public preprint; ${ctx.journal.preprints_auto
+					? 'it is posted at once if the automated checks pass it, with no editor reading it first' : 'an editor decides that'}.` : ''} You cannot change it after sending.`,
 			'Submit manuscript',
 			() => ctx.attempt(async () => {
 				// An unfinished consent stops here, before anything is sent
 				early?.check();
-				if (early?.wanted() && files.some((f) => f.kind === 'manuscript' && f.extension !== 'pdf')) {
+				if (early?.wanted() && !early.hasPdf() && !files.some((f) => f.kind === 'preprint_pdf')
+					&& files.some((f) => f.kind === 'manuscript' && f.extension !== 'pdf')) {
 					throw new Error('a preprint is posted as a PDF: upload the manuscript as a PDF, or do not ask for a preprint');
 				}
 				await early?.save();
@@ -540,9 +544,10 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 			const toEditor = notes.read();
 			const languages = said || !spoken.empty() ? spoken.read() : null;
 			early?.check();
-			if (early?.wanted()) needsPdf(files[0]);
+			if (early?.wanted()) early.requirePdf(files[0]);
 			ctx.confirm(`Send the revised version of \u201c${data.get('title')}\u201d with ${files[0].name} and ${files[1].name}?${
-				early?.wanted() ? ' You also ask to post this version as a public preprint; an editor decides that.' : ''} You cannot change it after sending.`,
+				early?.wanted() ? ` You also ask to post this version as a public preprint; ${ctx.journal.preprints_auto
+					? 'it is posted at once if the automated checks pass it, with no editor reading it first' : 'an editor decides that'}.` : ''} You cannot change it after sending.`,
 				'Send revised version',
 				() => ctx.attempt(async () => {
 					await addFile(ctx.store, id, 'manuscript', files[0]);

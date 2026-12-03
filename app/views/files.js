@@ -4,9 +4,9 @@ import {TYPES, looksLike} from '../filetype.js';
 export {TYPES, looksLike};
 
 export const KIND = {manuscript: 'Manuscript', anonymised_manuscript: 'Manuscript with names removed',
-	published: 'Published file'};
+	published: 'Published file', preprint_pdf: 'PDF posted as the preprint'};
 const NAMES = {manuscript: 'manuscript', anonymised_manuscript: 'manuscript-names-removed',
-	published: 'published-article'};
+	published: 'published-article', preprint_pdf: 'preprint'};
 export const ACCEPT = Object.keys(TYPES).map((e) => `.${e}`).join(',');
 
 /** Download buttons for the files this person is allowed to see */

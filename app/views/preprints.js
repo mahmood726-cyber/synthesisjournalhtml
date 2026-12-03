@@ -8,7 +8,7 @@ import {declarationsOf} from '../statements.js';
 import {siteLabels} from '../site-labels.js';
 import {reportView} from './assistant.js';
 import {languagesView} from './languages.js';
-import {TYPES} from './files.js';
+import {TYPES, addFile} from './files.js';
 import {save} from './manage.js';
 
 /** The words the public pages use, which these screens show in English */
@@ -33,20 +33,37 @@ export function consentFields(ctx, {label = 'Also post this version as a preprin
 	const want = h('input', {type: 'checkbox'});
 	const licence = h('select', {}, h('option', {value: ''}, 'Choose a licence'),
 		LICENCES.map((value) => h('option', {value}, value)));
+	const pdfBox = h('input', {type: 'file', accept: '.pdf,application/pdf'});
 	const asked = CONSENT.filter(([key]) => key !== 'names' || hidden);
 	const agree = confirmAll(asked.map(([, text]) => text), 'I agree to all of these');
 	const details = h('div', {class: 'preprint-consent', hidden: true},
 		hidden && h('p', {class: 'alert'}, NAMES_SHOWN),
 		h('p', {class: 'muted'}, 'What is posted: the manuscript with names, which must be a PDF, exactly as you upload it, including anything hidden in it such as document properties or comments; and the title, abstract, keywords, languages, authors with affiliations and ORCID, and your statements. The corresponding author’s address is posted only if you chose to print it. Notes to the editor are never posted.'),
 		field('Licence of the preprint', licence, 'It cannot be taken back from copies others have made. Check that it suits the journal where you hope to publish.'),
+		field('PDF to post (needed only if your manuscript is not a PDF)', pdfBox,
+			'The journal reads the Word or text file you send, for its checks. This PDF is what is posted. It must be the same manuscript, with names; you answer for it.'),
 		agree.view);
 	want.addEventListener('change', () => (details.hidden = !want.checked));
 	return {
 		view: h('div', {class: 'preprint-choice'},
 			h('label', {class: 'check'}, want, label),
-			h('p', {class: 'muted'}, 'A preprint is public and is not peer reviewed. An editor decides whether to post it; that decision has no bearing on your submission.'),
+			h('p', {class: 'muted'}, ctx.journal.preprints_auto
+				? 'A preprint is public and is not peer reviewed. It is posted at once, with no editor reading it first, if the journal’s automated checks pass it. You are responsible for what you post. This has no bearing on your submission.'
+				: 'A preprint is public and is not peer reviewed. An editor decides whether to post it; that decision has no bearing on your submission.'),
 			details),
 		wanted: () => want.checked,
+		/** Refuses a manuscript that could not be posted, unless a PDF is sent for it */
+		requirePdf(manuscript) {
+			const sent = pdfBox.files[0];
+			if (sent && !/\.pdf$/i.test(sent.name)) throw new Error('the file for the preprint must be a PDF');
+			if (!sent) needsPdf(manuscript);
+		},
+		/** Sends the PDF chosen for the preprint, if there is one */
+		async upload(store, id) {
+			const sent = pdfBox.files[0];
+			if (sent && want.checked) await addFile(store, id, 'preprint_pdf', sent);
+		},
+		hasPdf: () => Boolean(pdfBox.files[0]),
 		/** The consent as the database takes it; refuses what is not complete */
 		read() {
 			if (!licence.value) throw new Error('choose a licence for the preprint');
@@ -132,7 +149,7 @@ export function authorPreprint(ctx, paper, records) {
 			h('h3', {}, `Version ${r}${r === next && r > paper.round ? ', not yet sent' : ''}`),
 			h('p', {}, past ? 'A newer version has been sent, so this one can no longer be posted.'
 				: published && ['asked', 'waiting', 'reopened'].includes(state)
-					? 'The article is published, so no preprint will be posted.' : STANDING[state] ?? 'No request stands.'),
+					? 'The article is published, so no preprint will be posted.' : (ctx.journal.preprints_auto && state === 'waiting' ? 'Waiting for the automated checks. It is posted at once when they pass it.' : STANDING[state]) ?? 'No request stands.'),
 			request && h('p', {class: 'muted'}, `Licence chosen: ${request.licence}. Asked ${day(request.requested_at)}.`),
 			request?.content && request.content.file_extension !== 'pdf' && state !== 'released'
 				&& h('p', {class: 'late'}, 'The manuscript of this version is not a PDF, so it cannot be posted.'),
@@ -182,10 +199,14 @@ export function preparedChoice(ctx, paper, records, round) {
 	return {view,
 		/** Whether this version will carry a request when sent */
 		wanted: () => Boolean(request) || fields.wanted(),
+		/** A newly ticked request needs a PDF, or a manuscript that is one */
+		requirePdf: (manuscript) => fields?.wanted() && fields.requirePdf(manuscript),
+		hasPdf: () => Boolean(fields?.hasPdf()),
 		/** Saves a newly ticked request; one saved earlier stays as it is */
 		async save() {
 			if (fields && fields.wanted()) {
 				await ctx.store.rpc('request_preprint', {p_submission: paper.id, p_consent: fields.read()});
+				await fields.upload(ctx.store, paper.id);
 			}
 		},
 		check: () => fields && fields.wanted() && fields.read(),

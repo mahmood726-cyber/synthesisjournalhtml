@@ -182,6 +182,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'public.set_expertise',
 		'public.set_issns',
 		'public.set_preprints',
+		'public.set_preprints_automatic',
 		'public.set_reviewer_standing',
 		'public.set_section_checklist',
 		'public.submit_review',
