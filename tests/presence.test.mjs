@@ -359,7 +359,8 @@ describe('the public website', () => {
 		shows('issues/v1-n1.html', '../');
 		assert.match(site.get('issues/v1-n1.html'), /<p class="meta journal-line" dir="auto">The &lt;Journal&gt;<\/p><h1 dir="auto">Volume 1, issue 1/);
 		// The other issue keeps its drawn cover
-		assert.doesNotMatch(site.get('issues/v1-n2.html').split('class="issue-head"')[1].split('</svg>')[0], /<img/);
+		assert.doesNotMatch(site.get('issues/v1-n2.html'), /<img class="cover own"/);
+		assert.match(site.get('issues/v1-n2.html'), /<svg class="cover/);
 		// On the front page when it is the current issue
 		const front = build({covers: [cover({number: '2'})], coverFiles: new Map([[PLACE, picture]])}).get('index.html');
 		assert.match(front, /<div class="current-cover"><figure class="cover-box"><img class="cover own"/);
