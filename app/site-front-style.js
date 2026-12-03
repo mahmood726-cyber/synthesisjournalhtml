@@ -109,7 +109,7 @@ h1,h2,h3,.fulltext table,.facts,.contents{hyphens:manual}
 sub,sup{line-height:0}
 .article h2{font-weight:600;color:var(--ink);font-size:1.5rem;margin-block:3rem .7rem;padding-block-start:.85rem;border-block-start:1px solid var(--rule)}
 .article>article>h2:first-child{border-block-start:0}
-.article h1{font-weight:600;letter-spacing:-.02em;line-height:1.1;font-size:clamp(1.75rem,4.4vw,3rem)}
+.article h1{font-weight:600;letter-spacing:-.02em;line-height:1.15;font-size:clamp(1.75rem,3.3vw,2.5rem)}
 /* The head of an article: a heavy rule, what kind of paper it is, the title, the people, the terms it stands on */
 .kind{margin-block:2.5rem .9rem;padding-block-start:.85rem;border-block-start:3px solid var(--ink);font:600 .85rem/1.4 var(--sans);color:var(--deep)}
 .article .trail+.kind{margin-block-start:1.25rem}
@@ -162,4 +162,30 @@ main.narrow>.notices{max-width:46rem;list-style:none;margin:0;padding:0}
 .notices .notice{margin-block:0;padding:1.1rem 0 .5rem;background:none;border:0;border-block-start:1px solid var(--rule);border-radius:0}
 .notices .retracted h2{color:var(--warn)}
 .notices h2{font-size:1.05rem;margin:0 0 .4rem;border:0;padding:0}
+
+/* ---- Third edition: the wide screen's right-hand space (from 72rem), and small matters ---- */
+/* The About page: the facts an author asks for first, in the column where an article keeps its ways to take it on */
+@media (min-width:72rem){
+  .article>article>.rail{grid-column:2;grid-row:1/span 30;align-self:start;position:sticky;inset-block-start:4.5rem;margin-block-start:2.6rem}
+  /* An issue: the articles in one column, the cover and the index kept in view in the other */
+  .issue-grid{display:grid;grid-template-columns:minmax(0,46rem) minmax(0,16rem);justify-content:space-between;gap:0 4rem}
+  .issue-title{grid-column:1;grid-row:1}
+  .issue-body{grid-column:1;grid-row:2;max-width:none}
+  .issue-side{grid-column:2;grid-row:1/span 2;align-self:start;position:sticky;inset-block-start:4.5rem;margin-block-start:1.75rem}
+}
+.issue-side .in-issue ul{margin-block-start:.6rem}
+/* The year and volume lists: the heading in a column of its own beside the list */
+@media (min-width:48rem){
+  .year,.volume{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:0 2rem;border-block-start:1px solid var(--rule)}
+  .year>h2,.volume>h2{margin-block:1.1rem 0;padding:0;border:0;font-size:1.5rem;align-self:start;position:sticky;inset-block-start:4.5rem}
+  main.narrow>.year{max-width:57rem}
+}
+.year:first-of-type,.volume:first-of-type{border-block-start:2px solid var(--ink)}
+.volume .shelf.all{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));overflow:visible;gap:1.75rem}
+.footer .languages{grid-column:1/-1;padding-block-start:1rem;border-block-start:1px solid rgb(255 255 255 / .16)}
+.footer .languages [aria-current]{color:#fff}
+.footer li a{display:inline-block;min-height:24px;padding-block:.15rem}
+/* A list of points whose words run the other way from the page keeps its bullets inside the column */
+.glance ul{padding-inline:1.1rem}
+@media print{.mast.inner,.issue-side,.rail{display:none}}
 `;
