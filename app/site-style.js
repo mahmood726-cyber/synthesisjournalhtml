@@ -181,6 +181,7 @@ ${COVER_CSS}@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
 .glance dt{font:650 .8rem/1.4 var(--sans);color:var(--soft)}
 .glance dd{margin:0;font-size:1.05rem;line-height:1.55}
 .glance .meta{margin:.4rem 0 0;font-size:.8rem}
+.glance ul{margin:0;padding-inline-start:1.1rem}.glance li{margin-block:0 .5rem;font-size:1.05rem;line-height:1.55}
 
 /* Titles and abstracts in further languages, and right-to-left scripts */
 .translated h3{font-size:1.2rem;margin-block:0 .6rem}

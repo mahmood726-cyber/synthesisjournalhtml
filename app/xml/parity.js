@@ -106,10 +106,15 @@ export function parityProblems({xml, html, article = null, readXml}) {
 
 	// The record: the abstract's numbers and the ORCID iDs
 	if (article) {
-		const abstract = every(root, 'abstract')[0];
+		// The abstract proper: the key points are an abstract of their own
+		const abstract = every(root, 'abstract').find((a) => !a.attributes['abstract-type']);
 		if (abstract && article.abstract) {
 			compareNumbers(numbersOf(wordsOf(abstract)), numbersOf(String(article.abstract)), ['JATS abstract', 'recorded abstract'], 'the abstract', say);
 		}
+		const points = every(root, 'abstract').filter((a) => a.attributes['abstract-type'] === 'key-points')
+			.flatMap((a) => every(a, 'list-item')).map((item) => squash(wordsOf(item)));
+		const written = (article.key_points ?? []).map((point) => squash(String(point))).filter(Boolean);
+		if (points.join('\n') !== written.join('\n')) say('The key points in the JATS file are not those recorded for the article.');
 		const recorded = (article.author_details ?? []).map((a) => String(a.orcid ?? '').replace(/^https?:\/\/orcid\.org\//, '')).filter(Boolean).sort();
 		const inFile = every(root, 'contrib-id').filter((c) => c.attributes['contrib-id-type'] === 'orcid')
 			.map((c) => squash(wordsOf(c)).replace(/^https?:\/\/orcid\.org\//, '')).sort();

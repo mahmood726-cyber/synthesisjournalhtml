@@ -2,7 +2,7 @@
 // draft and a revision.
 import {h, field, confirmAll} from '../ui.js';
 import {CREDIT, CHOICES, REGISTRIES, CHECKLIST, ROLE_SETS, PLEDGE, checklistFor, rolesOf, roleSetOf,
-	statementsSummary} from '../statements.js';
+	statementsSummary, KEY_POINTS, keyPointsFrom, keyPointsProblem} from '../statements.js';
 
 const check = (control, words) => h('label', {class: 'check'}, control, words);
 
@@ -137,6 +137,13 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 	// started ticked does not tick it again.)
 	const printed = h('input', {type: 'checkbox', name: 'printAddress', checked: now.publish_email === true});
 
+	// One point to a line; the limits are the database's, and say what is wrong where the text is
+	const keyPoints = h('textarea', {name: 'keyPoints', rows: 5, dir: 'auto',
+		maxlength: KEY_POINTS.most * (KEY_POINTS.length + 2), value: (now.key_points ?? []).join('\n')});
+	const checkKeyPoints = () => keyPoints.setCustomValidity(keyPointsProblem(keyPointsFrom(keyPoints.value)) ?? '');
+	keyPoints.addEventListener('input', checkKeyPoints);
+	checkKeyPoints();
+
 	const rows = h('div', {class: 'coauthors'});
 	const renumber = () => rows.querySelectorAll('legend').forEach((l, i) => { l.textContent = `Funder ${i + 1}`; });
 	const addFunder = (funder = {}) => {
@@ -197,12 +204,18 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 		field('Trial registration', trial), registered, unregistered,
 		field('Acknowledgements (optional)', words('acknowledgements', now.acknowledgements),
 			'People or groups to thank who are not authors, with their permission.'),
+		field('Key points (optional)', keyPoints,
+			`Up to ${KEY_POINTS.most} short points in your own words saying what the article found, one to a line, each at most ${
+				KEY_POINTS.length} characters, as plain text. They are published beside the abstract and are not shown to reviewers.`),
 		check(printed, 'Print the corresponding author’s e-mail address with the article, so that readers can write'),
 	];
 
 	return {view,
 		/** Called after text kept in this browser is put back */
-		refresh: update,
+		refresh: () => {
+			update();
+			checkKeyPoints();
+		},
 		read(form) {
 			const get = (name) => form.elements[name]?.value.trim() ?? '';
 			const funders = funding.value !== 'funded' ? [] : [...rows.children].map((row) => ({
@@ -219,6 +232,7 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 					...(trial.value === 'not_registered' ? {text: get('trialText')} : {})},
 				funding: {choice: funding.value, funders},
 				acknowledgements: get('acknowledgements'),
+				key_points: keyPointsFrom(keyPoints.value),
 				publish_email: printed.checked,
 			};
 		}};

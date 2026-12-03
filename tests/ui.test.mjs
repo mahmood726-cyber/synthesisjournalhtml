@@ -72,6 +72,14 @@ test('an author submits a manuscript', async () => {
 	await page.locator('input[name="manuscript"]').setInputFiles(full);
 	await page.locator('input[name="anonymised"]').setInputFiles(blind);
 	await fillStatements(page);
+	// Key points: one to a line, five at most, each at most 200 characters; the form says what is wrong
+	const keyPoints = page.getByLabel('Key points (optional)');
+	await keyPoints.fill(['1', '2', '3', '4', '5', '6'].map((n) => `KEYPOINT point ${n}`).join('\n'));
+	assert.match(await keyPoints.evaluate((box) => box.validationMessage), /at most 5 key points/);
+	await keyPoints.fill(`KEYPOINT ${'x'.repeat(200)}`);
+	assert.match(await keyPoints.evaluate((box) => box.validationMessage), /Key point 1 is longer than 200/);
+	await keyPoints.fill('KEYPOINT cycling lifted mood in all trials.\n\n  KEYPOINT the effect was small but steady. \nKEYPOINT p<0.05 & n>20.');
+	assert.equal(await keyPoints.evaluate((box) => box.validationMessage), '');
 	await page.getByText('Cover letter, and reviewers to suggest or oppose').click();
 	await page.getByLabel('Cover letter to the editor (optional)').fill('COVER-LETTER for the editor only.');
 	await page.getByRole('button', {name: 'Add an opposed reviewer'}).click();
@@ -85,6 +93,9 @@ test('an author submits a manuscript', async () => {
 	await heading(TITLE).waitFor();
 	assert.match(await mainText(), /<img src=x onerror=alert\(1\)> is only text here\./);
 	assert.equal(await page.locator('#main img').count(), 0);
+	// The authors read their key points among the statements they sent, blank lines gone
+	await page.getByText('The statements you sent').click();
+	assert.match(await mainText(), /Key points\s+KEYPOINT cycling lifted mood in all trials\. KEYPOINT the effect was small but steady\. KEYPOINT p<0\.05 & n>20\./);
 });
 
 test('an editor invites a reviewer from the desk', async () => {
@@ -133,7 +144,7 @@ test('the reviewer sees no author names and sends a review', async () => {
 	await heading('Your reviews').waitFor();
 	await page.getByRole('link', {name: TITLE}).click();
 	await heading(TITLE).waitFor();
-	assert.doesNotMatch(await mainText(), /Ada|COVER-LETTER|Li Reviewer/);
+	assert.doesNotMatch(await mainText(), /Ada|COVER-LETTER|Li Reviewer|KEYPOINT/);
 	await page.getByRole('button', {name: `Accept: ${TITLE}`}).click();
 	await message('Accepted.');
 	const download = page.waitForEvent('download');
@@ -220,6 +231,10 @@ test('a visitor sees the published article, and data survives a reload', async (
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', {name: 'Download article (PDF)'}).click();
 	assert.equal((await download).suggestedFilename(), 'article.pdf');
+	// The authors' key points were copied to the article when it was published
+	await page.getByRole('heading', {name: 'Key points'}).waitFor();
+	const points = await page.locator('section.key-points li').allInnerTexts();
+	assert.deepEqual(points, ['KEYPOINT cycling lifted mood in all trials.', 'KEYPOINT the effect was small but steady.', 'KEYPOINT p<0.05 & n>20.']);
 	await page.goto(`${base}#/editor`);
 	await heading('Journal of Imagined Medicine').waitFor();
 });

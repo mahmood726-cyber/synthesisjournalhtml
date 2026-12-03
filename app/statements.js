@@ -46,6 +46,25 @@ export const CHOICES = {
 	funding: [['none', 'No specific funding'], ['funded', 'The work was funded']],
 };
 
+/** What an author may write as key points: the most points, and the most characters in each */
+export const KEY_POINTS = {most: 5, length: 200};
+
+/**
+ * The key points as typed, one to a line: trimmed, without empty lines. What is wrong with them, or null:
+ * the database holds the same limits.
+ * @param {string} text
+ */
+export function keyPointsFrom(text) {
+	return String(text ?? '').split(/\r\n|[\r\n\u2028\u2029]/).map((line) => line.trim()).filter(Boolean);
+}
+export function keyPointsProblem(points) {
+	if (points.length > KEY_POINTS.most) return `Write at most ${KEY_POINTS.most} key points, one to a line.`;
+	const long = points.findIndex((point) => [...point].length > KEY_POINTS.length);
+	if (long >= 0) return `Key point ${long + 1} is longer than ${KEY_POINTS.length} characters.`;
+	if (points.some((point) => /<[A-Za-z/!?]/.test(point))) return 'Key points are plain text: leave out tags and markup.';
+	return null;
+}
+
 /** Registries offered while typing; any other can be written */
 export const REGISTRIES = ['ClinicalTrials.gov', 'ISRCTN', 'EU Clinical Trials Register',
 	'Pan African Clinical Trials Registry', 'Clinical Trials Registry – India', 'Chinese Clinical Trial Registry',
@@ -169,6 +188,7 @@ export function statementsSummary(body, authors) {
 			? [[tidy(trial.registry), tidy(trial.number)].filter(Boolean).join(' ')] : [])],
 		['Funders', body.funding?.choice === 'funded' ? funders.join('; ') : wordsOf('funding', body.funding?.choice)],
 		['Acknowledgements', tidy(body.acknowledgements) || 'None'],
+		['Key points', (body.key_points ?? []).map(tidy).filter(Boolean).join(' ') || 'None'],
 		['Corresponding author', writer ? `${writer.full_name} (${writer.email}). The address is ${
 			body.publish_email ? '' : 'not '}printed with the article` : ''],
 		['Contributions', authors.map((a) => `${a.full_name}: ${

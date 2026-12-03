@@ -259,8 +259,16 @@ export function licenceName(licence) {
 	return kind === 'zero' || kind === 'mark' ? `CC0 ${m[3]}` : `CC ${kind.toUpperCase()} ${m[3]}`;
 }
 
-/** The first sentences of the aim, results and conclusions, where the authors labelled them: their words, set apart */
+/**
+ * The authors' own key points as a list, set apart; where they wrote none, the first sentences of the aim,
+ * results and conclusions, where the authors labelled them: their words, set apart
+ */
 function glance(article, v) {
+	const points = (article.key_points ?? []).map((point) => String(point ?? '').trim()).filter(Boolean);
+	if (points.length) {
+		return `<aside class="glance keypoints" aria-labelledby="glance"><h2 id="glance">${v.say('keyPoints')}</h2><ul>${points.map((point) =>
+			`<li${v.record(article)}>${escape(point)}</li>`).join('')}</ul></aside>\n`;
+	}
 	// Each labelled part on its own, however the abstract was broken into lines
 	const parts = digest(abstractShown(article.abstract, article.title).replace(CAPS_LABEL, '\n\n').replace(/\n+/g, '\n\n'));
 	if (parts.length < 2) return '';

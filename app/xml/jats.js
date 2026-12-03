@@ -202,6 +202,19 @@ function abstractXml(text, say) {
 	return block('abstract', parts);
 }
 
+/**
+ * The authors' key points, as JATS4R asks for a bulleted abstract: an abstract after the main one whose type says
+ * what it is, with a title and the list in a paragraph (the journal publishing DTD does not allow a list directly in an abstract). Nothing where the authors wrote none.
+ */
+function keyPointsXml(article) {
+	const points = (article.key_points ?? []).map(tidy).filter(Boolean);
+	if (!points.length) return '';
+	return block('abstract', [element('title', 'Key Points'),
+		block('p', [block('list', points.map((point) => block('list-item', [element('p', escape(point))])),
+			{'list-type': 'bullet'})])],
+	{'abstract-type': 'key-points'});
+}
+
 /** The title, with those recorded in further languages beside it */
 function titleXml(article, added) {
 	return block('title-group', [element('article-title', escape(tidy(article.title))),
@@ -496,6 +509,7 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 			statement: article.copyright_statement, date: article.published_at}, say),
 		trialXml(article.trial),
 		abstractXml(article.abstract, say),
+		keyPointsXml(article),
 		added.map((t) => block('trans-abstract', abstractBlocks(t.abstract), {'xml:lang': t.language.code})),
 		keywordsXml(article, keywords, added),
 		fundingXml(article, funding),

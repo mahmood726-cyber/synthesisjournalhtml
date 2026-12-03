@@ -119,6 +119,8 @@ export function epubFiles({journal, article, notices = [], files = new Map()}) {
 		['Published', article.published_at]].filter(([, value]) => when(value));
 	const abstract = String(article.abstract ?? '').split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
 	const keywords = (article.keywords ?? []).filter((word) => String(word).trim());
+	// The authors' own key points, after the abstract
+	const points = (article.key_points ?? []).map((point) => String(point ?? '').trim()).filter(Boolean);
 	// Titles, abstracts and keywords in further languages, headed by each one's own name
 	const added = translationsOf(article);
 	const further = added.map(({language, title: named, abstract: said, keywords: words}) =>
@@ -149,6 +151,8 @@ ${article.doi ? `<p class="meta"><a href="${escape(doiAddress(article.doi))}">${
 <p class="meta">Licence: ${escape(article.licence || 'not stated')}</p>
 ${abstract.length ? `<h2 id="abstract">Abstract</h2>
 ${abstract.map((part) => `<p class="text" dir="auto">${escape(part)}</p>`).join('\n')}` : ''}
+${points.length ? `<h2 id="key-points">Key points</h2>
+<ul>${points.map((point) => `<li dir="auto">${escape(point)}</li>`).join('\n')}</ul>` : ''}
 ${keywords.length ? `<p id="keywords" dir="auto"><strong>Keywords:</strong> ${keywords.map(escape).join('; ')}</p>` : ''}
 ${further}
 ${sections}
@@ -160,6 +164,7 @@ ${statements ? `<h2 id="declarations">Declarations</h2>
 <p dir="auto">${escape(citation(journal, {...article, title}, authors))}</p>`;
 
 	const headings = [['title', title], ...(abstract.length ? [['abstract', 'Abstract']] : []),
+		...(points.length ? [['key-points', 'Key points']] : []),
 		...added.map(({language}) => [`lang-${language.code}`, autonym(language)]),
 		...contentsOf(fullText), ...(statements ? [['declarations', 'Declarations']] : []), ['cite', 'How to cite']]
 		// A line of a table of contents needs words to show
