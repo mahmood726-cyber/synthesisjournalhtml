@@ -9,6 +9,7 @@ import {pmcCheck, pmcPackage, packageName} from '../xml/check.js';
 import {toTiff, typeOf} from '../xml/raster.js';
 import {noticeHolder} from '../xml/common.js';
 import {zip} from '../site.js';
+import {delivery, deliveryText} from '../xml/delivery.js';
 
 export {noticeHolder};
 
@@ -250,6 +251,37 @@ export async function indexingPage(ctx) {
 			h('button', {type: 'submit', class: 'quiet'}, 'Record holder'));
 	}
 
+	// When each article's files went to PubMed Central. The journal's records do not hold it,
+	// so it is remembered in this browser only; the deadline itself comes from the publication date.
+	const sentKey = (article) => key(`sent.${article.submission_id}`);
+	const sentOn = (article) => kept(`sent.${article.submission_id}`);
+	function deliveryRow(article) {
+		const text = h('span', {role: 'status'});
+		const box = h('input', {type: 'date', value: sentOn(article), 'aria-label': `Day the files of ${article.title} were delivered`,
+			onchange: () => {
+				try {
+					localStorage.setItem(sentKey(article), box.value);
+				} catch { /* the page works without it */ }
+				show();
+				summary();
+			}});
+		const show = () => {
+			const result = delivery(article.published_at, box.value);
+			text.textContent = deliveryText(result);
+			text.className = result?.state === 'overdue' || result?.state === 'sent-late' ? 'late' : 'muted';
+		};
+		show();
+		return h('p', {}, h('label', {}, 'Files delivered on ', box), ' ', text);
+	}
+	const behind = h('p', {role: 'status'});
+	function summary() {
+		const late = articles.filter((a) => delivery(a.published_at, sentOn(a))?.state === 'overdue');
+		behind.className = late.length ? 'late' : 'muted';
+		behind.textContent = late.length
+			? `${plural(late.length, 'article')} past the four-week delivery deadline with no delivery recorded.`
+			: 'No article is past the four-week delivery deadline without a delivery recorded.';
+	}
+
 	function row(article) {
 		const own = notices.filter((n) => n.submission_id === article.submission_id);
 		const figures = figuresOf(article.full_text);
@@ -258,6 +290,7 @@ export async function indexingPage(ctx) {
 		return h('li', {},
 			h('h3', {class: 'title', dir: 'auto'}, article.title),
 			h('p', {class: 'muted'}, `${where ? `${where}. ` : ''}Published ${day(article.published_at)}.`),
+			deliveryRow(article),
 			!article.copyright_holder && ctx.roles.includes('manager') && holderForm(article),
 			figures.length > 0 && figureBox(article, figures),
 			offer(article.title, (more) => articleFiles(article, more),
@@ -374,6 +407,8 @@ export async function indexingPage(ctx) {
 		h('p', {}, h('button', {type: 'button', onclick: pubmed}, 'Download PubMed file')),
 		left,
 		h('h2', {}, 'PubMed Central'),
+		h('p', {class: 'muted'}, 'PubMed Central asks for each article’s files within four weeks of its publication. Record the day you delivered an article’s files beside it; the day is kept in this browser only.'),
+		(summary(), behind),
 		checkAll(),
 		...bulk(),
 		count,

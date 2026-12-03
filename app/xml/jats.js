@@ -4,6 +4,7 @@
 // left out and listed in `problems`.
 import {escape, tidy, element, holding, dateParts, paragraphsOf, abstractParts, keywordsOf, authorsOf,
 	nameParts, doiOf, orcidOf, issnOf, publisherOf, kindOf, licenceOf, packageName, SAY} from './common.js';
+import {affiliationXml} from './affiliation.js';
 import {mathMarkup} from '../fulltext/math.js';
 import {rolesOf, creditAddress, CREDIT_VOCABULARY, trialAddress} from '../statements.js';
 import {languageOf, translationsOf} from '../languages.js';
@@ -79,7 +80,7 @@ function contributors(article, say) {
 			].join(''), {'contrib-type': 'author', corresp: writes(a) ? 'yes' : null});
 		}),
 		// As the author wrote it; it is not taken apart into institution and country
-		places.map((place, i) => element('aff', (numbered ? element('label', String(i + 1)) : '') + escape(place),
+		places.map((place, i) => element('aff', (numbered ? element('label', String(i + 1)) : '') + affiliationXml(place),
 			{id: `aff-${i + 1}`})),
 	]);
 	const address = tidy(writer?.email);

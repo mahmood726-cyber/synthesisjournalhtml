@@ -9,6 +9,7 @@
 // external reviewers of about two years of content, Clarivate by its editors, and
 // the impact criteria by citation data that is not here. A met item promises
 // nothing about acceptance.
+import {hasCountry} from './xml/affiliation.js';
 import {policiesOf, adoptedOn, boardOf} from './policies.js';
 import {issnValid, kindOf, abstractParts} from './xml/common.js';
 import {pubmedSet} from './xml/pubmed.js';
@@ -89,6 +90,9 @@ export function indexReadiness({journal, articles, notices = []}, {address = '',
 	every('medline', content, 'should', 'Authors with affiliations and correspondence',
 		(a) => authorsOf(a).length > 0 && authorsOf(a).every((x) => x.affiliation) && Boolean(a.corresponding?.email || authorsOf(a).some((x) => x.email)),
 		'List each author’s affiliation and a corresponding address.');
+	every('medline', content, 'should', 'Each affiliation ends with its country',
+		(a) => authorsOf(a).length > 0 && authorsOf(a).every((x) => hasCountry(x.affiliation)),
+		'Write the country last, after a comma; it is then marked up for PubMed Central and Web of Science.');
 	every('medline', content, 'should', 'Full text held', (a) => Boolean(a.full_text), 'Needed for the XML, and for the figures and tables NLM judges.');
 	add('medline', content, 'you', null, 'Reporting guidelines followed', 'CONSORT, PRISMA, CARE, ARRIVE, SPIRIT and others, as they apply. Reviewers compare the articles with them.');
 	add('medline', content, 'you', null, 'Scientific and editorial quality', 'At least two outside consultants read about two years of articles. Figures, tables and writing count.');
