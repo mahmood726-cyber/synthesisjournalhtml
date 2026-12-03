@@ -231,17 +231,23 @@ export async function journalPage(ctx) {
 	const settings = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(settings);
-		ctx.attempt(() => ctx.store.rpc('update_journal', {
+		ctx.attempt(async () => {
+			await ctx.store.rpc('set_issns', {p_journal: journal.id, p_print: data.get('issn_print'),
+				p_linking: data.get('issn_linking')});
+			await ctx.store.rpc('update_journal', {
 			p_journal: journal.id, p_name: data.get('name'), p_issn: data.get('issn'),
 			p_contact: data.get('contact'),
 			// What other screens keep here, such as adopted policies, stays
 			p_about: JSON.stringify(Object.fromEntries(Object.entries({...journal.about,
 				...Object.fromEntries([...ABOUT, ['look'], ['colour'], ['cover'], ['copyright_holder'], ['abbreviation'], ['site_language']]
 					.map(([key]) => [key, data.get(key).trim()]))})
-				.filter(([, value]) => value)))}), {done: 'Journal details saved.', draft});
+				.filter(([, value]) => value)))});
+		}, {done: 'Journal details saved.', draft});
 	}},
 		field('Journal name', h('input', {name: 'name', required: true, maxlength: 200, value: journal.name})),
-		field('ISSN', h('input', {name: 'issn', value: journal.issn ?? '', placeholder: '1234-5678'}), 'Leave empty until one is issued.'),
+		field('ISSN (electronic)', h('input', {name: 'issn', value: journal.issn ?? '', placeholder: '1234-5678'}), 'Leave empty until one is issued. The ISSN of the on-line journal; most journals have only this one.'),
+		field('Print ISSN (if there is a printed edition)', h('input', {name: 'issn_print', value: journal.issn_print ?? '', placeholder: '1234-5678'}), 'Leave empty if the journal is not printed.'),
+		field('Linking ISSN (ISSN-L)', h('input', {name: 'issn_linking', value: journal.issn_linking ?? '', placeholder: '1234-5678'}), 'Usually the same as the first ISSN issued. Leave empty if unsure.'),
 		field('Contact e-mail', h('input', {name: 'contact', type: 'email', value: journal.contact_email ?? ''})),
 		field('Abbreviation for manuscript numbers', h('input', {name: 'abbreviation', maxlength: 12,
 			value: journal.about?.abbreviation ?? '', placeholder: journal.slug.toUpperCase()}),

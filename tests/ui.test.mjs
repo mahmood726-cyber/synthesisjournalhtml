@@ -438,10 +438,10 @@ test('a manager adds people, prepares reminders and downloads the website', asyn
 	await message('Marked as sent.');
 	await page.getByRole('link', {name: 'Journal and website'}).click();
 	await page.getByText('Still missing from the website').waitFor();
-	await page.getByLabel('ISSN').fill('12');
+	await page.getByLabel('ISSN (electronic)').fill('12');
 	await page.getByRole('button', {name: 'Save journal details'}).click();
 	await message('An ISSN looks like');
-	await page.getByLabel('ISSN').fill('1234-5678');
+	await page.getByLabel('ISSN (electronic)').fill('1234-5678');
 	await page.getByRole('button', {name: 'Save journal details'}).click();
 	await message('Journal details saved.');
 	await shot('11-journal');

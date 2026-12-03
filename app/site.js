@@ -141,9 +141,9 @@ const names = (article) => (article.author_details?.length ? article.author_deta
 
 const LABEL_WORDS = 'Background|Context|Aims?|Objectives?|Purpose|Introduction|Design|Setting|Participants'
 	+ '|Case presentation|Methods?|Results?|Findings|Discussion|Interpretation|Conclusions?';
-const LABEL = new RegExp(`^(${LABEL_WORDS})([.:])`);
+const LABEL = new RegExp(`^(${LABEL_WORDS})([.:])`, 'i');
 /** Where one paragraph ends: a blank line, or a new line that opens with a label */
-const PARTS = new RegExp(`\\n\\s*\\n|\\n(?=[ \\t]*(?:${LABEL_WORDS})[.:])`);
+const PARTS = new RegExp(`\\n\\s*\\n|\\n(?=[ \\t]*(?:${LABEL_WORDS})[.:])`, 'i');
 /**
  * Paragraphs, with the label of a structured abstract set apart where there is
  * one. `marks` gives each one's attributes, or is a function of its words.
@@ -175,9 +175,12 @@ function route(article, v) {
 	}).join('')}</ol>`;
 }
 
-const volumeLine = (article, v) => [article.volume && v.say('volume', {volume: escape(article.volume)}),
+const volumeLine = (article, v, number = (article.elocation_id ?? '').trim()
+	|| (!article.last_page && /^e\d{3,}$/i.test(article.first_page ?? '') ? article.first_page : '')) => [article.volume && v.say('volume', {volume: escape(article.volume)}),
 	article.issue && v.say('issueAfterVolume', {issue: escape(article.issue)}),
-	article.first_page && v.say('pages', {pages: v.range(`${escape(article.first_page)}${
+	// An article number stands in place of pages: the one recorded, or an e-number held as a first page
+	number && v.say('articleNumber', {number: escape(number)}),
+	!number && article.first_page && v.say('pages', {pages: v.range(`${escape(article.first_page)}${
 		article.last_page ? `–${escape(article.last_page)}` : ''}`)})]
 	.filter(Boolean).join(escape(v.words.t('listSeparator')));
 

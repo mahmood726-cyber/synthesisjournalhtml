@@ -36,6 +36,8 @@ function journalMeta(journal, say) {
 		block('journal-title-group', [holding('journal-title', journal.name)]),
 		// The journal is published here, on line
 		holding('issn', issnOf(journal.issn), {'publication-format': 'electronic'}),
+		holding('issn', issnOf(journal.issn_print), {'publication-format': 'print'}),
+		holding('issn-l', issnOf(journal.issn_linking)),
 		name && block('publisher', [holding('publisher-name', name), holding('publisher-loc', address)]),
 	]);
 }

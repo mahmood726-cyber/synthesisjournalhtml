@@ -44,7 +44,7 @@ const LABELS = ['background', 'context', 'importance', 'aims?', 'objectives?', '
 	'results?', 'findings', 'discussion', 'interpretation', 'limitations', 'implications',
 	'conclusions? and relevance', 'conclusions?', 'trial registration'];
 // A label ends with a colon or a full stop, or stands on its own line
-const LABELLED = new RegExp(`^\\s*(${LABELS.join('|')})(?:[ \\t]*[:.][ \\t]*\\n|[ \\t]*[:.][ \\t]+|[ \\t]*\\n)\\s*(\\S[\\s\\S]*)$`, 'i');
+const LABELLED = new RegExp(`^\\s*(${LABELS.join('|')})(?:[ \\t]*[:.][ \\t]*\\n|[ \\t]*[:.][ \\t]+|[ \\t]*:(?=[A-Za-z])|[ \\t]*\\n)\\s*(\\S[\\s\\S]*)$`, 'i');
 
 // A capital letter, up to five words, a colon straight after them, then words. A
 // French space before the colon keeps an abstract as it was: "Design and methods: ..."
