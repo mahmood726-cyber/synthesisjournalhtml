@@ -188,13 +188,15 @@ export function licenceOf(value) {
 const part = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 40);
 
 /**
- * The name PubMed Central's files share: journal-volume-identifier. Without a
- * volume that part is left out. A notice is named after its own identifier.
+ * The name PubMed Central's files share: journal-volume-issue-identifier. A part the
+ * article does not have is left out. A notice is named after its own identifier.
  */
 export function packageName(journal, article, notice) {
 	const unique = part(notice ? notice.id : article.submission_id);
 	if (!unique) throw new Error('the article has no identifier to name its files');
-	return [part(journal.slug) || 'journal', part(notice ? notice.volume : article.volume), unique].filter(Boolean).join('-');
+	// As PubMed Central names packages: journal, volume, issue where there is one, then the identifier
+	const held = notice ?? article;
+	return [part(journal.slug) || 'journal', part(held.volume), part(held.issue), unique].filter(Boolean).join('-');
 }
 
 // The same words wherever the same thing is missing, so a screen can show it once

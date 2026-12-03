@@ -105,3 +105,32 @@ use AbstractText Label="...". The DTD header says 3.0, its usage comment gives
 "http://www.ncbi.nlm.nih.gov:80/entrez/query/static/PubMed.dtd">`. The publisher
 help page could not be read (browser check). Only journals NLM has accepted may
 submit.
+
+## Learned from running the real tools and from other platforms (2 December 2026)
+The NLM Style Checker 5.49 and the JATS 1.3 DTD were run over invented articles of
+every kind this system makes (trial, case report, review, editorial, French with an
+English translation, names in several scripts, a minimal abstract, corrections and
+retractions). What they found, and what other platforms' reports add:
+
+- **MathML must carry an id** ("mml:math elements must have an id attribute"). Every
+  equation is now written with one (`m1`, `eq2`, ...). This failed every article that had
+  an equation until the tool was run: a unit test now holds it, and CI checks an
+  article with equations (`jats-full-equations`), with no warning allowed.
+- **fpage or elocation-id is required**, for notices as for articles. The program names
+  it as required; a notice with no recorded page or number cannot pass.
+- **Publication dates follow the model.** Articles published online and gathered into
+  online issues carry `pub` (electronic) and `collection` (electronic, the year).
+- **Packages are named journal-volume-issue-identifier** (the issue where there is
+  one); revisions add `.r1`, `.r2`. Figures end `-g001`, supplements `-s001`.
+- **The DOCTYPE names the definition by its official address**, as JATS4R asks; PMC
+  validates on the public identifier. For its own checks the program reads the
+  definition from beside the file.
+- Other platforms' recurring failures worth remembering: a PubMed (citation) file is
+  not a PubMed Central (full text) file; page ranges like "1-n" make every article
+  in a volume cite alike (use an article number); named entities such as `&copy;`
+  are refused (this system writes characters, never named entities); a clean
+  Article Previewer result does not prove every referenced file is in the package;
+  files are due within four weeks of publication, corrections included; two
+  incidents within six months, or in two issues running, put new submissions on hold.
+- The Article Previewer, and the final judgement that the XML is "an accurate,
+  error-free representation of the version of record", cannot be run from here.

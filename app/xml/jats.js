@@ -11,7 +11,7 @@ import {numbered, appendixName} from '../appendices.js';
 import {APPENDIX_TYPES} from '../filetype.js';
 
 export const PUBLIC_ID = '-//NLM//DTD JATS (Z39.96) Journal Publishing DTD v1.3 20210610//EN';
-const DOCTYPE = `<!DOCTYPE article PUBLIC "${PUBLIC_ID}" "JATS-journalpublishing1-3.dtd">`;
+const DOCTYPE = `<!DOCTYPE article PUBLIC "${PUBLIC_ID}" "https://jats.nlm.nih.gov/publishing/1.3/JATS-journalpublishing1-3.dtd">`;
 const ID = /^[a-z][a-z0-9]{0,15}$/;
 const LINK = /^(https?:\/\/|mailto:)[^\s"<>]+$/i;
 const EXTENSION = /^[a-z0-9]{1,5}$/;
@@ -121,13 +121,16 @@ function dated(name, date, attributes) {
 		{...attributes, 'iso-8601-date': date.iso});
 }
 
-function publicationDate(value, say) {
+function publicationDate(value, say, grouped = false) {
 	const date = dateParts(value);
 	if (!date) {
 		say(SAY.noDate);
 		return '';
 	}
-	return dated('pub-date', date, {'date-type': 'pub', 'publication-format': 'electronic'});
+	const published = dated('pub-date', date, {'date-type': 'pub', 'publication-format': 'electronic'});
+	// Articles published online and gathered into online issues also carry the date of the issue
+	// (the year, which is always true of it), as PubMed Central's publication model asks
+	return grouped ? published + element('pub-date', element('year', date.year), {'date-type': 'collection', 'publication-format': 'electronic'}) : published;
 }
 
 /** Volume, issue and pages, or the article number (written e0123) */
@@ -239,6 +242,7 @@ function fullTextXml(fullText, {base, graphics, say}) {
 		if (idOf.has(r)) numbers.set(r.id, i + 1);
 	});
 
+	let equations = 0;
 	const inline = (content) => list(content).map((item) => {
 		if (Array.isArray(item.cite)) {
 			const cited = item.cite.filter((id) => numbers.has(id));
@@ -256,12 +260,13 @@ function fullTextXml(fullText, {base, graphics, say}) {
 		}
 		if (item.math) {
 			const shown = item.display === true;
-			const made = mathMarkup(item.math, {prefix: 'mml:', display: shown});
+			const number = ++equations;
+			const made = mathMarkup(item.math, {prefix: 'mml:', display: shown, id: `m${number}`});
 			if (!made) {
 				say('An equation in the text was left out because it is not sound.');
 				return '';
 			}
-			return shown ? `<disp-formula>${made}</disp-formula>` : `<inline-formula>${made}</inline-formula>`;
+			return shown ? `<disp-formula id="eq${number}">${made}</disp-formula>` : `<inline-formula>${made}</inline-formula>`;
 		}
 		let out = escape(item.text);
 		if (!out) return '';
@@ -463,7 +468,7 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 			block('subj-group', [holding('subject', article.section)], {'subj-group-type': 'heading'})]),
 		titleXml(article, added),
 		contributors(article, say),
-		publicationDate(article.published_at, say),
+		publicationDate(article.published_at, say, Boolean(tidy(article.volume) || tidy(article.issue))),
 		place(article, say),
 		block('history', history),
 		permissions({licence: article.licence, holder: article.copyright_holder ?? journal.copyright_holder,
@@ -538,7 +543,7 @@ export function jatsNotice({journal, article, notice, licence = null}) {
 			block('subj-group', [element('subject', heading)], {'subj-group-type': 'heading'})]),
 		block('title-group', [element('article-title', escape(title))]),
 		signers.length && contributors({author_details: signers}, say),
-		publicationDate(notice.published_at, say),
+		publicationDate(notice.published_at, say, Boolean(tidy(notice.volume) || tidy(notice.issue))),
 		place(notice, say),
 		permissions({licence: notice.licence ?? licence, holder: journal.copyright_holder,
 			date: notice.published_at}, say),

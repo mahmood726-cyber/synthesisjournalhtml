@@ -31,6 +31,8 @@ jobs:
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/languages.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/preprints.test.mjs
           XML_OUT="$RUNNER_TEMP/xml" node --test tests/appendices.test.mjs
+          XML_OUT="$RUNNER_TEMP/xml" node --test tests/equations.test.mjs
+          test -s "$RUNNER_TEMP/xml/jats-full-equations.xml"
           test -s "$RUNNER_TEMP/xml/jats-full-appendices.xml"
       - name: Fetch the official schemas
         run: |
@@ -146,7 +148,8 @@ jobs:
           for f in ../xml/jats-*.xml; do
             # Beside the DTD it names, so that cross-references can be followed
             dtd="$RUNNER_TEMP/jats/JATS-Publishing-1-3-MathML2-DTD"
-            cp "$f" "$dtd/under-check.xml"
+            # The files name the definition by its official address; here it is read from beside the file
+            sed -E 's#(<!DOCTYPE article PUBLIC "[^"]*") "[^"]*"#\1 "JATS-journalpublishing1-3.dtd"#' "$f" > "$dtd/under-check.xml"
             xsltproc --nonet --stringparam style article -o out.xml "$xsl" "$dtd/under-check.xml"
             errors=$(xmllint --xpath 'count(//error)' out.xml)
             echo "== $(basename "$f"): $errors errors, $(xmllint --xpath 'count(//warning)' out.xml) warnings"
@@ -154,6 +157,8 @@ jobs:
             echo
             # A complete research article must pass without a single error
             case "$(basename "$f")" in jats-full*) [ "$errors" = 0 ] || failed=1 ;; esac
+            # And without a warning: the files are meant to pass the Style Checker clean
+            case "$(basename "$f")" in jats-full*) [ "$(xmllint --xpath 'count(//warning)' out.xml)" = 0 ] || failed=1 ;; esac
           done
           exit $failed
 

@@ -554,7 +554,7 @@ test('a manager downloads the files indexes take, and sees what is missing', asy
 	await row.locator('summary').first().click();
 	await row.getByText('There is no full text').waitFor();
 	const xml = await fetched(`Download XML: ${article}`);
-	assert.match(xml.name, /^demo-4-[0-9a-f]{32}\.xml$/);
+	assert.match(xml.name, /^demo-4-2-[0-9a-f]{32}\.xml$/);
 	// The two parts of the name came across from the OJS export
 	assert.match(xml.bytes.toString(), /<surname>Example<\/surname><given-names>Nadia<\/given-names>/);
 	assert.match(xml.bytes.toString(), /<copyright-statement>© 2020 The Authors<\/copyright-statement>/);
@@ -664,6 +664,7 @@ test('a manager adopts the policies, sees what PubMed Central asks, and reads th
 	await page.getByRole('link', {name: 'PMC readiness'}).click();
 	await heading('PMC readiness').waitFor();
 	assert.match(await mainText(), /At least 25 peer-reviewed articles/);
+	assert.match(await mainText(), /MEDLINE[\s\S]*At least 40 primary[\s\S]*Web of Science[\s\S]*Publisher with a physical address/);
 	await shot('15-readiness');
 	await page.getByRole('link', {name: 'Decision record'}).click();
 	await heading('Decision record').waitFor();

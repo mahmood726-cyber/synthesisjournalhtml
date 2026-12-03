@@ -62,14 +62,15 @@ const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;
  * @param {object} [options]
  * @param {string} [options.prefix]  'mml:' where the markup is JATS
  * @param {boolean} [options.display]  set on a displayed equation
+ * @param {string} [options.id]  the element's identifier; PubMed Central's checker requires one on JATS MathML
  */
-export function mathMarkup(node, {prefix = '', display = false} = {}) {
+export function mathMarkup(node, {prefix = '', display = false, id = ''} = {}) {
 	if (mathProblems(node).length) return '';
 	const make = (x) => (LEAVES.has(x.t) ? `<${prefix}${x.t}>${escape(x.s)}</${prefix}${x.t}>`
 		: `<${prefix}${x.t}>${x.c.map(make).join('')}</${prefix}${x.t}>`);
 	// The namespace is said once, on the outer element
 	const ns = prefix ? ' xmlns:mml="http://www.w3.org/1998/Math/MathML"' : ' xmlns="http://www.w3.org/1998/Math/MathML"';
-	return `<${prefix}math${ns}${display ? ' display="block"' : ''}>${make(node)}</${prefix}math>`;
+	return `<${prefix}math${ns}${id ? ` id="${id}"` : ''}${display ? ' display="block"' : ''}>${make(node)}</${prefix}math>`;
 }
 
 /** The equation as plain words, for searching, counting and screens that cannot draw it */

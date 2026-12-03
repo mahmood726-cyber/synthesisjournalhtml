@@ -104,8 +104,8 @@ describe('JATS', () => {
 		const {xml, problems} = jatsArticle({journal, article, fullText, graphics: new Map([['g001', 'tif']])});
 		await save('jats-full', xml);
 		assert.deepEqual(problems, []);
-		const base = 'jim-3-00000000000040008000000000000777';
-		for (const piece of [`PUBLIC "${PUBLIC_ID}" "JATS-journalpublishing1-3.dtd"`, 'article-type="research-article"',
+		const base = 'jim-3-2-00000000000040008000000000000777';
+		for (const piece of [`PUBLIC "${PUBLIC_ID}" "https://jats.nlm.nih.gov/publishing/1.3/JATS-journalpublishing1-3.dtd"`, 'article-type="research-article"',
 			'<journal-id journal-id-type="publisher-id">jim</journal-id>', '<issn publication-format="electronic">1234-5679</issn>',
 			'<publisher-name>An Invented Society</publisher-name>', '<publisher-loc>1 Made-up Street, Exampletown</publisher-loc>',
 			'<subj-group subj-group-type="heading">\n<subject>Research</subject>',
@@ -114,7 +114,7 @@ describe('JATS', () => {
 			'<name><surname>Suharto</surname></name>',
 			'<contrib-id contrib-id-type="orcid">https://orcid.org/0000-0002-1825-0097</contrib-id>',
 			'<aff id="aff-2"><label>2</label>Clinic of Examples</aff>',
-			'<pub-date date-type="pub" publication-format="electronic" iso-8601-date="2026-03-04"><day>04</day><month>03</month><year>2026</year></pub-date>',
+			'<pub-date date-type="pub" publication-format="electronic" iso-8601-date="2026-03-04"><day>04</day><month>03</month><year>2026</year></pub-date><pub-date date-type="collection" publication-format="electronic"><year>2026</year></pub-date>',
 			'<volume>3</volume>\n<issue>2</issue>\n<fpage>15</fpage><lpage>24</lpage>',
 			'<date date-type="received" iso-8601-date="2026-01-10">', '<date date-type="accepted" iso-8601-date="2026-02-20">',
 			'<copyright-statement>© 2026 The Authors</copyright-statement>', '<copyright-year>2026</copyright-year>',

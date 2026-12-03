@@ -2,6 +2,7 @@
 // kept, and drawn from the tree alone in the web page and in the JATS file.
 // Everything here is invented.
 import {test, describe} from 'node:test';
+import {mkdir, writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {readDocx} from '../app/fulltext/docx.js';
 import {docx, p, h} from './fulltext-docs.mjs';
@@ -11,6 +12,12 @@ import {articleBody} from '../app/fulltext/html.js';
 import {jatsArticle} from '../app/xml/jats.js';
 import {pmcCheck} from '../app/xml/check.js';
 import {freshSite, submitted, decide, versionOf} from './harness.mjs';
+
+const save = async (name, xml) => {
+	if (!process.env.XML_OUT) return;
+	await mkdir(process.env.XML_OUT, {recursive: true});
+	await writeFile(`${process.env.XML_OUT}/${name}.xml`, xml);
+};
 
 const mr = (text, props = '') => `<m:r>${props}<m:t>${text}</m:t></m:r>`;
 const e = (inner) => `<m:e>${inner}</m:e>`;
@@ -140,11 +147,13 @@ describe('equations in the web page and the JATS file', () => {
 		assert.match(html, /<mfrac><mi>a<\/mi><msup><mi>σ<\/mi><mn>2<\/mn><\/msup><\/mfrac>/);
 	});
 
-	test('the JATS file holds formulas in the MathML namespace and passes the checks', () => {
+	test('the JATS file holds formulas in the MathML namespace and passes the checks', async () => {
 		const {xml, problems} = jatsArticle({journal, article});
+		await save('jats-full-equations', xml);
 		assert.deepEqual(problems.filter((say) => /equation/.test(say)), []);
-		assert.match(xml, /<inline-formula><mml:math xmlns:mml="http:\/\/www\.w3\.org\/1998\/Math\/MathML"><mml:mfrac>/);
-		assert.match(xml, /<disp-formula><mml:math xmlns:mml="http:\/\/www\.w3\.org\/1998\/Math\/MathML" display="block">/);
+		assert.match(xml, /<inline-formula><mml:math xmlns:mml="http:\/\/www\.w3\.org\/1998\/Math\/MathML" id="m1"><mml:mfrac>/);
+		// PubMed Central's Style Checker refuses MathML without an id (found by running it)
+		assert.match(xml, /<disp-formula id="eq2"><mml:math xmlns:mml="http:\/\/www\.w3\.org\/1998\/Math\/MathML" id="m2" display="block">/);
 		assert.deepEqual(pmcCheck(xml, {pdf: true, imagesLater: true}).filter((x) => x.level === 'must').map((x) => x.message), []);
 	});
 

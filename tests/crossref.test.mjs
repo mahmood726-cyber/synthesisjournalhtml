@@ -165,7 +165,7 @@ describe('the deposit file', () => {
 			assert.ok(xml.includes(`<article-id pub-id-type="doi">10.5555/jim.note.${n}</article-id>`));
 			assert.ok(xml.indexOf('<contrib-group>') < xml.indexOf('<pub-date'));
 		}
-		assert.equal(packageName(full, article, notice('correction', 1)), 'jim-3-0000000000004000800000000000c001');
+		assert.equal(packageName(full, article, notice('correction', 1)), 'jim-3-3-0000000000004000800000000000c001');
 		// A notice's own licence comes first; the journal's fills a gap only
 		const given = jatsNotice({journal: full, article, notice: notice('correction', 1), licence: 'CC0'});
 		assert.match(given.xml, /licenses\/by\/4\.0/);

@@ -1,6 +1,7 @@
 // What stands between this journal and a PubMed Central application.
 import {h} from '../ui.js';
 import {readiness} from '../readiness.js';
+import {indexReadiness} from '../readiness-indexes.js';
 import {tabs} from './manage.js';
 
 const MARK = {must: 'Required', should: 'Expected', you: 'For you'};
@@ -19,6 +20,14 @@ export async function readinessPage(ctx) {
 	const required = items.filter((i) => i.level === 'must' && i.met !== null);
 	const met = required.filter((i) => i.met).length;
 	const groups = [...new Set(items.map((i) => i.group))];
+	const section = (rows) => [...new Set(rows.map((i) => i.group))].map((group) => [h('h3', {}, group), h('ul', {class: 'tasks'}, rows.filter((i) => i.group === group)
+		.map((i) => h('li', {class: i.met ? 'ticked' : i.met === false && i.level === 'must' ? 'urgent' : ''},
+			h('div', {}, h('p', {class: 'title'}, i.title), h('p', {class: 'muted'}, i.detail)),
+			h('span', {class: i.met ? 'status status-accepted' : i.met === false && i.level === 'must'
+				? 'status status-revisions_requested' : 'status'},
+			i.met ? 'Met' : i.met === false ? `${MARK[i.level]}: not met` : 'Check yourself'))))]);
+	const more = indexReadiness({journal, articles, notices}, {address});
+	const tally = (rows) => { const must = rows.filter((i) => i.level === 'must' && i.met !== null); return `${must.filter((i) => i.met).length} of ${must.length}`; };
 
 	return [
 		h('h1', {}, 'PMC readiness'),
@@ -31,5 +40,11 @@ export async function readinessPage(ctx) {
 				h('span', {class: i.met ? 'status status-accepted' : i.met === false && i.level === 'must'
 					? 'status status-revisions_requested' : 'status'},
 				i.met ? 'Met' : i.met === false ? `${MARK[i.level]}: not met` : 'Check yourself'))))]),
+		h('h2', {}, 'MEDLINE'),
+		h('p', {class: 'muted prose'}, `${tally(more.filter((i) => i.index === 'medline'))} requirements that can be checked here are met. From the National Library of Medicine’s pages on how to apply, its policies and its selection criteria. NLM reads about two years of articles and decides for itself; it also needs the PubMed Central checks above.`),
+		section(more.filter((i) => i.index === 'medline')),
+		h('h2', {}, 'Web of Science'),
+		h('p', {class: 'muted prose'}, `${tally(more.filter((i) => i.index === 'wos'))} requirements that can be checked here are met. From Clarivate’s 24 quality criteria for the Core Collection. New journals are judged on those alone, and enter the Emerging Sources Citation Index.`),
+		section(more.filter((i) => i.index === 'wos')),
 	];
 }

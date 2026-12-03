@@ -156,7 +156,8 @@ export async function checkXml(files, tools, {run = runProgram} = {}) {
 			try {
 				const file = path.join(beside, 'under-check.xml');
 				const out = path.join(work, 'out.xml');
-				await writeFile(file, xml);
+				// The checker reads the definition kept beside the file, not the address the XML names
+				await writeFile(file, xml.replace(/(<!DOCTYPE article PUBLIC "[^"]*") "[^"]*"/, `$1 "${DTD}"`));
 				await rm(out, {force: true});
 				const valid = await run('xmllint', ['--noout', '--nonet', '--dtdvalid', path.join(beside, DTD), file]);
 				const style = await run('xsltproc', ['--nonet', '--stringparam', 'style', 'article', '-o', out, tools.xsl, file]);
