@@ -8,7 +8,7 @@ import {lookCss} from './look-styles.js';
 import {FIGURE_FILE} from './fulltext/model.js';
 
 // The labels of a structured abstract whose first sentence a list may show
-const SHOWN = [/^(Objectives?|Aims?|Purpose)[.:]\s*/, /^(Results?|Findings)[.:]\s*/, /^(Conclusions?|Interpretation)[.:]\s*/];
+const SHOWN = [/^(Objectives?|Aims?|Purpose)[.:]\s*/i, /^(Results?|Findings)[.:]\s*/i, /^(Conclusions?|Interpretation)[.:]\s*/i];
 // Full stops that do not end a sentence
 const SHORT = /\b(vs|e\.g|i\.e|cf|approx|ca|al|Fig|Dr|Prof|St|No)\.$/;
 

@@ -6,6 +6,7 @@ import {COVER_CSS} from './site-theme.js';
 export const STYLE = `@font-face{font-family:"Source Serif 4";src:url(fonts/SourceSerif4-Roman.woff) format("woff");font-weight:400 700;font-style:normal;font-display:swap}
 @font-face{font-family:"Source Serif 4";src:url(fonts/SourceSerif4-Italic.woff) format("woff");font-weight:400 700;font-style:italic;font-display:swap}
 @font-face{font-family:"Inter";src:url(fonts/Inter.woff) format("woff");font-weight:400 700;font-style:normal;font-display:swap}
+@font-face{font-family:"Noto Naskh Arabic";src:url(fonts/NotoNaskhArabic.woff2) format("woff2");font-weight:400 700;font-style:normal;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F}
 :root{
   --paper:#fff;--ink:#17262e;--soft:#4e636d;--deep:#0b5963;--on-deep:#fff;--bright:#00879e;
   --mist:#eef5f6;--band:#0b5963;--rule:#cbdcdf;--warn:#a8322d;--warn-mist:#fbeceb;
@@ -165,6 +166,22 @@ ${COVER_CSS}@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
 
 @media (max-width:40rem){body{font-size:1.06rem}.route{flex-direction:column;gap:.9rem}.route li{padding-block:0;padding-inline:1.6rem 0}.route li::before{inset-block:.9rem -1.1rem;inset-inline:.4rem auto;width:2px;height:auto}.route li::after{inset-block-start:.15rem}}
 
+/* The terms line under an article's authors, and a long list of authors folded */
+.strip{margin:.9rem 0 0;font:.88rem/1.5 var(--sans);color:inherit;display:flex;flex-wrap:wrap}
+.strip span+span::before{content:"\\00b7";margin-inline:.6rem}
+.strip a{color:inherit}
+.authors .more{flex-basis:100%}
+.authors .more summary{cursor:pointer;font-weight:400;font-size:.9rem;color:inherit;text-decoration:underline;padding-block:.25rem}
+.authors .more ul{list-style:none;margin:.3rem 0 0;padding:0;display:flex;flex-wrap:wrap;gap:.25rem 1.5rem;font-weight:600}
+
+/* At a glance: the first sentences of the aim, the results and the conclusions, set apart from the abstract */
+.glance{margin-block:1.75rem 0;padding-inline-start:1.1rem;border-inline-start:3px solid var(--deep)}
+.glance h2{font:600 .85rem/1.3 var(--sans);letter-spacing:.02em;color:var(--deep);margin:0 0 .6rem;padding:0;border:0}
+.glance dl{margin:0}.glance dl>div{margin-block:0 .65rem}
+.glance dt{font:650 .8rem/1.4 var(--sans);color:var(--soft)}
+.glance dd{margin:0;font-size:1.05rem;line-height:1.55}
+.glance .meta{margin:.4rem 0 0;font-size:.8rem}
+
 /* Titles and abstracts in further languages, and right-to-left scripts */
 .translated h3{font-size:1.2rem;margin-block:0 .6rem}
 .translated .keywords{margin-block-end:1rem}
@@ -174,7 +191,7 @@ ${COVER_CSS}@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
 /* Covers are drawn from left to right, whatever the page around them */
 .cover{direction:ltr}
 /* A letter shape for Arabic script where the book serifs have none, and more room */
-:lang(ar),:lang(fa),:lang(ur),:lang(ps){--serif:Constantia,Cambria,"Noto Naskh Arabic","Geeza Pro","Segoe UI",Tahoma,serif}
+:lang(ar),:lang(fa),:lang(ur),:lang(ps){--serif:"Noto Naskh Arabic","Source Serif 4",Constantia,Cambria,"Geeza Pro","Segoe UI",Tahoma,serif}
 .translated:lang(ar),.translated:lang(fa),.translated:lang(ur),.translated:lang(ps){font-family:var(--serif)}
 body:lang(ar),.translated[dir=rtl]{line-height:1.85}
 /* On a right-to-left page, short facts stay on the reading side whatever their language */

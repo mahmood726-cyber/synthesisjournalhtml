@@ -2,14 +2,13 @@
 // colour from the same variables as the rest of the site. Added only where the
 // journal has chosen no other look.
 export const FRONT_STYLE = `
-:root{--serif:"Sitka Text",Constantia,Charter,"Source Serif 4",Cambria,Georgia,serif;
-  --display:"Source Serif 4","Sitka Display","Sitka Heading",Constantia,Charter,Georgia,serif;
-  --dark:color-mix(in srgb,var(--band) 52%,#000);--action:#a8322d}
+:root{--serif:"Source Serif 4",Charter,"Bitstream Charter",Cambria,Georgia,serif;
+  --display:"Source Serif 4",Charter,"Bitstream Charter",Georgia,serif;
+  --dark:color-mix(in srgb,var(--band) 52%,#000);--action:var(--deep)}
 h1,h2,h3,.name,.foot-name{font-family:var(--display)}
 .wrap{width:100%;max-width:76rem;margin-inline:auto;padding-inline:clamp(1.1rem,4vw,2rem)}
 main.home{max-width:none;padding:0}
-.button.primary{background:var(--action);color:#fff;font:600 .95rem/1.2 var(--sans);padding:.85rem 1.35rem;border-radius:3px;text-decoration:none;white-space:nowrap}
-.button.primary:hover{filter:brightness(.9)}
+.button.primary{font:600 .95rem/1.2 var(--sans);padding:.85rem 1.35rem;text-decoration:none;white-space:nowrap}
 .utility{background:var(--dark);color:#d6e7e9;font:.82rem/1.4 var(--sans)}
 .utility .wrap{display:flex;flex-wrap:wrap;gap:.25rem 1.5rem;align-items:center;min-height:2.4rem}
 .utility a{color:#fff}.utility .end{margin-inline-start:auto}
@@ -43,7 +42,7 @@ main.narrow{max-width:76rem}main.narrow>*{max-width:46rem}main.narrow>.part{max-
 .hero-text{margin-block:1.35rem 0;font-size:1.15rem;line-height:1.6;color:#e0eff0;max-width:56ch}
 .hero-by{margin-block:1rem 0;font:.93rem/1.5 var(--sans);color:#c5e0e2}
 .hero-actions{display:flex;flex-wrap:wrap;gap:.8rem;margin-block:1.9rem 0}
-.button.outline{background:transparent;color:#fff;box-shadow:inset 0 0 0 1px #fff;font:600 .95rem/1.2 var(--sans);padding:.85rem 1.35rem;border-radius:3px;text-decoration:none}
+.button.outline{background:transparent;color:#fff;box-shadow:inset 0 0 0 1px #fff;font:600 .95rem/1.2 var(--sans);padding:.85rem 1.35rem;text-decoration:none}
 .button.outline:hover{background:rgb(255 255 255 / .1)}
 .hero .cover-box{margin:0}.hero figcaption{color:#c5e0e2}
 .hero :focus-visible,.utility :focus-visible,.footer :focus-visible{outline-color:#ffd58a}
@@ -91,6 +90,76 @@ main.narrow{max-width:76rem}main.narrow>*{max-width:46rem}main.narrow>.part{max-
   html{scroll-padding-top:0}.hero-cover{max-width:10rem}.mast.inner .button{display:none}
   .standards .wrap,.footer .wrap{grid-template-columns:minmax(0,1fr)}}
 [dir=rtl] :is(h1,h2,h3,.name,.foot-name){letter-spacing:0!important}
-@media (prefers-color-scheme:dark){:root{--action:#b73a34}.hero,.footer,.utility{--dark:var(--band)}}
+@media (prefers-color-scheme:dark){.hero,.footer,.utility{--dark:var(--band)}}
 @media print{.utility,.navbar,.mast .button,.footer nav,.hero-actions,.steps{display:none}.utility,.hero,.footer,.standards{background:none;color:#000}.hero :is(h1,h2,a,p),.footer :is(p,a){color:#000}}
+
+/* ---- Second edition: ruled, not boxed. One column to read in, the furniture beside it. ---- */
+:lang(ar),:lang(fa),:lang(ur),:lang(ps){--serif:"Noto Naskh Arabic","Source Serif 4",Charter,Georgia,serif;--display:"Noto Naskh Arabic","Source Serif 4",Georgia,serif}
+.button,.button.primary,.button.outline{border-radius:0}
+.button.primary{background:transparent;color:var(--deep);box-shadow:inset 0 0 0 1.5px var(--deep)}
+.button.primary:hover{background:var(--deep);color:var(--on-deep);filter:none;text-decoration:none}
+.hero .button.primary{background:#fff;color:var(--dark);box-shadow:none}
+.hero .button.primary:hover{background:#e6f1f2;color:var(--dark)}
+/* The name, with a mark in the journal's colour */
+.mast .name::before{content:"";display:inline-block;inline-size:.3em;block-size:.3em;margin-inline-end:.28em;background:var(--deep);vertical-align:.12em}
+.mast.inner .name::before{inline-size:.34em;block-size:.34em}
+/* Reading */
+.fulltext p,.abstract p{hyphens:auto;hanging-punctuation:first}
+h1,h2,h3,.fulltext table,.facts,.contents{hyphens:manual}
+sub,sup{line-height:0}
+.article h2{font-weight:600;color:var(--ink);font-size:1.5rem;margin-block:3rem .7rem;padding-block-start:.85rem;border-block-start:1px solid var(--rule)}
+.article>article>h2:first-child{border-block-start:0}
+.article h1{font-weight:600;letter-spacing:-.02em;line-height:1.1;font-size:clamp(1.75rem,4.4vw,3rem)}
+/* The head of an article: a heavy rule, what kind of paper it is, the title, the people, the terms it stands on */
+.kind{margin-block:2.5rem .9rem;padding-block-start:.85rem;border-block-start:3px solid var(--ink);font:600 .85rem/1.4 var(--sans);color:var(--deep)}
+.article .trail+.kind{margin-block-start:1.25rem}
+.authors{font-size:1.05rem}
+.strip{color:var(--soft)}
+.authors .more summary{color:var(--deep);text-decoration:none}
+/* The abstract is the first thing read: ruled, not tinted */
+.abstract{background:none;padding:1.25rem 0 .5rem;margin-block-start:1.75rem;border-block:1px solid var(--rule)}
+.abstract h2{font:600 .85rem/1.3 var(--sans);letter-spacing:.02em;color:var(--deep);margin-block:0 .8rem;padding:0;border:0}
+.abstract strong{font:650 .82rem/1 var(--sans);color:var(--deep);margin-inline-end:.3rem}
+.abstract p{font-size:1.1rem;line-height:1.62}
+/* Boxes and pills become ruled lists */
+.keywords{gap:.15rem 0}.keywords li{border:0;border-radius:0;padding:0}.keywords li+li::before{content:"\\00b7";margin-inline:.6rem;color:var(--soft)}
+.in-issue ul{display:block;margin-block-start:1rem;border-block-start:2px solid var(--ink)}
+.in-issue li{border-block-end:1px solid var(--rule)}
+.in-issue a{display:flex;gap:.9rem;align-items:baseline;border:0;border-radius:0;background:none;padding:.6rem .1rem}
+.in-issue span{min-width:1.6rem;background:none;border-radius:0;padding:0;color:var(--soft);font-weight:600;text-align:start}
+.pager a{border-radius:0;border-width:1px 0}
+.notice{border-radius:0}
+/* A wide screen: contents on one side, the reading column, and the ways to take the article on the other */
+@media (min-width:72rem){
+  .article{grid-template-columns:13rem minmax(0,1fr);gap:0 3.5rem}
+  .article>article{display:grid;grid-template-columns:minmax(0,38rem) minmax(0,13rem);column-gap:3.5rem;align-content:start}
+  .article>article>*{grid-column:1;min-width:0}
+  .article>article>.actions{grid-column:2;grid-row:1/span 30;align-self:start;position:sticky;inset-block-start:4.5rem;flex-direction:column;align-items:stretch;gap:.2rem;margin-block-start:4.2rem;font-size:.92rem;border-block-start:1px solid var(--rule);padding-block-start:1rem}
+  .article>article>.actions .button{text-align:center}
+}
+/* A small screen: the contents become one line to swipe, so the abstract is near the top */
+@media (max-width:65.99rem){
+  .contents ol{flex-wrap:nowrap;overflow-x:auto;gap:0 1.35rem;padding-block:.15rem;border-block-end:1px solid var(--rule);scrollbar-width:thin}
+  .contents a{white-space:nowrap;padding-block:.7rem}
+}
+/* Things a finger has to hit */
+.actions a,.list .meta a,.fulltext li a,.cite-links a{display:inline-block;padding-block:.4rem}
+/* Windows high-contrast and similar: every edge that was a colour becomes a line */
+.button,.abstract{border:1px solid transparent}
+@media (forced-colors:active){.button,.button.primary{border-color:ButtonText}.abstract{border-color:CanvasText}.mast .name::before{background:CanvasText}}
+
+
+/* One page grid: the About page and the policies sit in the same columns as an article */
+main{max-width:76rem;padding-inline:clamp(1.1rem,4vw,2rem)}
+.about .kind{display:none}
+/* The board: members side by side, each under a rule, the role first */
+main.narrow>.board{max-width:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(18rem,1fr));gap:0 3rem;border-block-start:2px solid var(--ink)}
+.board li{border-block-start:0}
+.board li>.role{order:-1}
+.board li>strong{font:600 1.1rem/1.3 var(--display)}
+/* Corrections and retractions: a list of notices, each ruled */
+main.narrow>.notices{max-width:46rem;list-style:none;margin:0;padding:0}
+.notices .notice{margin-block:0;padding:1.1rem 0 .5rem;background:none;border:0;border-block-start:1px solid var(--rule);border-radius:0}
+.notices .retracted h2{color:var(--warn)}
+.notices h2{font-size:1.05rem;margin:0 0 .4rem;border:0;padding:0}
 `;

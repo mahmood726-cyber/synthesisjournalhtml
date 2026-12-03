@@ -16,7 +16,7 @@ import {faviconOf, ORCID_MARK, DETAIL_CSS} from './site-details.js';
 import {fontFiles} from './fonts-data.js';
 import {headLinks, structuredData, bibtex, cslJson} from './discover.js';
 import {declarationsHtml} from './statements.js';
-import {siteLook} from './site-looks.js';
+import {siteLook, digest} from './site-looks.js';
 import {epubFiles, hasEpub, bookDate} from './epub.js';
 import {numbered, sizeOf} from './appendices.js';
 import {frontDesign} from './site-front.js';
@@ -148,18 +148,49 @@ const PARTS = new RegExp(`\\n\\s*\\n|\\n(?=[ \\t]*(?:${LABEL_WORDS})[.:])`, 'i')
  * Paragraphs, with the label of a structured abstract set apart where there is
  * one. `marks` gives each one's attributes, or is a function of its words.
  */
-const paragraphs = (text, labels = true, marks = ' dir="auto"') => escape(text).split(labels ? PARTS : /\n\s*\n/)
+// A label written in capitals and followed by a colon is a label even where it stands in the middle of a line
+const CAPS_LABEL = new RegExp(`\\s+(?=(?:${LABEL_WORDS.toUpperCase()}):)`, 'g');
+/** An abstract as shown on its own page: without a copy of the title at its head */
+const abstractShown = (abstract, title) => {
+	const text = String(abstract ?? '');
+	const head = String(title ?? '').replace(/s+/g, ' ').trim().toLowerCase();
+	if (!head) return abstract;
+	// Walk both together, whitespace of any kind counting as one space, and stop at the first difference
+	let i = 0;
+	while (/s/.test(text[i] ?? 'x')) i++;
+	let j = 0;
+	while (j < head.length && i < text.length) {
+		if (/s/.test(text[i])) {
+			if (head[j] !== ' ') break;
+			while (/s/.test(text[i] ?? 'x')) i++;
+			j++;
+		} else if (text[i].toLowerCase() === head[j]) {
+			i++;
+			j++;
+		} else break;
+	}
+	// Most of the title, at least, and something left to read
+	if (j < Math.min(head.length, 40) || text.length - i < 20) return abstract;
+	return text.slice(i).replace(/^[s.:;,-]+/, '');
+};
+const paragraphs = (text, labels = true, marks = ' dir="auto"') => escape(labels ? String(text).replace(CAPS_LABEL, '\n') : text).split(labels ? PARTS : /\n\s*\n/)
 	.filter((part) => part.trim())
 	.map((part) => `<p${typeof marks === 'function' ? marks(part.trim()) : marks} class="text">${
 		labels ? part.trim().replace(LABEL, '<strong>$1$2</strong>') : part.trim()}</p>`).join('\n');
 
 /** The authors, each place of work listed once and numbered */
-function byline(authors) {
+function byline(authors, more = (n) => `+${n}`) {
 	const places = [...new Set(authors.map((a) => a.affiliation).filter(Boolean))];
 	const numbered = places.length > 1;
-	return `<ul class="authors">${authors.map((a) => `<li dir="auto">${escape(a.name)}${
+	const one = (a) => `<li dir="auto">${escape(a.name)}${
 		numbered && a.affiliation ? `<sup>${places.indexOf(a.affiliation) + 1}</sup>` : ''}${
-		a.orcid ? `<a class="orcid" href="https://orcid.org/${escape(a.orcid)}" aria-label="ORCID iD ${escape(a.orcid)}" title="ORCID iD ${escape(a.orcid)}">${ORCID_MARK}</a>` : ''}</li>`).join('')}</ul>
+		a.orcid ? `<a class="orcid" href="https://orcid.org/${escape(a.orcid)}" aria-label="ORCID iD ${escape(a.orcid)}" title="ORCID iD ${escape(a.orcid)}">${ORCID_MARK}</a>` : ''}</li>`;
+	// A long list stays a line or two; the rest is one step away, with no script
+	const SHOWN = 6;
+	const people = authors.length > SHOWN + 2
+		? `${authors.slice(0, SHOWN).map(one).join('')}<li class="more"><details><summary>${escape(more(authors.length - SHOWN))}</summary><ul>${authors.slice(SHOWN).map(one).join('')}</ul></details></li>`
+		: authors.map(one).join('');
+	return `<ul class="authors">${people}</ul>
 ${places.length ? `<ol class="affiliations${numbered ? '' : ' one'}">${places.map((place) => `<li dir="auto">${escape(place)}</li>`).join('')}</ol>` : ''}`;
 }
 
@@ -219,6 +250,35 @@ function citation(journal, article, title, address, numbered = (safe) => safe) {
 		numbered(escape(stop(numbers))), escape(article.doi ? `https://doi.org/${article.doi}` : address)].join(' ');
 }
 
+/** "CC BY 4.0" for the address of a Creative Commons licence; anything else as the journal wrote it */
+export function licenceName(licence) {
+	const text = String(licence ?? '').trim();
+	const m = /creativecommons\.org\/(licenses|publicdomain)\/([a-z-]+)\/(\d\.\d)/i.exec(text);
+	if (!m) return text;
+	const kind = m[2].toLowerCase();
+	return kind === 'zero' || kind === 'mark' ? `CC0 ${m[3]}` : `CC ${kind.toUpperCase()} ${m[3]}`;
+}
+
+/** The first sentences of the aim, results and conclusions, where the authors labelled them: their words, set apart */
+function glance(article, v) {
+	// Each labelled part on its own, however the abstract was broken into lines
+	const parts = digest(abstractShown(article.abstract, article.title).replace(CAPS_LABEL, '\n\n').replace(/\n+/g, '\n\n'));
+	if (parts.length < 2) return '';
+	return `<aside class="glance" aria-labelledby="glance"><h2 id="glance">${v.say('atAGlance')}</h2><dl>${parts.map((p) =>
+		`<div><dt>${escape(p.label.replace(/[.:]$/, ''))}</dt><dd${v.record(article)}>${escape(p.text)}</dd></div>`).join('')}</dl><p class="meta">${v.say('atAGlanceNote')}</p></aside>\n`;
+}
+
+/** What the paper stands on, in one line under the names: its licence and how it was reviewed */
+function terms(journal, article, v) {
+	const review = {double_anonymous: 'reviewDouble', single_anonymous: 'reviewSingle', open: 'reviewOpen'}[journal.review_model];
+	const licence = String(article.licence ?? '').trim();
+	const parts = [
+		licence && (/^https?:\/\//.test(licence) ? `<a href="${escape(licence)}">${escape(licenceName(licence))}</a>` : v.wrote(licence)),
+		review && v.say(review),
+	].filter(Boolean);
+	return parts.length ? `<p class="strip">${parts.map((p) => `<span>${p}</span>`).join('')}</p>` : '';
+}
+
 function articlePage(journal, article, notices, base, links, place, v) {
 	const file = article.file_extension && `article.${article.file_extension}`;
 	const authors = names(article);
@@ -270,7 +330,8 @@ function articlePage(journal, article, notices, base, links, place, v) {
 <h1${heading1}>${retracted ? v.label(v.say('retractedPrefix'), heading1) : ''}${escape(article.title)}</h1>
 ${place.collection}
 ${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${v.say('noticeHeading', {kind: v.say(n.kind === 'retraction' ? 'retraction' : 'correction'), date: v.date(n.published_at)})}</h2><p class="text"${v.theirs} dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</div>`).join('\n')}
-${byline(authors)}
+${byline(authors, (n) => v.say("andMore", {count: String(n)}))}
+${terms(journal, article, v)}
 <p class="meta published">${v.say('publishedOn', {date: v.date(article.published_at)})}${article.full_text ? ` <span class="readtime">${v.say('readingTime', {minutes: String(Math.max(1, Math.round(wordCount(article.full_text) / 230)))})}</span>` : ''}</p>
 ${place.preprint}
 ${where || article.doi ? `<p class="meta where">${where ? `${where}. ` : ''}${article.doi ? `<a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}</p>` : ''}`;
@@ -279,7 +340,7 @@ ${where || article.doi ? `<p class="meta where">${where ? `${where}. ` : ''}${ar
 <nav class="contents" aria-label="${v.say('inThisArticle')}"><ol>${contents.map(([id, label, marks]) => `<li><a href="#${escape(id)}">${isolated(label, marks)}</a></li>`).join('')}</ol></nav>
 <article>
 ${v.look ? v.look.head(top, actions, {article, retracted}) : `${top}\n${actions}`}
-${article.abstract ? `<section class="abstract"><h2 id="abstract">${v.say('abstract')}</h2>\n${paragraphs(article.abstract, true, v.record(article))}</section>` : ''}
+${glance(article, v)}${article.abstract ? `<section class="abstract"><h2 id="abstract">${v.say('abstract')}</h2>\n${paragraphs(abstractShown(article.abstract, article.title), true, v.record(article))}</section>` : ''}
 ${added.map((t) => `${translated(t)}\n`).join('')}${route(article, v)}
 ${article.keywords?.length ? `<h2 id="keywords">${v.say('keywords')}</h2><ul class="keywords">${article.keywords.map((word) => `<li${v.record(article)}>${escape(word)}</li>`).join('')}</ul>` : ''}
 ${articleBody(article.full_text, {escape, words: fullWords, own,
@@ -400,23 +461,35 @@ export function buildSite({journal, articles, notices, issues: notes = [], files
 		['about.html', 'navAbout'],
 		...(boardOf(journal).length ? [['editorial.html', 'board']] : []),
 		['policies.html', 'policies'],
+		...(notices.length ? [['corrections.html', 'navCorrections']] : []),
 		...(journal.about?.guidelines ? [['guidelines.html', 'navGuidelines']] : []), ['feed.xml', 'navFeed']];
 	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
 	/** The opening of an abstract, ending between words */
-	const summary = (text) => {
+	const summary = (text, title = '') => {
 		// Without the labels of a structured abstract, which read oddly run together
-		const whole = String(text ?? '').split(/\n+/).map((part) => part.trim().replace(LABEL, '').trim())
+		let whole = String(text ?? '').split(/\n+/).map((part) => part.trim().replace(LABEL, '').trim())
 			.join(' ').replace(/\s+/g, ' ').trim();
+		// A label can also stand in the middle of a line that was run together, and a copy of the title may lead
+		whole = whole.replace(new RegExp(`(?<![\\p{L}])(${LABEL_WORDS})\\s*:\\s*`, 'giu'), '').replace(/\s+/g, ' ').trim();
+		const head = String(title ?? '').replace(/\s+/g, ' ').trim();
+		if (head) {
+			// The abstract may open with the title, or with most of it
+			let same = 0;
+			while (same < head.length && same < whole.length && head[same].toLowerCase() === whole[same].toLowerCase()) same++;
+			if (same >= Math.min(head.length, 40)) whole = whole.slice(same).replace(/^[\s.:;,-]+/, '');
+		}
 		return whole.length > 220 ? `${whole.slice(0, 220).replace(/\s+\S*$/, '')}…` : whole;
 	};
+	/** The first three authors and how many more, so that a list of articles stays a list */
+	const shortList = (people) => (people.length > 4 ? `${people.slice(0, 3).join(', ')} ${say('andMore', {count: String(people.length - 3)})}` : people.join(', '));
 	/** One article in a list, in pieces */
 	const item = (a, up) => {
 		const at = `${up}${articlePath(a)}`;
 		const marks = v.record(a);
 		return {article: a, at, marks, retracted: retracted.has(a.submission_id),
 			title: `<h3${marks}><a href="${at}index.html">${retracted.has(a.submission_id) ? v.label(say('retractedPrefix'), marks) : ''}${escape(a.title)}</a></h3>`,
-			by: `<p class="by" dir="auto">${escape(a.authors.join(', '))}</p>`,
-			summary: a.abstract ? `<p class="summary"${marks}>${escape(summary(a.abstract))}</p>` : '',
+			by: `<p class="by" dir="auto">${escape(shortList(a.authors))}</p>`,
+			summary: a.abstract ? `<p class="summary"${marks}>${escape(summary(a.abstract, a.title))}</p>` : '',
 			meta: `<p class="meta">${a.section ? `${v.wrote(a.section)}. ` : ''}${say('publishedOn', {date: v.date(a.published_at)})}${a.file_extension ? `<a href="${at}article.${a.file_extension}" aria-label="${say('fileOf', {type: escape(a.file_extension.toUpperCase()), title: escape(a.title)})}">${escape(a.file_extension.toUpperCase())}</a>` : ''}</p>`};
 	};
 	const list = (chosen, up, lead = false) => (v.look ? v.look.list(chosen.map((a) => item(a, up)), {lead})
@@ -533,8 +606,8 @@ ${shelfPart}
 		const opening = lead ? v.design.hero({
 			kind: `${say('latestArticle')}${lead.section ? `: ${v.wrote(lead.section)}` : ''}`,
 			title: `<h2${v.record(lead)}><a href="${articlePath(lead)}index.html">${escape(lead.title)}</a></h2>`,
-			summary: lead.abstract ? `<p class="hero-text"${v.record(lead)}>${escape(summary(lead.abstract))}</p>` : '',
-			by: `<p class="hero-by" dir="auto">${escape(lead.authors.join(', '))}</p>`,
+			summary: lead.abstract ? `<p class="hero-text"${v.record(lead)}>${escape(summary(lead.abstract, lead.title))}</p>` : '',
+			by: `<p class="hero-by" dir="auto">${escape(shortList(lead.authors))}</p>`,
 			actions: `<a class="button primary" href="${articlePath(lead)}index.html">${say('readThisArticle')}</a>`,
 			cover: current ? shown.framed(current, '') : v.design.firstCover(),
 		}) : v.design.hero({
@@ -610,14 +683,34 @@ ${years.map((year) => `<h2>${year}</h2>\n<ul class="every">${ordered.filter((a) 
 			return `<li dir="auto"><a href="${articlePath(a)}index.html"${marks}>${retracted.has(a.submission_id) ? v.label(say('retractedPrefix'), marks) : ''}${escape(a.title)}</a><span>${escape(a.authors.join(', '))}. ${v.date(a.published_at)}</span></li>`;
 		}).join('\n')}</ul>`).join('\n') || `<p>${say('nothingYet')}</p>`}
 </main>`}));
+	// The About page keeps the layout of an article: its sections listed on one side, one column to read
+	const aboutKeys = [['scope'], ['frequency'], ...REQUIRED.filter(([key]) => key !== 'board' || !boardOf(journal).length),
+		['address'], ['preservation']].filter(([key]) => journal.about?.[key]);
+	const aboutIndex = [...aboutKeys.map(([key]) => [`about-${key}`, say(`about_${key}`)]),
+		...(boardOf(journal).length ? [['about-board', say('board')]] : []), ...(journal.contact_email ? [['contact', say('contact')]] : [])];
 	out.set('about.html', page({title: `${v.words.t('aboutTitle')} | ${journal.name}`, journal, links, here: 'about.html', v,
-		body: `<main id="content" class="narrow"><h1>${say('aboutName', {name: v.wrote(journal.name)})}</h1>
-${journal.issn ? `<p>ISSN ${escape(journal.issn)}</p>` : ''}
-${statements([['scope'], ['frequency'], ...REQUIRED.filter(([key]) => key !== 'board' || !boardOf(journal).length),
-	['address'], ['preservation']])}
-${boardOf(journal).length ? `<p><a href="editorial.html">${say('board')}</a></p>` : ''}
-${journal.contact_email ? `<h2>${say('contact')}</h2><p>${escape(journal.contact_email)}</p>` : ''}
-</main>`}));
+		body: `<main id="content" class="article about">
+${aboutIndex.length ? `<nav class="contents" aria-label="${say('aboutTitle')}"><ol>${aboutIndex.map(([id, label]) => `<li><a href="#${id}">${label}</a></li>`).join('')}</ol></nav>` : ''}
+<article><h1>${say('aboutName', {name: v.wrote(journal.name)})}</h1>
+${journal.issn ? `<p class="meta">ISSN ${escape(journal.issn)}</p>` : ''}
+${aboutKeys.map(([key]) => `<h2 id="about-${key}">${say(`about_${key}`)}</h2><p class="text"${v.theirs} dir="auto">${escape(journal.about[key])}</p>`).join('\n')}
+${boardOf(journal).length ? `<h2 id="about-board">${say('board')}</h2><p><a href="editorial.html">${say('board')}</a></p>` : ''}
+${journal.contact_email ? `<h2 id="contact">${say('contact')}</h2><p>${escape(journal.contact_email)}</p>` : ''}
+</article></main>`}));
+	if (notices.length) {
+		const byId = new Map(ordered.map((a) => [a.submission_id, a]));
+		const listed = [...notices].sort((x, y) => new Date(y.published_at) - new Date(x.published_at)).filter((n) => byId.has(n.submission_id));
+		out.set('corrections.html', page({title: `${v.words.t('navCorrections')} | ${journal.name}`, journal, links, here: 'corrections.html', v,
+			body: `<main id="content" class="narrow"><h1>${say('navCorrections')}</h1>
+<p class="meta">${say('correctionsIntro')}</p>
+<ul class="notices">${listed.map((n) => {
+				const a = byId.get(n.submission_id);
+				const marks = v.record(a, false);
+				return `<li class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${say('noticeHeading', {kind: say(n.kind === 'retraction' ? 'retraction' : 'correction'), date: v.date(n.published_at)})}</h2>
+<p><a href="${articlePath(a)}index.html"${marks}>${escape(a.title)}</a></p>
+<p class="text"${v.theirs} dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</li>`;
+			}).join('\n')}</ul></main>`}));
+	}
 	const board = boardOf(journal);
 	if (board.length) {
 		const written = `${v.theirs} dir="auto"`;
@@ -652,7 +745,7 @@ ${groups.filter((group) => policies.some((p) => p.group === group && p.text)).ma
 	shown.write(out, {page, list, links});
 	early.write(out, {base, links});
 	out.set('feed.xml', feed(journal, ordered, base, shown.entries(base)));
-	const urls = ['', 'all.html', 'about.html', 'policies.html', ...(board.length ? ['editorial.html'] : []), ...(journal.about?.guidelines ? ['guidelines.html'] : []),
+	const urls = ['', 'all.html', 'about.html', 'policies.html', ...(notices.length ? ['corrections.html'] : []), ...(board.length ? ['editorial.html'] : []), ...(journal.about?.guidelines ? ['guidelines.html'] : []),
 		...(issues.length ? ['archive.html'] : []), ...addresses.map(([a]) => a), ...ordered.map(articlePath)];
 	// When each article last changed: its publication, or a later notice
 	const changed = new Map(ordered.map((a) => [articlePath(a), iso(Math.max(new Date(a.published_at).getTime(),

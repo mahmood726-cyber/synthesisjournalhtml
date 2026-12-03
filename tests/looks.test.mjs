@@ -249,7 +249,7 @@ for (const id of IDS) {
 			const css = files.get('style.css');
 			assert.doesNotMatch(css, /@import|https?:|<|expression\(/);
 			// The only address a style sheet may name is one of the site's own font files
-			for (const found of css.matchAll(/url\([^)]*\)/g)) assert.match(found[0], /^url\(fonts\/[A-Za-z0-9-]+\.woff\)$/);
+			for (const found of css.matchAll(/url\([^)]*\)/g)) assert.match(found[0], /^url\(fonts\/[A-Za-z0-9-]+\.woff2?\)$/);
 			for (const found of css.matchAll(/<link[^>]*>/g)) assert.fail(found[0]);
 		});
 

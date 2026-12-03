@@ -19,16 +19,16 @@ test('the module a browser builds from holds exactly the files on disk', async (
 	for (const [name, bytes] of files) {
 		const onDisk = await readFile(path.join(folder, name));
 		assert.equal(Buffer.compare(Buffer.from(bytes), onDisk), 0, name);
-		// A WOFF file begins "wOFF", and these are variable fonts of a sensible size
-		assert.equal(Buffer.from(bytes.slice(0, 4)).toString('latin1'), 'wOFF', name);
+		// A WOFF file begins "wOFF" ("wOF2" for WOFF2), and these are variable fonts of a sensible size
+		assert.equal(Buffer.from(bytes.slice(0, 4)).toString('latin1'), name.endsWith('.woff2') ? 'wOF2' : 'wOFF', name);
 		assert.ok(bytes.length > 30_000 && bytes.length < 400_000, `${name} is ${bytes.length} bytes`);
 	}
-	const names = (await readdir(folder)).filter((n) => n.endsWith('.woff')).sort();
+	const names = (await readdir(folder)).filter((n) => /\.woff2?$/.test(n)).sort();
 	assert.deepEqual(names, [...FONT_NAMES].sort(), 'a font file on disk that the module does not carry, or the other way round');
 });
 
 test('each font comes with the licence that allows sharing it', async () => {
-	for (const [file, words] of [['LICENSE-SourceSerif4.md', /SIL Open Font License, Version 1\.1/], ['LICENSE-Inter.txt', /SIL OPEN FONT LICENSE Version 1\.1/i]]) {
+	for (const [file, words] of [['LICENSE-SourceSerif4.md', /SIL Open Font License, Version 1\.1/], ['LICENSE-Inter.txt', /SIL OPEN FONT LICENSE Version 1\.1/i], ['LICENSE-NotoNaskhArabic.txt', /SIL Open Font License, Version 1\.1/]]) {
 		const text = await readFile(path.join(folder, file), 'utf8');
 		assert.match(text, words, file);
 		assert.match(text, /Permission is hereby granted|PERMISSION & CONDITIONS|Permission is hereby granted, free of charge/i, file);

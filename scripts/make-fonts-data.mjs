@@ -7,13 +7,15 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
 const folder = fileURLToPath(new URL('../app/fonts/', import.meta.url));
-const NAMES = ['SourceSerif4-Roman.woff', 'SourceSerif4-Italic.woff', 'Inter.woff'];
+const NAMES = ['SourceSerif4-Roman.woff', 'SourceSerif4-Italic.woff', 'Inter.woff', 'NotoNaskhArabic.woff2'];
 const lines = [];
 for (const name of NAMES) lines.push(`\t${JSON.stringify(name)}: ${JSON.stringify((await readFile(path.join(folder, name))).toString('base64'))},`);
 const source = `// Made by scripts/make-fonts-data.mjs from the files in app/fonts: do not edit.
 // Source Serif 4 (Adobe) and Inter (Rasmus Andersson), both under the SIL Open Font
 // License 1.1 (see app/fonts/LICENSE-*), subset to Latin, Greek and the signs a
-// results section uses, with the weight axis narrowed to 400 to 700.
+// results section uses, with the weight axis narrowed to 400 to 700. Noto Naskh Arabic
+// (The Noto Project Authors, same licence) is the Arabic-script subset, loaded by a page only
+// when it holds Arabic letters.
 const DATA = {
 ${lines.join('\n')}
 };

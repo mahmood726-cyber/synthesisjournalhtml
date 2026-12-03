@@ -49,7 +49,7 @@ export function frontDesign({journal, sections = [], app = null}, {escape, voice
 	journal.contact_email ? `<p>${say('contactLine', {address: escape(journal.contact_email)})}</p>` : ''}</div>
 ${column(say('footRead'), [[`${up}index.html`, say('navArticles')], ...pick(['archive.html', 'navIssues'], ['feed.xml', 'navFeed'])])}
 ${column(say('footWrite'), write)}
-${column(say('journalNav'), pick(['about.html', 'navAbout'], ['editorial.html', 'board'], ['policies.html', 'policies']))}
+${column(say('journalNav'), pick(['about.html', 'navAbout'], ['editorial.html', 'board'], ['policies.html', 'policies'], ['corrections.html', 'navCorrections']))}
 <p class="foot-last">${v.wrote(journal.name)}${journal.issn ? `. ISSN ${escape(journal.issn)}` : ''}</p>
 </div></footer>`;
 	}
