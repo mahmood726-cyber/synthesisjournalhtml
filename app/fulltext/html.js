@@ -54,6 +54,18 @@ export function contentsOf(fullText, {prefix = 'ft-', words = WORDS} = {}) {
 	];
 }
 
+/** The figures and tables of a full text: how many of each, and where the first of each stands */
+export function figuresOf(fullText, {prefix = 'ft-'} = {}) {
+	const none = {figures: 0, tables: 0, firstFigure: null, firstTable: null};
+	if (!fullText || validateFullText(fullText).length) return none;
+	const found = fullText.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'figure' || b.type === 'table');
+	const of = (type) => found.filter((b) => b.type === type);
+	const [figure] = of('figure');
+	const [table] = of('table');
+	return {figures: of('figure').length, tables: of('table').length,
+		firstFigure: figure ? `${prefix}${figure.id}` : null, firstTable: table ? `${prefix}${table.id}` : null};
+}
+
 /**
  * The pieces of a full text, for the web page and the print layout. The full text
  * must already have passed validateFullText.

@@ -32,14 +32,17 @@ export function frontDesign({journal, sections = [], app = null}, {escape, voice
 		const strap = strapline(journal);
 		return `<div class="utility"><div class="wrap"><span>${say('openAccess')}</span>${journal.issn ? `<span>ISSN ${escape(journal.issn)}</span>` : ''}${
 			app !== null ? `<a class="end" href="${escape(`${up}${app}#/sign-in`)}">${say('signIn')}</a>` : ''}</div></div>
-<header class="mast${front ? '' : ' inner'}"><div class="wrap">${name}${strap ? `<p class="strap"${written}>${escape(strap)}</p>` : ''}${submit(up)}</div></header>
+<header class="mast${front ? '' : ' inner'}"><div class="wrap">${name}${strap ? `<p class="strap"${written}>${escape(strap)}</p>` : ''}${
+	// Served with the app, the button is the way in to submit; on its own it would only repeat the For authors link in the navigation
+	app !== null ? submit(up) : ''}</div></header>
 <div class="navbar"><nav class="wrap" aria-label="${say('journalNav')}">${nav}</nav></div>`;
 	}
 
 	function foot({up, links}) {
 		const publisher = String(journal.about?.publisher ?? '').trim();
-		const column = (title, items) => (items.length
-			? `<nav aria-label="${title}"><h2>${title}</h2><ul>${items.map(([to, words]) => `<li><a href="${escape(to)}">${words}</a></li>`).join('')}</ul></nav>` : '');
+		// The navigation at the head is called Journal; the footer's own lists are named apart from it
+		const column = (title, items, name = title) => (items.length
+			? `<nav aria-label="${name}"><h2>${title}</h2><ul>${items.map(([to, words]) => `<li><a href="${escape(to)}">${words}</a></li>`).join('')}</ul></nav>` : '');
 		const known = new Set(links.map(([to]) => to));
 		const pick = (...chosen) => chosen.filter(([to]) => known.has(to)).map(([to, key]) => [up + to, say(key)]);
 		const write = pick(['guidelines.html', 'readGuidelines']);
@@ -49,7 +52,7 @@ export function frontDesign({journal, sections = [], app = null}, {escape, voice
 	journal.contact_email ? `<p>${say('contactLine', {address: escape(journal.contact_email)})}</p>` : ''}</div>
 ${column(say('footRead'), [[`${up}index.html`, say('navArticles')], ...pick(['archive.html', 'navIssues'], ['feed.xml', 'navFeed'])])}
 ${column(say('footWrite'), write)}
-${column(say('journalNav'), pick(['about.html', 'navAbout'], ['editorial.html', 'board'], ['policies.html', 'policies'], ['corrections.html', 'navCorrections']))}
+${column(say('journalNav'), pick(['about.html', 'navAbout'], ['editorial.html', 'board'], ['policies.html', 'policies'], ['corrections.html', 'navCorrections']), say('footAbout'))}
 <p class="foot-last">${v.wrote(journal.name)}${journal.issn ? `. ISSN ${escape(journal.issn)}` : ''}</p>
 </div></footer>`;
 	}
