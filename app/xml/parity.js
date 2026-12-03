@@ -98,7 +98,10 @@ export function parityProblems({xml, html, article = null, readXml}) {
 
 	// Digits: every number in the text, apart from citation numbers (a range is one in the page, each in the file)
 	const jatsText = wordsOf(body, (n) => n.name === 'alt-text' || n.name === 'graphic' || (n.name === 'xref' && n.attributes['ref-type'] === 'bibr'));
-	const pageText = unescapeHtml(page.replace(/<span class="[^"]*cite"[\s\S]*?<\/span>/g, ' ').replace(/<img\b[^>]*>/g, ' ').replace(TAGS, ' '));
+	// A picture's description is left out of the file's text (<alt-text>), so it is left out of the page's too: an <img alt>, or the
+	// "picture is not available" paragraph that repeats the description where no picture address is given
+	const pageText = unescapeHtml(page.replace(/<span class="[^"]*cite"[\s\S]*?<\/span>/g, ' ').replace(/<p class="[^"]*missing"[\s\S]*?<\/p>/g, ' ')
+		.replace(/<img\b[^>]*>/g, ' ').replace(TAGS, ' '));
 	compareNumbers(numbersOf(jatsText), numbersOf(pageText), ['JATS file', 'web page'], 'the text', say);
 
 	// The record: the abstract's numbers and the ORCID iDs

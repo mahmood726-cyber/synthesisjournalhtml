@@ -73,6 +73,21 @@ describe('parity of the web page and the JATS file', () => {
 		assert.deepEqual(check({...made, html: cited}), []);
 	});
 
+	test('numbers in a picture’s description are not compared: the description is not the page’s text', async () => {
+		// Found by the 25-article test copy: a description repeating "5 studies" made every article with figures fail
+		const {fullText} = await readDocx(sampleArticle());
+		fullText.sections[0].blocks.push({type: 'figure', id: 'g001', label: 'Figure 1', caption: [{text: 'Forest plot.'}],
+			alt: 'A forest plot of 5 studies with 95% intervals', file: null, width: null, height: null});
+		const graphics = new Map([['g001', 'tif']]);
+		const {xml} = jatsArticle({journal, article: {submission_id: '00000000-0000-4000-8000-000000000556', title: 'T', abstract: 'Background: x.',
+			authors: ['A B'], author_details: [{name: 'A B', given_names: 'A', family_name: 'B'}], volume: '1', issue: '1', first_page: '1', licence: 'CC BY 4.0',
+			published_at: new Date('2026-01-02'), full_text: fullText}, graphics});
+		// Without a picture address the page says "not available" and repeats the description; with one it is an <img alt>
+		for (const html of [articleBody(fullText), articleBody(fullText, {fileAddress: (name) => name})]) {
+			assert.deepEqual(parityProblems({xml, html, readXml}), []);
+		}
+	});
+
 	test('a file that cannot be read, and an article without full text, say or do nothing as they should', async () => {
 		const made = await setup();
 		assert.match(check({...made, xml: '<article>'})[0], /could not be read/);
