@@ -9,6 +9,7 @@ import {commitments} from './automation.js';
 import {SITE_LANGUAGES} from '../site-labels.js';
 import {languageOf} from '../languages.js';
 import {numbered} from '../appendices.js';
+import {extraLanguages} from '../site-multilingual.js';
 
 const GROUPS = [
 	['Daily work', [['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
@@ -240,7 +241,9 @@ export async function journalPage(ctx) {
 			// What other screens keep here, such as adopted policies, stays
 			p_about: JSON.stringify(Object.fromEntries(Object.entries({...journal.about,
 				...Object.fromEntries([...ABOUT, ['look'], ['colour'], ['cover'], ['copyright_holder'], ['abbreviation'], ['site_language']]
-					.map(([key]) => [key, data.get(key).trim()]))})
+					.map(([key]) => [key, data.get(key).trim()])),
+				// The further languages of the website, as a list of codes
+				site_languages: data.getAll('site_languages').join(',')})
 				.filter(([, value]) => value)))});
 		}, {done: 'Journal details saved.', draft});
 	}},
@@ -261,6 +264,13 @@ export async function journalPage(ctx) {
 				{value, selected: value === (journal.about?.site_language || 'en')},
 				value === 'en' ? own : `${languageOf(value)?.name} (${own})`))),
 			'Headings and buttons only. What you and your authors wrote, the built-in policies and the words drawn on covers are not translated. The French, Portuguese and Arabic wording was written by an AI system and no speaker has checked it.'),
+		h('fieldset', {class: 'site-languages'}, h('legend', {}, 'More languages for the public website'),
+			h('small', {class: 'muted'}, 'Each one you tick is the whole website again in that language, in its own folder (for example fr/), with a list of the languages in every page’s footer. The French, Portuguese and Arabic wording was written by an AI system and no speaker has checked it. What you and your authors wrote, the built-in policies and the words drawn on covers are not translated. Articles’ files and pictures are kept once.'),
+			SITE_LANGUAGES.map(([value, own]) => {
+				const box = h('input', {type: 'checkbox', name: 'site_languages', value});
+				box.checked = extraLanguages(journal).includes(value);
+				return h('label', {class: 'check'}, box, value === 'en' ? own : `${languageOf(value)?.name} (${own})`);
+			})),
 		ABOUT.map(([key, label]) => field(label,
 			h('textarea', {name: key, rows: ['board', 'guidelines'].includes(key) ? 6 : 3,
 				maxlength: key === 'guidelines' ? 20000 : 5000, dir: 'auto', value: journal.about?.[key] ?? ''}),

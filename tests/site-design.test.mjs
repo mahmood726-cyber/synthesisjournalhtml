@@ -102,3 +102,65 @@ test('Arabic pages get the Arabic face after the design sets its own, and the fo
 	assert.ok(css.lastIndexOf(':lang(ar)') > css.lastIndexOf(':root{--serif'), 'the Arabic stack comes after the design root');
 	assert.ok(site(article()).has('fonts/NotoNaskhArabic.woff2'));
 });
+
+test('the head states when the paper was received and accepted, before the published line, and nothing where it holds none', () => {
+	const html = page(article({received_on: new Date('2025-11-03'), accepted_on: new Date('2026-01-20')}));
+	const strip = /<p class="strip">[\s\S]*?<\/p>/.exec(html)[0];
+	assert.match(strip, /<span>Received <time datetime="2025-11-03">3 November 2025<\/time><\/span><span>Accepted <time datetime="2026-01-20">20 January 2026<\/time><\/span>/);
+	assert.ok(html.indexOf('Accepted <time') < html.indexOf('class="meta published"'));
+	assert.doesNotMatch(page(article()), /<p class="strip">[^]*?Received/);
+	assert.doesNotMatch(/<p class="strip">[\s\S]*?<\/p>/.exec(page(article({received_on: new Date('2025-11-03')})))[0], /Accepted/);
+});
+
+const withFullText = (blocks) => article({full_text: {version: 1, sections: [{id: 's1', title: 'Methods', level: 1, blocks}], references: [], acknowledgements: 'Thanks.'}});
+const para = {type: 'paragraph', content: [{text: 'Words.'}]};
+
+test('the contents list jumps to the first figure and the first table, with counts, only where there are some', () => {
+	const none = page(withFullText([para]));
+	assert.doesNotMatch(none, /Figures \(|Tables \(/);
+	const html = page(withFullText([para,
+		{id: 'f1', type: 'figure', label: 'Figure 1', caption: [], alt: 'a', file: null, width: 10, height: 10},
+		{id: 't1', type: 'table', label: 'Table 1', caption: [], head: [], body: [[{content: [{text: 'x'}], colspan: 1, rowspan: 1}]], notes: []},
+		{id: 'f2', type: 'figure', label: 'Figure 2', caption: [], alt: 'b', file: null, width: 10, height: 10}]));
+	const nav = /<nav class="contents"[\s\S]*?<\/nav>/.exec(html)[0];
+	assert.match(nav, /<a href="#ft-f1">Figures \(2\)<\/a>/);
+	assert.match(nav, /<a href="#ft-t1">Tables \(1\)<\/a>/);
+	assert.ok(html.includes('id="ft-f1"') && html.includes('id="ft-t1"'));
+});
+
+test('the About page keeps the facts for authors in a rail of its own, linking to the sections', () => {
+	const j = {...journal, about: {publisher: 'A Society', review: 'Double blind.', fees: 'No fees.', guidelines: 'Be clear.'}};
+	const html = String(buildSite({journal: j, articles: [article()], notices: [], files: new Map([[ID, new Uint8Array(1)]])}, 'https://example.org/').get('about.html'));
+	const rail = /<aside class="rail"[\s\S]*?<\/aside>/.exec(html)[0];
+	assert.match(rail, /href="#about-review"[^>]*>Peer review<\/a><\/dt><dd[^>]*>Double blind\./);
+	assert.match(rail, /href="#about-fees"/);
+	assert.match(rail, /href="guidelines\.html"/);
+	const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+	assert.equal(new Set(ids).size, ids.length);
+});
+
+test('an issue page sets the list beside its cover and index, and a look keeps its own head', () => {
+	const issueNote = [{volume: '1', number: '1', title: 'First'}];
+	const standard = String(buildSite({journal, articles: [article()], notices: [], issues: issueNote, files: new Map([[ID, new Uint8Array(1)]])}, 'https://example.org/').get('issues/v1-n1.html'));
+	assert.match(standard, /<div class="issue-grid"><div class="issue-title">[\s\S]*<aside class="issue-side"[\s\S]*<h2>In this issue<\/h2>[\s\S]*<div class="issue-body">/);
+	assert.equal((standard.match(/<h1/g) ?? []).length, 1);
+	const look = String(buildSite({journal: {...journal, about: {look: 'weekly'}}, articles: [article()], notices: [], issues: issueNote, files: new Map([[ID, new Uint8Array(1)]])}, 'https://example.org/').get('issues/v1-n1.html'));
+	assert.match(look, /<div class="issue-head">/);
+	assert.match(look, /<h2>In this issue<\/h2>/);
+});
+
+test('the footer and the header name their navigations apart, and without the app the masthead has no second For authors', () => {
+	const html = front(article());
+	const names = [...html.matchAll(/<nav[^>]*aria-label="([^"]+)"/g)].map((m) => m[1]);
+	assert.equal(new Set(names).size, names.length, names.join(' | '));
+	const j = {...journal, about: {guidelines: 'Be clear.'}};
+	const without = String(buildSite({journal: j, articles: [article()], notices: [], files: new Map([[ID, new Uint8Array(1)]])}, 'https://example.org/').get('index.html'));
+	assert.doesNotMatch(/<header class="mast[\s\S]*?<\/header>/.exec(without)[0], /<a class="button/);
+	const served = String(buildSite({journal: j, articles: [article()], notices: [], files: new Map([[ID, new Uint8Array(1)]]), app: 'app/'}, 'https://example.org/').get('index.html'));
+	assert.match(/<header class="mast[\s\S]*?<\/header>/.exec(served)[0], /href="app\/#\/author\/new">Submit a manuscript/);
+});
+
+test('an article carries its journal, DOI and address in a line only the printed page shows', () => {
+	const html = page(article({doi: '10.5555/x.1'}));
+	assert.match(html, /<p class="print-id" dir="auto">Journal\. https:\/\/doi\.org\/10\.5555\/x\.1\. https:\/\/example\.org\/articles\/[^<]+\/<\/p>/);
+});
