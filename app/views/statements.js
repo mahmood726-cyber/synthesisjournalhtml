@@ -2,7 +2,7 @@
 // draft and a revision.
 import {h, field, confirmAll} from '../ui.js';
 import {CREDIT, CHOICES, REGISTRIES, CHECKLIST, ROLE_SETS, PLEDGE, checklistFor, rolesOf, roleSetOf,
-	statementsSummary, KEY_POINTS, keyPointsFrom, keyPointsProblem} from '../statements.js';
+	statementsSummary, KEY_POINTS, keyPointsFrom, keyPointsProblem, SUMMARY, summaryProblem} from '../statements.js';
 
 const check = (control, words) => h('label', {class: 'check'}, control, words);
 
@@ -144,6 +144,13 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 	keyPoints.addEventListener('input', checkKeyPoints);
 	checkKeyPoints();
 
+	// Paragraphs separated by blank lines; the limits are the database's
+	const summary = h('textarea', {name: 'plainLanguageSummary', rows: 8, dir: 'auto',
+		maxlength: SUMMARY.length + 200, value: now.plain_language_summary ?? ''});
+	const checkSummary = () => summary.setCustomValidity(summaryProblem(summary.value) ?? '');
+	summary.addEventListener('input', checkSummary);
+	checkSummary();
+
 	const rows = h('div', {class: 'coauthors'});
 	const renumber = () => rows.querySelectorAll('legend').forEach((l, i) => { l.textContent = `Funder ${i + 1}`; });
 	const addFunder = (funder = {}) => {
@@ -207,6 +214,8 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 		field('Key points (optional)', keyPoints,
 			`Up to ${KEY_POINTS.most} short points in your own words saying what the article found, one to a line, each at most ${
 				KEY_POINTS.length} characters, as plain text. They are published beside the abstract and are not shown to reviewers.`),
+		field('Plain-language summary (optional)', summary,
+			`For a reader with no training in the field: what is this about? What did the authors find? What does it mean? Use short sentences and explain any abbreviation. Plain text, at most ${SUMMARY.length} characters, paragraphs separated by a blank line. It is published beside the abstract and is not shown to reviewers.`),
 		check(printed, 'Print the corresponding author’s e-mail address with the article, so that readers can write'),
 	];
 
@@ -215,6 +224,7 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 		refresh: () => {
 			update();
 			checkKeyPoints();
+			checkSummary();
 		},
 		read(form) {
 			const get = (name) => form.elements[name]?.value.trim() ?? '';
@@ -233,6 +243,7 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 				funding: {choice: funding.value, funders},
 				acknowledgements: get('acknowledgements'),
 				key_points: keyPointsFrom(keyPoints.value),
+				plain_language_summary: summary.value.trim(),
 				publish_email: printed.checked,
 			};
 		}};

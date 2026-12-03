@@ -184,6 +184,10 @@ ${COVER_CSS}@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
 .glance dd{margin:0;font-size:1.05rem;line-height:1.55}
 .glance .meta{margin:.4rem 0 0;font-size:.8rem}
 .glance ul{margin:0;padding-inline-start:1.1rem}.glance li{margin-block:0 .5rem;font-size:1.05rem;line-height:1.55}
+/* Plain-language summary: the authors' own summary for a reader outside the field, ruled like the abstract */
+.summary{margin-block-start:1.75rem;padding:.25rem clamp(1.1rem,3vw,1.75rem) .6rem;border-block:1px solid var(--rule,currentColor)}
+.summary h2{margin-block:1.1rem .6rem}
+.summary p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.05rem;line-height:1.6}
 
 /* Titles and abstracts in further languages, and right-to-left scripts */
 .translated h3{font-size:1.2rem;margin-block:0 .6rem}

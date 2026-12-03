@@ -65,6 +65,23 @@ export function keyPointsProblem(points) {
 	return null;
 }
 
+/** What an author may write as a plain-language summary; the database holds the same limits */
+export const SUMMARY = {length: 2000, paragraphs: 6};
+
+/** The paragraphs of a summary as typed: separated by blank lines, trimmed, none empty */
+export const summaryParagraphs = (text) => String(text ?? '').replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/)
+	.map((part) => part.trim()).filter(Boolean);
+
+/** What is wrong with a summary as typed, or null */
+export function summaryProblem(text) {
+	const parts = summaryParagraphs(text);
+	if (!parts.length) return null;
+	if ([...parts.join('\n\n')].length > SUMMARY.length) return `The plain-language summary is longer than ${SUMMARY.length} characters.`;
+	if (parts.length > SUMMARY.paragraphs) return `Write at most ${SUMMARY.paragraphs} paragraphs, separated by blank lines.`;
+	if (parts.some((part) => /<[A-Za-z/!?]/.test(part))) return 'The plain-language summary is plain text: leave out tags and markup.';
+	return null;
+}
+
 /** Registries offered while typing; any other can be written */
 export const REGISTRIES = ['ClinicalTrials.gov', 'ISRCTN', 'EU Clinical Trials Register',
 	'Pan African Clinical Trials Registry', 'Clinical Trials Registry – India', 'Chinese Clinical Trial Registry',
@@ -189,6 +206,7 @@ export function statementsSummary(body, authors) {
 		['Funders', body.funding?.choice === 'funded' ? funders.join('; ') : wordsOf('funding', body.funding?.choice)],
 		['Acknowledgements', tidy(body.acknowledgements) || 'None'],
 		['Key points', (body.key_points ?? []).map(tidy).filter(Boolean).join(' ') || 'None'],
+		['Plain-language summary', summaryParagraphs(body.plain_language_summary).join('\n\n') || 'None'],
 		['Corresponding author', writer ? `${writer.full_name} (${writer.email}). The address is ${
 			body.publish_email ? '' : 'not '}printed with the article` : ''],
 		['Contributions', authors.map((a) => `${a.full_name}: ${

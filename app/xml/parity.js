@@ -115,6 +115,10 @@ export function parityProblems({xml, html, article = null, readXml}) {
 			.flatMap((a) => every(a, 'list-item')).map((item) => squash(wordsOf(item)));
 		const written = (article.key_points ?? []).map((point) => squash(String(point))).filter(Boolean);
 		if (points.join('\n') !== written.join('\n')) say('The key points in the JATS file are not those recorded for the article.');
+		const summary = every(root, 'abstract').filter((a) => a.attributes['abstract-type'] === 'plain-language-summary')
+			.flatMap((a) => elements(a).filter((c) => c.name === 'p')).map((p) => squash(wordsOf(p)));
+		const summed = String(article.plain_language_summary ?? '').split(/\n\s*\n/).map((part) => squash(part)).filter(Boolean);
+		if (summary.join('\n') !== summed.join('\n')) say('The plain-language summary in the JATS file is not the one recorded for the article.');
 		const recorded = (article.author_details ?? []).map((a) => String(a.orcid ?? '').replace(/^https?:\/\/orcid\.org\//, '')).filter(Boolean).sort();
 		const inFile = every(root, 'contrib-id').filter((c) => c.attributes['contrib-id-type'] === 'orcid')
 			.map((c) => squash(wordsOf(c)).replace(/^https?:\/\/orcid\.org\//, '')).sort();
