@@ -134,3 +134,29 @@ retractions). What they found, and what other platforms' reports add:
   incidents within six months, or in two issues running, put new submissions on hold.
 - The Article Previewer, and the final judgement that the XML is "an accurate,
   error-free representation of the version of record", cannot be run from here.
+
+## Corrections from an independent audit, 3 December 2026
+
+An auditor read PubMed Central's live pages and tested 25 articles and packages against them. The
+program's own record above was out of date on these points:
+
+- The tagging guidelines are no longer at /tagging-guidelines/article/ (it gives 404). They are at
+  /tagging-guidelines/article/tags/ and /tagging-guidelines/article/dobs/. The XML specification page
+  /pub/filespec-xml/ also gives 404; the file rules are under /pub/filespec-delivery/ and
+  /pub/filespec-images/.
+- The Style Checker reports errors and warnings only (no "info" level), and says it applies JATS 1.0 rules to
+  later versions. The Math Previewer, XML Validator and SGML Validator have been withdrawn.
+- Four article types need the JATS 2.3 "Green" DTD rather than the Publishing DTD (check the tagging
+  guidelines for which, before sending a type this program does not yet produce).
+- File names must be unique within a volume, with lower-case extensions and exact case throughout.
+- Supplementary material has its own placement rules and a limit of 2 GB.
+- Images: text at least 8 point, lines at least 2 point, pictures flattened, no thumbnails. The image page
+  states its resolution in two ways that disagree; the program asks for at least 300 dots per inch and says
+  more is needed for line drawings.
+- Production timing and what PubMed Central counts as a "serious error" are stated on the production pages.
+- JATS4R points the program already follows, and now also: a publication type on every reference, web
+  addresses as ext-link, identifiers as pub-id, every reference cited in the text, a description of a figure
+  that does not merely repeat its caption, keywords that are separate short terms.
+
+What no tool of ours can test: the Article Previewer, PubMed Central's human review, PDF/A (preferred, not
+required), and how a PDF's text compares with the XML (the program does not make the PDF: authors send it).

@@ -72,7 +72,8 @@ export function abstractParts(text) {
 	return paragraphsOf(whole).map((p) => ({label: null, text: p}));
 }
 
-export const keywordsOf = (article) => (article.keywords ?? []).map(tidy).filter(Boolean);
+// A semicolon never belongs inside one keyword: a list written on one line is several
+export const keywordsOf = (article) => [...new Set((article.keywords ?? []).flatMap((k) => String(k ?? '').split(';')).map(tidy).filter(Boolean))];
 
 export const authorsOf = (article) => (article.author_details?.length ? article.author_details
 	: (article.authors ?? []).map((name) => ({name})));

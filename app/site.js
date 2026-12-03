@@ -230,8 +230,9 @@ function articlePage(journal, article, notices, base, links, place, v) {
 		+ meta('citation_publication_date', iso(article.published_at).replaceAll('-', '/'))
 		+ meta('citation_journal_title', journal.name) + meta('citation_issn', journal.issn)
 		+ meta('citation_volume', article.volume) + meta('citation_issue', article.issue)
-		+ meta('citation_firstpage', article.first_page) + meta('citation_lastpage', article.last_page)
-		+ meta('citation_doi', article.doi)
+		// An article number stands in for the first page
+		+ meta('citation_firstpage', article.first_page || article.elocation_id) + meta('citation_lastpage', article.last_page)
+		+ meta('citation_doi', article.doi) + meta('citation_language', languageOf(article.language)?.code)
 		+ (article.keywords ?? []).map((word) => meta('citation_keywords', word)).join('')
 		// Scholar wants a full address in the same folder as this page, and reads PDF
 		+ (article.file_extension === 'pdf'

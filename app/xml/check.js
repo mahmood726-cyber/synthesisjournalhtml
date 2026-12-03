@@ -195,6 +195,11 @@ export function pmcCheck(xml, facts = {}) {
 		should(dates.includes('accepted'), SAY.noAccepted);
 		should(has(meta, 'abstract'), SAY.noAbstract);
 		should(has(meta, 'kwd-group/kwd'), SAY.noKeywords);
+		// A keyword is a few words: a long one is usually a list or a sentence run together
+		for (const kwd of every(meta, 'kwd')) {
+			const text = words(kwd).trim();
+			should(text.split(/\s+/).length <= 6, `The keyword “${text.slice(0, 60)}${text.length > 60 ? '…' : ''}” is more than six words long; keywords are separate short terms.`);
+		}
 		should(every(at(root, 'back')[0], 'fn').some((f) => f.attributes['fn-type'] === 'coi-statement'),
 			SAY.noCompeting);
 		should(has(meta, 'funding-group'), SAY.noFunding);
@@ -203,6 +208,21 @@ export function pmcCheck(xml, facts = {}) {
 	const [body] = at(root, 'body');
 	must(body && words(body).trim(), SAY.noText);
 	if (!notice && body) should(every(at(root, 'back')[0], 'ref').length, SAY.noReferences);
+	// A reference of a few characters is a fragment, not a citation
+	for (const ref of every(at(root, 'back')[0], 'ref')) {
+		const label = words(at(ref, 'label')[0]).trim();
+		const text = words(ref).replace(label, '').trim();
+		should(text.length >= 25, `Reference ${label} reads “${text.slice(0, 40)}”, which is too short to be a citation.`);
+	}
+	// Each reference should be cited in the text, so that readers and PubMed Central can link them
+	if (!notice && body) {
+		const refs = every(at(root, 'back')[0], 'ref').map((r) => r.attributes.id).filter(Boolean);
+		const cited = new Set(every(body, 'xref').filter((x) => x.attributes['ref-type'] === 'bibr').flatMap((x) => (x.attributes.rid ?? '').split(/\s+/)));
+		const uncited = refs.filter((id) => !cited.has(id));
+		if (refs.length && uncited.length) {
+			should(false, `${uncited.length === refs.length ? 'No reference is' : `${uncited.length} of ${refs.length} references are not`} cited in the text; cite each where it is used.`);
+		}
+	}
 
 	// Every pointer must lead somewhere, and no name be used twice
 	const ids = new Set();
@@ -230,6 +250,10 @@ export function pmcCheck(xml, facts = {}) {
 		const label = words(at(figure, 'label')[0]).trim() || 'A figure';
 		must(has(figure, 'caption'), `${label} has no caption.`);
 		should(has(figure, 'alt-text'), `${label} has no description for people who cannot see it.`);
+		// The description says what the picture shows; the caption says what it is for
+		const alt = words(at(figure, 'alt-text')[0]).trim().toLowerCase();
+		const caption = words(at(figure, 'caption')[0]).trim().toLowerCase();
+		if (alt && caption) should(alt !== caption && !alt.endsWith(caption), `${label}: the description for people who cannot see it only repeats the caption.`);
 		must(every(figure, 'graphic').length, `${label} has no image file.`);
 	}
 	for (const graphic of every(root, 'graphic').concat(every(root, 'inline-graphic'))) {

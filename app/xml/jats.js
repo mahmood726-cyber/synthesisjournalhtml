@@ -375,7 +375,8 @@ function fullTextXml(fullText, {base, graphics, say}) {
 		roots.slice(first).map(sectionXml)]);
 
 	const citation = (r) => {
-		let text = escape(tidy(r.text));
+		const raw = tidy(r.text);
+		let text = escape(raw);
 		const mark = (type, value) => {
 			if (!value) return;
 			const tagged = element('pub-id', escape(value), {'pub-id-type': type});
@@ -384,10 +385,21 @@ function fullTextXml(fullText, {base, graphics, say}) {
 			text = at >= 0 && !text.slice(0, at).includes('<pub-id')
 				? text.slice(0, at) + tagged + text.slice(at + escape(value).length) : `${text} ${tagged}`;
 		};
-		mark('doi', doiOf(r.doi));
-		mark('pmid', /^\d{1,9}$/.test(r.pmid ?? '') ? r.pmid : null);
-		return element('mixed-citation', text,
-			{'publication-type': doiOf(r.doi) || /^\d{1,9}$/.test(r.pmid ?? '') ? 'journal' : null});
+		// The identifiers recorded, or else those the words themselves state
+		const doi = doiOf(r.doi) ?? doiOf((raw.match(/\b(10\.\d{4,9}\/[^\s<>"]*[^\s<>".,;:)\]'’])/) ?? [])[1]);
+		const pmid = /^\d{1,9}$/.test(r.pmid ?? '') ? r.pmid : (raw.match(/\bPMID:?\s*(\d{1,9})\b/i) ?? [])[1];
+		mark('doi', doi);
+		mark('pmid', pmid);
+		// Web addresses are links. One that runs straight into an identifier is left as it is.
+		const plain = {'&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': '\'', '&apos;': '\''};
+		const parts = text.split(/(<pub-id[^>]*>[^<]*<\/pub-id>)/);
+		let web = false;
+		text = parts.map((part, i) => (i % 2 ? part : part.replace(/https?:\/\/[^\s<>"]*[^\s<>".,;:)\]'’]/g, (url, at, whole) => {
+			if (at + url.length === whole.length && parts[i + 1] !== undefined) return url;
+			web = true;
+			return element('ext-link', url, {'ext-link-type': 'uri', 'xlink:href': url.replace(/&(amp|lt|gt|quot|#39|apos);/g, (m) => plain[m])});
+		}))).join('');
+		return element('mixed-citation', text, {'publication-type': doi || pmid ? 'journal' : web ? 'web' : 'other'});
 	};
 
 	const refList = references.length ? block('ref-list', [

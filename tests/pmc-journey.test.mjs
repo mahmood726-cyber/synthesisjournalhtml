@@ -106,7 +106,20 @@ describe('what PubMed Central requires of an article', () => {
 				{id: 'r2', text: 'Author B. Another. 2021.', doi: null, pmid: null}],
 			sections: [{id: 's1', title: 'Introduction', level: 1, blocks: [{type: 'paragraph', content: [{text: 'Words ['}, {cite: ['r1']}, {text: ']'}]}]}]}}}).xml;
 		assert.match(out, /<mixed-citation publication-type="journal">/);
-		assert.match(out, /<mixed-citation>Author B/);
+		assert.match(out, /<mixed-citation publication-type="other">Author B/);
+	});
+
+	test('web addresses and identifiers written in a reference are marked up', () => {
+		const out = jatsArticle({journal, article: {...article(words('Words.')), full_text: {version: 1, acknowledgements: null,
+			references: [{id: 'r1', text: 'Agency. A page. Available from https://example.org/a?x=1&y=2. 2020.', doi: null, pmid: null},
+				{id: 'r2', text: 'Author C. Paper. J Imag. 2019. PMID: 12345678. doi:10.5555/made.up.2', doi: null, pmid: null},
+				{id: 'r3', text: 'Author D. Linked. https://doi.org/10.5555/made.up.3', doi: '10.5555/made.up.3', pmid: null}],
+			sections: [{id: 's1', title: 'Introduction', level: 1, blocks: [{type: 'paragraph', content: [{text: 'Words '}, {cite: ['r1', 'r2', 'r3']}]}]}]}}}).xml;
+		assert.match(out, /<mixed-citation publication-type="web">Agency\. A page\. Available from <ext-link ext-link-type="uri" xlink:href="https:\/\/example\.org\/a\?x=1&amp;y=2">https:\/\/example\.org\/a\?x=1&amp;y=2<\/ext-link>\. 2020\./);
+		assert.match(out, /<pub-id pub-id-type="pmid">12345678<\/pub-id>/);
+		assert.match(out, /<pub-id pub-id-type="doi">10\.5555\/made\.up\.2<\/pub-id>/);
+		assert.match(out, /<mixed-citation publication-type="journal">Author D\. Linked\. https:\/\/doi\.org\/<pub-id pub-id-type="doi">10\.5555\/made\.up\.3<\/pub-id>/);
+		assert.doesNotMatch(out, /<ext-link[^>]*>https:\/\/doi\.org\/<\/ext-link>/);
 	});
 });
 
