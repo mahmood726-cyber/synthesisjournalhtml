@@ -96,9 +96,15 @@ function contributors(article, say) {
 function fundingXml(article, statement) {
 	const funders = (Array.isArray(article.funders) ? article.funders : []).filter((f) => tidy(f?.name));
 	return block('funding-group', [
+		// The award numbers are recorded as "awards"; "grants" is the older name. A ROR or Funder Registry address
+		// names the funder without doubt, so it is carried as its identifier.
 		funders.map((f, i) => element('award-group', element('funding-source',
-			element('institution-wrap', element('institution', escape(tidy(f.name)))))
-			+ (f.grants ?? []).map((grant) => holding('award-id', grant)).join(''), {id: `award-${i + 1}`})),
+			element('institution-wrap', (/^https:\/\/ror\.org\/0[a-z0-9]{8}$/.test(f.id ?? '')
+				? element('institution-id', escape(f.id), {'institution-id-type': 'ror'})
+				: /^https:\/\/doi\.org\/10\.13039\/\d{1,20}$/.test(f.id ?? '')
+					? element('institution-id', escape(f.id), {'institution-id-type': 'doi'}) : '')
+				+ element('institution', escape(tidy(f.name)))))
+			+ (f.awards ?? f.grants ?? []).map((grant) => holding('award-id', grant)).join(''), {id: `award-${i + 1}`})),
 		statement ? element('funding-statement', escape(statement)) : '',
 	]);
 }

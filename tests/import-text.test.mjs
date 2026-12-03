@@ -119,3 +119,35 @@ describe('article numbers and abstracts', () => {
 		assert.equal(parts[0].text, 'Old risk.');
 	});
 });
+
+describe('dates, corresponding author and funders on an imported article', () => {
+	test('they are recorded and appear in the XML', withSite(async (site) => {
+		const id = await bring(site);
+		await site.call('manager', 'add_imported_text', id, JSON.stringify({full_text: text(),
+			received_on: '2020-10-01', accepted_on: '2021-01-15', corresponding: {name: 'Old Author', email: 'Old@Example.org'},
+			funders: [{name: 'A Fund', id: 'https://ror.org/052gg0110', awards: ['G-1']}]}));
+		await site.call('manager', 'finish_imported_text', id);
+		const a = await article(site, id);
+		assert.equal(a.received_on.toISOString().slice(0, 10), '2020-10-01');
+		assert.equal(a.accepted_on.toISOString().slice(0, 10), '2021-01-15');
+		assert.deepEqual(a.corresponding, {name: 'Old Author', email: 'old@example.org'});
+		assert.equal(a.funders[0].name, 'A Fund');
+		const journal = {slug: 'j', name: 'J', issn: '2049-3630', about: {publisher: 'A Society, Town, Country'}};
+		const {xml} = jatsArticle({journal, article: a});
+		assert.match(xml, /<date date-type="received"/);
+		assert.match(xml, /<date date-type="accepted"/);
+		assert.match(xml, /<email>old@example\.org<\/email>/);
+		assert.match(xml, /<institution>A Fund<\/institution>/);
+	}));
+
+	test('dates out of order, a bad address or a bad funder are refused', withSite(async (site) => {
+		const id = await bring(site);
+		const add = (extra) => site.call('manager', 'add_imported_text', id, JSON.stringify({full_text: text(), ...extra}));
+		await assert.rejects(add({received_on: '2021-02-01', accepted_on: '2021-01-01'}), /must not come after/);
+		await assert.rejects(add({accepted_on: '2030-01-01'}), /must not come after/);
+		await assert.rejects(add({corresponding: {name: 'X', email: 'not an address'}}), /corresponding author/);
+		await assert.rejects(add({corresponding: {name: ''}}), /corresponding author/);
+		await assert.rejects(add({funders: [{nothing: 1}]}), /funders are not understood/);
+		await assert.rejects(add({corresponding: {name: 'Somebody Else'}}), /must be one of the authors/);
+	}));
+});
