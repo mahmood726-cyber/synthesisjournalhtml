@@ -2,6 +2,7 @@
 //   node server/main.mjs [start] [--open]
 //   node server/main.mjs backup | restore <folder> | reset-password <address> | mail-test <address>
 //   node server/main.mjs pmc-tools    fetches NLM's checking files for "Indexing files"
+//   node server/main.mjs pdfa <file> [out.pdf]   makes a PDF/A-2b copy of a PDF or Word file
 //   node server/main.mjs pmc-send <folder>   sends the packages in a folder to the journal's PMC SFTP account
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
@@ -17,6 +18,7 @@ import {screeningEngine} from './screening.mjs';
 import {automation} from './automation.mjs';
 import {fetchTools, toolsFound} from './pmc-check.mjs';
 import {send} from './pmc-send.mjs';
+import {toPdfA} from './pdfa.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -118,7 +120,7 @@ async function command(args) {
 		else if (args[i].startsWith('--')) throw new Error(`not understood: ${args[i]}`);
 		else options.rest.push(args[i]);
 	}
-	const [action = 'start', value] = options.rest;
+	const [action = 'start', value, ...rest] = options.rest;
 	const dataDir = dataFolder(options.data);
 
 	if (action === 'start') {
@@ -168,6 +170,17 @@ async function command(args) {
 		await fetchTools(dataDir);
 		const {ready, why} = await toolsFound(dataDir);
 		console.log(ready ? 'Ready: open "Indexing files" in the journal and check all published articles.' : why.join('\n'));
+		return;
+	}
+
+	if (action === 'pdfa') {
+		if (!value) throw new Error('give the file: pdfa <file> [out.pdf]');
+		const input = path.resolve(value);
+		const made = await toPdfA(new Uint8Array(await readFile(input)), input);
+		const output = path.resolve(rest[0] ?? `${input.replace(/\.[^.\\/]+$/, '')}-pdfa.pdf`);
+		if (output === input) throw new Error('the converted file would replace the original; give another name');
+		await writeFile(output, made.bytes);
+		console.log(`Written: ${output}\n${made.notes.join('\n')}`.trim());
 		return;
 	}
 
