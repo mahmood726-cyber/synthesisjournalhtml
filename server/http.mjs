@@ -14,6 +14,7 @@ import {accounts, address as checkAddress, checkPassword, hashPassword, limiter,
 	from './accounts.mjs';
 import {crossref} from './crossref.mjs';
 import {checkPublished, toolsFound} from './pmc-check.mjs';
+import {converters, toPdfA} from './pdfa.mjs';
 import {brief} from './database.mjs';
 import {files} from './files.mjs';
 import {publicSite} from './public-site.mjs';
@@ -230,6 +231,8 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 	}
 	// One check of the published XML at a time: it runs other programs
 	let checking = false;
+	// And one conversion to PDF/A at a time, for the same reason
+	let converting = false;
 
 	/** Gives a part in the journal, as the inviter and under the usual rules */
 	async function give({role, name: fullName, email, by}) {
@@ -429,6 +432,36 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 				return await checkPublished(data, {facts: {language, noticeLicence}});
 			} finally {
 				checking = false;
+			}
+		},
+
+		// PDF/A copies of the journal's own PDFs and Word files, made by Ghostscript and LibreOffice here
+		'POST pdfa/status': async ({request}) => {
+			await staffOnly(request);
+			const found = await converters();
+			return {ready: found.ghostscript, word: found.libreoffice, validator: Boolean(found.verapdf)};
+		},
+		'POST pdfa/convert': async ({request, input}) => {
+			await staffOnly(request);
+			const user = await signedIn(request);
+			const at = String(input.path ?? '');
+			if (!at || at.length > 300) throw new Refused('that file is not understood');
+			if (converting) throw new Refused('a conversion is already running; try again in a moment', 409);
+			converting = true;
+			try {
+				const file = await store.download(user.id, at);
+				const parts = [];
+				for await (const part of file.open()) parts.push(part);
+				try {
+					const made = await toPdfA(new Uint8Array(Buffer.concat(parts)), at);
+					return {ok: true, data: Buffer.from(made.bytes).toString('base64'), notes: made.notes,
+						validated: made.validated?.valid === true};
+				} catch (error) {
+					// Why a file could not be converted is for the person to read; the file itself is untouched
+					return {ok: false, message: String(error.message).slice(0, 500)};
+				}
+			} finally {
+				converting = false;
 			}
 		},
 

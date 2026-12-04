@@ -72,6 +72,25 @@ export async function indexingPage(ctx) {
 		'Two small letters, such as en, for articles that record no language of their own. Left empty, such a file is read as English.', {maxlength: 3});
 	const described = () => ({...journal, language: language.box.value.trim().toLowerCase()});
 
+	// PDF/A: PubMed Central prefers it. Offered only on the server edition, which has the converters.
+	const converter = ctx.accounts?.pdfa;
+	const asPdfA = h('input', {type: 'checkbox', id: 'pdfa-copy', checked: Boolean(converter)});
+	/**
+	 * The PDF for a package: a PDF/A copy when asked for and possible, otherwise the PDF as it is. A copy
+	 * that fails is never half used; the original goes in and the person is told why.
+	 */
+	async function pdfFor(place) {
+		if (!place) return {bytes: null, notes: []};
+		const original = await ctx.store.download(place);
+		if (!converter || !asPdfA.checked) return {bytes: original, notes: []};
+		const made = await converter.convert(place).catch((error) => ({ok: false, message: error.message}));
+		if (made.ok) {
+			return {bytes: made.bytes, notes: [made.validated ? 'The PDF was made into PDF/A-2b and passed the veraPDF check.'
+				: 'The PDF was made into PDF/A-2b. The full validator is not installed, so it was not fully checked.']};
+		}
+		return {bytes: original, notes: [`The PDF could not be made into PDF/A, so the original is in the package: ${made.message}`]};
+	}
+
 	const issues = issuesOf(articles, notes);
 	const loose = articles.filter((a) => !a.volume && !a.issue);
 	const which = h('select', {onchange: () => {
@@ -141,7 +160,8 @@ export async function indexingPage(ctx) {
 		const pack = () => ctx.attempt(async () => {
 			const extra = convert ? await convert() : {images: new Map(), notes: []};
 			const made = make(extra.images);
-			const pdf = pdfOf ? await ctx.store.download(pdfOf) : null;
+			const {bytes: pdf, notes: pdfNotes} = await pdfFor(pdfOf);
+			extra.notes.push(...pdfNotes);
 			const fetched = new Map(await Promise.all(attached.map(async (a) =>
 				[a.name, await ctx.store.download(a.place)])));
 			const done = pmcPackage({journal, article, notice, xml: made.xml, pdf, figures: made.figures,
@@ -165,12 +185,14 @@ export async function indexingPage(ctx) {
 			const all = chosen();
 			const files = new Map();
 			const unready = [];
+			const failedPdfa = [];
 			let n = 0;
 			for (const article of all) {
 				result.replaceChildren(h('p', {role: 'status'}, `Making package ${++n} of ${all.length}…`));
 				const extra = await converted(article);
 				const made = articleFiles(article, extra.images);
-				const pdf = article.file_extension === 'pdf' && article.file_path ? await ctx.store.download(article.file_path) : null;
+				const {bytes: pdf, notes: pdfNotes} = await pdfFor(article.file_extension === 'pdf' ? article.file_path : null);
+				failedPdfa.push(...pdfNotes.filter((say) => /could not be made/.test(say)).map((say) => `${article.title}: ${say}`));
 				const attached = supplementsOf(journal, article);
 				const fetched = new Map(await Promise.all(attached.map(async (a) => [a.name, await ctx.store.download(a.place)])));
 				const done = pmcPackage({journal, article, xml: made.xml, pdf, figures: made.figures, supplements: fetched});
@@ -183,6 +205,8 @@ export async function indexingPage(ctx) {
 `));
 			save(zip(files), 'application/zip', `${String(journal.slug || "journal").replace(/[^a-z0-9-]/gi, "")}-packages.zip`);
 			result.replaceChildren(h('p', {}, `${plural(files.size - 1, 'package')} in the download.`),
+				failedPdfa.length > 0 && [h('p', {class: 'late'}, `${plural(failedPdfa.length, 'PDF')} could not be made into PDF/A; the original is in its package:`),
+					h('ul', {class: 'indexing'}, failedPdfa.map((say) => h('li', {dir: 'auto'}, say)))],
 				unready.length > 0 && [h('p', {class: 'late'}, `${plural(unready.length, 'article')} lack${unready.length === 1 ? 's' : ''} something required:`),
 					h('ul', {class: 'indexing'}, unready.map((u) => h('li', {dir: 'auto'}, `${u.title}: ${plural(u.count, 'required item')}`)))]);
 		}, {stay: true, done: 'Packages created. Nothing has been sent.'});
@@ -396,7 +420,9 @@ export async function indexingPage(ctx) {
 		h('p', {}, 'Download the files that PubMed Central and PubMed take, and see what each still lacks. Nothing is sent from here.'),
 		h('p', {class: 'muted'}, 'These checks cover what PubMed Central states it needs. They are not a validation against the official formats, and an index decides for itself what it accepts. What is not recorded is left out of the files.'),
 		h('div', {class: 'group'}, h('h2', {}, 'Facts to add to the files'),
-			noticeLicence.view, language.view),
+			noticeLicence.view, language.view,
+			converter && h('div', {class: 'check'}, asPdfA, ' ', h('label', {for: 'pdfa-copy'},
+				'Make a PDF/A copy of each PDF for the package (PubMed Central prefers PDF/A). If a PDF cannot be converted, the original goes in and the page says so.'))),
 		h('p', {class: 'muted'}, 'Copyright holder: each article’s file uses what its record holds, copied at publication from ',
 			h('a', {href: '#/editor/journal'}, 'the journal’s setting'),
 			'. A notice uses that setting. ',

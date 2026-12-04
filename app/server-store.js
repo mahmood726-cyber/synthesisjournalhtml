@@ -70,6 +70,15 @@ export function createServerSite({base = '', storage = browserStorage(), fetch =
 			status: () => ask('pmc/status'),
 			check: (facts = {}) => ask('pmc/check', facts),
 		},
+		// PDF/A copies, made on the server by Ghostscript and LibreOffice
+		pdfa: {
+			status: () => ask('pdfa/status'),
+			async convert(path) {
+				const answer = await ask('pdfa/convert', {path});
+				if (!answer.ok) return answer;
+				return {...answer, bytes: Uint8Array.from(atob(answer.data), (c) => c.charCodeAt(0))};
+			},
+		},
 		// Only this server sends to Crossref; it holds the account, the screens never do
 		crossref: {
 			status: () => ask('crossref/status'),
