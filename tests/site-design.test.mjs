@@ -67,7 +67,7 @@ test('a journal with notices has a corrections page, linked, listed in the sitem
 	const out = withNotices(article(), [{submission_id: ID, kind: 'retraction', published_at: new Date('2026-04-01'), body: 'The data were wrong.', doi: null},
 		{submission_id: ID, kind: 'correction', published_at: new Date('2026-03-15'), body: 'A figure label.', doi: '10.5555/x.1'}]);
 	const html = String(out.get('corrections.html'));
-	assert.match(html, /<h1>Corrections and retractions<\/h1>/);
+	assert.match(html, /<h1>Corrections, retractions and concerns<\/h1>/);
 	assert.match(html, /The data were wrong\./);
 	assert.match(html, /A figure label\./);
 	assert.ok(html.indexOf('The data were wrong.') < html.indexOf('A figure label.'), 'newest first');
