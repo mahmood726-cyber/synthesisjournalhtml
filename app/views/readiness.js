@@ -46,5 +46,8 @@ export async function readinessPage(ctx) {
 		h('h2', {}, 'Web of Science'),
 		h('p', {class: 'muted prose'}, `${tally(more.filter((i) => i.index === 'wos'))} requirements that can be checked here are met. From Clarivate’s 24 quality criteria for the Core Collection. New journals are judged on those alone, and enter the Emerging Sources Citation Index.`),
 		section(more.filter((i) => i.index === 'wos')),
+		h('h2', {}, 'DOAJ'),
+		h('p', {class: 'muted prose'}, `${tally(more.filter((i) => i.index === 'doaj'))} requirements that can be checked here are met. From DOAJ’s application guide and its Principles of Transparency and Best Practice. DOAJ listing is not a condition of PubMed Central, MEDLINE or Web of Science, but all of them expect the same Principles.`),
+		section(more.filter((i) => i.index === 'doaj')),
 	];
 }

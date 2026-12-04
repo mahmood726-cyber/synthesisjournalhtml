@@ -106,6 +106,8 @@ export function indexReadiness({journal, articles, notices = []}, {address = '',
 	}
 	add('medline', technical, 'must', left !== null && left.length === 0 && published.length > 0, 'Every article can be put in the PubMed file',
 		left === null ? 'The PubMed file could not be made.' : left.length ? `${plural(left.length, 'article')} left out: ${left.slice(0, 2).map((l) => `${l.title} (${l.reason})`).join('; ')}.` : 'Each one is in.');
+	add('medline', before, 'you', null, 'Not rejected by PubMed Central for scope or quality in the past 2 years', 'NLM does not accept a MEDLINE application from such a journal. After a failed MEDLINE screening or first review the wait is 24 months (36 after a second), and 20 new primary articles are needed.');
+	add('medline', policy, 'you', null, 'Pages to link in the MEDLINE Publisher Portal', 'Editorial board, editorial policies, peer review, conflicts of interest, human and animal rights, and consent. The Policies page covers each; copy their addresses.');
 	add('medline', technical, 'you', null, 'The PubMed Technical Evaluation', 'Within six months of NLM’s notice a new XML provider sends a sample; citations then follow within six months of publication.');
 
 	// ---------- Web of Science
@@ -150,6 +152,63 @@ export function indexReadiness({journal, articles, notices = []}, {address = '',
 	const cited = published.filter((a) => a.full_text?.references?.length > 0);
 	add('wos', quality, 'should', published.length > 0 && cited.length === published.length, 'Articles cite the surrounding literature',
 		published.length ? `${cited.length} of ${published.length} carry a reference list.` : 'Nothing published yet.');
+	add('wos', editorial, 'you', null, 'The journal site and the publisher site link to each other', 'Clarivate’s website criterion asks for links both ways, and for the board, author instructions, peer review and access model to be shown.');
+	add('wos', editorial, 'you', null, 'Preprints kept apart from peer-reviewed articles', 'Clarivate indexes cover to cover only peer-validated articles. A site that also posts unreviewed work is indexed in ESCI only, in part, with no metrics, unless it supplies a feed of the peer-validated articles alone. Keep preprints in their own section.');
+	add('wos', quality, 'you', null, 'A failed criterion means removal and a wait', 'Failing editorial triage twice brings a one-year wait; failing the quality evaluation, or later removal, at least two years. Corrective action after rejection is not considered, so apply when every criterion is met.');
 	add('wos', 'Impact (judged by Clarivate)', 'you', null, 'Citation analyses and content significance', 'Journal, author and board citation records in Web of Science. Not visible from here. All new journals enter as ESCI on the quality criteria alone.');
+	doajReadiness({out, add, every, journal, about, board, missing, published, primary, lastYear, age, oldest, address});
 	return out;
+}
+
+// ---------- DOAJ (doaj.org/apply/guide and /apply/transparency, read 4 December 2026)
+function doajReadiness({add, every, journal, about, board, missing, published, primary, lastYear, age, oldest, address}) {
+	const entry = 'Before applying to DOAJ';
+	add('doaj', entry, 'must', issnValid(journal.issn), 'A registered ISSN', issnValid(journal.issn)
+		? `${journal.issn}. The journal name must match the ISSN record at issn.org exactly; that cannot be checked here.` : 'Enter a valid ISSN.');
+	const research = lastYear.filter((a) => PRIMARY.includes(kindOf(a).jats));
+	add('doaj', entry, 'must', research.length >= 5, 'At least 5 research articles a year',
+		`${plural(research.length, 'research, review, case or brief report')} in the past 12 months.`);
+	add('doaj', entry, 'must', age > 1 || primary.length >= 10, 'More than a year of publishing, or at least 10 open access research articles',
+		oldest === null ? 'Nothing published yet.' : `The first article is ${age.toFixed(1)} years old; ${plural(primary.length, 'research article')} so far.`);
+	add('doaj', entry, 'must', /^https:\/\//.test(address), 'Its own web address, with all full text free and immediate',
+		address ? 'The published site has no embargo or registration.' : 'Enter the web address under “Journal and website”.');
+	// Endogeny: papers by editors, board members or reviewers, at most 25% in the past year
+	const norm = (s) => String(s ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+		.replace(/\b(prof|dr|mr|mrs|ms)\.?\s/g, '').replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+	const editors = new Set(board.map((m) => norm(m.name)).filter(Boolean));
+	const byEditors = lastYear.filter((a) => authorsOf(a).some((x) => editors.has(norm(x.name))));
+	add('doaj', entry, 'must', lastYear.length === 0 ? null : byEditors.length / lastYear.length <= 0.25, 'No more than 25% of articles by editors or board members',
+		lastYear.length ? `${byEditors.length} of ${lastYear.length} in the past 12 months have an author on the board. Reviewers are not recorded here, so count them yourself.` : 'Nothing published in the past 12 months.');
+	add('doaj', entry, 'you', null, 'At least two independent reviewers for each article', 'DOAJ requires it, and reads your description of review for the type, the number and the turnaround.');
+	add('doaj', entry, 'you', null, 'The publisher is registered in the country you declare', 'DOAJ rejects an application whose publisher country differs from where it is registered and operates.');
+
+	const site = 'What the website must show';
+	const has = (key) => Boolean(String(about[key] ?? '').trim());
+	const stated = (key, title, no) => add('doaj', site, 'must', has(key), title, has(key) ? 'Stated.' : no);
+	stated('scope', 'Aims and scope', 'Write them under “Journal and website”.');
+	stated('access', 'An open access statement', 'Add one under “Journal and website”.');
+	const rights = String(about.licence ?? '');
+	add('doaj', site, 'must', Boolean(rights.trim()) && !/all rights reserved/i.test(rights), 'Licence and copyright terms, never “All rights reserved”',
+		!rights.trim() ? 'Add the licence and copyright terms.' : /all rights reserved/i.test(rights)
+			? 'DOAJ never accepts “All rights reserved” for open access content.' : 'Stated. Show the licence on the HTML and PDF of each article.');
+	stated('fees', 'Every author charge, or an explicit statement that there are none', 'Say what authors pay, or that they pay nothing.');
+	stated('review', 'A description of peer review', 'Give the type, who reviews, how many reviews and how long it takes.');
+	add('doaj', site, 'must', board.length >= 5 && board.every((m) => m.affiliation), 'An editorial board of at least 5, each with an institution',
+		`${plural(board.length, 'member')}, ${board.filter((m) => m.affiliation).length} with an affiliation. DOAJ recommends at least 5 qualified editors from different institutions.`);
+	add('doaj', site, 'must', Boolean(has('publisher') && has('address') && journal.contact_email), 'Publisher, full address and a contact e-mail', 'All three must be easy to reach from the home page.');
+	stated('guidelines', 'Instructions for authors', 'Write them under “Journal and website”.');
+	add('doaj', site, 'must', Boolean(adoptedOn(journal)) && missing.length === 0, 'Ethics, misconduct, corrections, complaints, data and funding policies',
+		missing.length ? 'Fill in the missing parts on the Policies page.' : adoptedOn(journal) ? `Adopted on ${adoptedOn(journal)}.` : 'Adopt them on the Policies page.');
+	add('doaj', site, 'must', has('preservation') || has('archiving'), 'A preservation plan', 'Name the service, for example CLOCKSS, Portico or PubMed Central.');
+	add('doaj', site, 'must', has('frequency'), 'A publishing schedule', has('frequency') ? 'Stated.' : 'Say how often the journal publishes.');
+	add('doaj', site, 'you', null, 'No intrusive advertising, and every fee findable before submission', 'DOAJ checks the site as a reader sees it.');
+
+	const per = 'Each article';
+	every('doaj', per, 'must', 'Its own page with full text', (a) => Boolean(a.full_text), 'Each article needs its own page and full text.');
+	every('doaj', per, 'should', 'Dates of publication', (a) => Boolean(a.published_at), 'Every article shows when it was published.');
+	every('doaj', per, 'should', 'Competing interests, funding and data sharing stated',
+		(a) => Boolean(a.competing_interests?.trim() && a.funding?.trim() && a.data_availability?.trim()), 'The Principles of Transparency ask for each.');
+	every('doaj', per, 'must', 'A consent statement, for case reports', (a) => Boolean(a.ethics_statement?.trim()),
+		'Clinical case reports need a consent statement and an anonymisation policy.', published.filter((a) => kindOf(a).jats === 'case-report'));
+	add('doaj', per, 'you', null, 'DOIs, and article details sent to DOAJ', 'Recommended. Use the DOAJ file under “Journal and website”; DOIs and supplied metadata also count toward the DOAJ Seal.');
 }

@@ -48,7 +48,7 @@ test('affiliations without a country, and a board without one, are caught', () =
 test('what only a person can judge is left to them, and nothing claims acceptance', () => {
 	const items = indexReadiness({journal, articles: []}, {now: NOW});
 	assert.ok(items.filter((i) => i.met === null).length >= 10);
-	assert.ok(items.every((i) => ['medline', 'wos'].includes(i.index) && i.title && i.detail));
+	assert.ok(items.every((i) => ['medline', 'wos', 'doaj'].includes(i.index) && i.title && i.detail));
 	// Nothing published: nothing is reported as met that needs articles
 	assert.equal(find(items, 'medline', 'At least 40').met, false);
 	assert.equal(find(items, 'wos', 'Mostly original').met, false);
@@ -59,4 +59,26 @@ test('an unset journal reports what is missing without failing', () => {
 	assert.equal(find(items, 'medline', 'A registered ISSN').met, false);
 	assert.equal(find(items, 'wos', 'Publisher with a physical address').met, false);
 	assert.equal(find(items, 'medline', 'Aims and scope').met, false);
+});
+
+test('DOAJ: five research articles a year, history, and the 25% cap on board authors', () => {
+	const rich = {...journal, about: {...journal.about, access: 'Open.', licence: 'CC BY 4.0', fees: 'None.', review: 'Double anonymous, two reviewers.', guidelines: 'See page.',
+		board: ['Ada Example', 'B One', 'C Two', 'D Three', 'E Four'].map((n) => `${n} | Editor | University of Nowhere, Sample Town, Utopia`).join('\n')}};
+	const six = Array.from({length: 6}, (_, i) => article(i + 1, {published_at: new Date('2026-06-01'),
+		author_details: [{name: i < 2 ? 'Ada Example' : `Other Person${i}`, affiliation: 'X University, Town, Utopia', email: 'a@b.org'}]}));
+	const items = indexReadiness({journal: rich, articles: six}, {now: NOW, address: 'https://j.example.org/'});
+	assert.equal(find(items, 'doaj', 'At least 5 research').met, true);
+	assert.equal(find(items, 'doaj', 'No more than 25%').met, false, '2 of 6 is a third');
+	assert.equal(find(items, 'doaj', 'An editorial board of at least 5').met, true);
+	assert.equal(find(items, 'doaj', 'Every author charge').met, true);
+	const few = indexReadiness({journal: rich, articles: six.slice(0, 4)}, {now: NOW});
+	assert.equal(find(few, 'doaj', 'At least 5 research').met, false);
+});
+
+test('DOAJ never accepts All rights reserved, and an empty journal is not told it passes', () => {
+	const items = indexReadiness({journal: {...journal, about: {...journal.about, licence: 'All rights reserved.'}}, articles: []}, {now: NOW});
+	assert.equal(find(items, 'doaj', 'Licence and copyright').met, false);
+	assert.equal(find(items, 'doaj', 'At least 5 research').met, false);
+	assert.equal(find(items, 'doaj', 'No more than 25%').met, null);
+	assert.ok(items.filter((i) => i.index === 'doaj').length >= 15);
 });
