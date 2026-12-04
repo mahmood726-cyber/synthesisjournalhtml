@@ -21,6 +21,7 @@ import {epubFiles, hasEpub, bookDate} from './epub.js';
 import {numbered, sizeOf} from './appendices.js';
 import {frontDesign} from './site-front.js';
 import {FRONT_STYLE} from './site-front-style.js';
+import {FRONT_THUMBS} from './thumbnail.js';
 import {extraLanguages, withLanguages} from './site-multilingual.js';
 
 const escape = (value) => String(value ?? '')
@@ -475,7 +476,7 @@ export function buildSite(data, base) {
 /** @param {boolean} [lite] a further language's copy: nothing is made that only the main copy keeps */
 function buildOne({journal, articles, notices, issues: notes = [], files, figures = new Map(),
 	appendixFiles = new Map(), sections = [], app = null,
-	preprints = [], preprintVersions = [], preprintFiles = new Map(), ...more}, base, lite = false) {
+	preprints = [], preprintVersions = [], preprintFiles = new Map(), thumbnails = new Map(), ...more}, base, lite = false) {
 	if (!/^https?:\/\/[^\s"<>]+\/$/.test(base)) {
 		throw new Error('give the full web address of the site, ending in /');
 	}
@@ -527,13 +528,33 @@ function buildOne({journal, articles, notices, issues: notes = [], files, figure
 			summary: a.abstract ? `<p class="summary"${marks}>${escape(summary(a.abstract, a.title))}</p>` : '',
 			meta: `<p class="meta">${a.section ? `${v.wrote(a.section)}. ` : ''}${say('publishedOn', {date: v.date(a.published_at)})}${a.file_extension ? `<a href="${at}article.${a.file_extension}" aria-label="${say('fileOf', {type: escape(a.file_extension.toUpperCase()), title: escape(a.title)})}">${escape(a.file_extension.toUpperCase())}</a>` : ''}</p>`};
 	};
-	const list = (chosen, up, lead = false) => (v.look ? v.look.list(chosen.map((a) => item(a, up)), {lead})
+	/**
+	 * The picture beside an article in a list: its first figure, cut to 16:9, for those among the first
+	 * FRONT_THUMBS that have one. It says nothing of its own (the title beside it does), so it is hidden from
+	 * readers of the page's structure and out of the tab order, and the file is written only when it is used.
+	 */
+	const picture = (a, up, at) => {
+		const thumb = thumbnails.get(a.submission_id);
+		if (!thumb) return '';
+		out.set(`${articlePath(a)}thumb.png`, thumb.bytes);
+		return `<a class="thumb" href="${at}index.html" tabindex="-1" aria-hidden="true"><img src="${at}thumb.png" alt="" width="${thumb.width}" height="${thumb.height}" loading="lazy" decoding="async"></a>`;
+	};
+	/** Pictures only where most of the first few have one, so that the list stays even: three of four */
+	const evenly = (chosen, wanted) => {
+		const first = chosen.slice(0, wanted);
+		const have = first.filter((a) => thumbnails.has(a.submission_id) && !retracted.has(a.submission_id)).length;
+		return have >= Math.min(3, first.length) && have > 0 ? wanted : 0;
+	};
+	const list = (chosen, up, lead = false, wanted = 0) => (v.look ? v.look.list(chosen.map((a) => item(a, up)), {lead})
 		: `<ul class="list">${chosen.map((a, i) => {
+			const pictured = evenly(chosen, wanted);
 			const p = item(a, up);
-			return `<li${lead && i === 0 ? ' class="lead"' : ''}>${p.title}
+			const thumb = i < pictured && !p.retracted ? picture(a, up, p.at) : '';
+			const classes = [lead && i === 0 ? 'lead' : '', thumb ? 'has-thumb' : ''].filter(Boolean);
+			return `<li${classes.length ? ` class="${classes.join(' ')}"` : ''}>${p.title}
 ${p.by}
 ${p.summary}
-${p.meta}</li>`;
+${p.meta}${thumb}</li>`;
 		}).join('\n')}</ul>`);
 
 	const addressOf = (issue) => `issues/${issueSlug(issue)}.html`;
@@ -663,7 +684,7 @@ ${opening}
 ${shown.strip()}
 ${ordered.length ? `<div class="front-grid">
 <div><h2>${say('latestArticles')}</h2>
-${list(listed, '')}
+${list(listed, '', false, FRONT_THUMBS)}
 <p><a href="all.html">${v.number('allCount', ordered.length)}</a></p></div>
 ${beside ? `<aside class="beside">${beside}</aside>` : ''}
 </div>` : beside ? `<div class="front-grid"><aside class="beside">${beside}</aside></div>` : ''}

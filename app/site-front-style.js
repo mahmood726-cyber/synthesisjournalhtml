@@ -54,6 +54,13 @@ main.narrow{max-width:76rem}main.narrow>*{max-width:46rem}main.narrow>.part{max-
 .home .front-grid>div>h2+.list{border-block-start:2px solid var(--ink)}
 .home .list li.lead h3,.home .list h3{font-size:1.5rem}
 .home .list li.lead .summary{font-size:1rem}
+/* A picture of the first figure beside the newest few articles: text left, picture right, one size */
+.home .list li.has-thumb>.thumb{display:none}
+.home .list li.has-thumb>*{grid-column:1}
+.home .list li.has-thumb>.thumb{grid-column:2;grid-row:1 / span 4;margin-block-start:.35rem}
+.home .list .thumb img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;background:#fff;outline:1px solid var(--rule);outline-offset:-1px}
+@media (min-width:40rem){.home .list li.has-thumb{display:grid;grid-template-columns:minmax(0,1fr) 14.5rem;column-gap:1.75rem;align-items:start}.home .list li.has-thumb>.thumb{display:block}}
+@media print{.home .list .thumb{display:none}}
 .home aside .current{display:block;background:none;padding:0;margin-block-start:2.75rem}
 .home aside .current h2{margin:0 0 .8rem;padding-block-start:.8rem;border-block-start:2px solid var(--ink);font:600 1.2rem/1.3 var(--display)}
 /* The opening panel already shows this cover */

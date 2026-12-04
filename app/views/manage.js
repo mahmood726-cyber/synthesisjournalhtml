@@ -10,6 +10,7 @@ import {SITE_LANGUAGES} from '../site-labels.js';
 import {languageOf} from '../languages.js';
 import {numbered} from '../appendices.js';
 import {extraLanguages} from '../site-multilingual.js';
+import {thumbnailsFor} from '../thumbnail.js';
 
 const GROUPS = [
 	['Daily work', [['#/editor', 'Manuscripts'], ['#/editor/messages', 'Messages'], ['#/editor/people', 'People'],
@@ -327,6 +328,7 @@ export async function journalPage(ctx) {
 		const archive = zip(buildSite({journal, articles, notices, issues, files, figures, appendixFiles,
 			sections: await ctx.store.select('sections', {journal_id: journal.id}),
 			coverFiles, preprints,
+			thumbnails: await thumbnailsFor(articles, async (a, name) => figures.get(a.submission_id)?.get(name) ?? null),
 			preprintVersions, preprintFiles, ...own}, address()));
 		save(archive, 'application/zip', 'journal-website.zip');
 	}, {stay: true, done: 'Website file created.'});

@@ -8,17 +8,20 @@ import {numbered} from '../app/appendices.js';
 import {COVER_TYPES} from '../app/cover-image.js';
 import {readPresence} from '../app/presence.js';
 import {makeVerbs} from '../app/sql-verbs.js';
+import {thumbnailsFor} from '../app/thumbnail.js';
 
 const PAGE_TYPES = {'.epub': 'application/epub+zip',
 	'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
 	'.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
 	'.bib': 'application/x-bibtex; charset=utf-8',
-	'.json': 'application/vnd.citationstyles.csl+json; charset=utf-8', '.woff': 'font/woff'};
+	'.json': 'application/vnd.citationstyles.csl+json; charset=utf-8', '.woff': 'font/woff', '.png': 'image/png'};
 // Its own styles only, and no scripts at all
 const POLICY = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
 
 export function publicSite({data, store, base}) {
 	let built = null;
+	// Front-page pictures already made, by the place of the figure they come from
+	const thumbCache = new Map();
 	// The day the pages were made: a call for papers closes when the day changes
 	let made = '';
 
@@ -38,6 +41,11 @@ export function publicSite({data, store, base}) {
 			new Map(Object.entries(a.figure_places ?? {}).map(([name, place]) => [name, {place}]))]));
 		const appendixFiles = new Map(articles.map((a) => [a.submission_id,
 			new Map(numbered(a.appendices).map((x) => [x.file, {place: x.place}]))]));
+		const thumbnails = await thumbnailsFor(articles, async (a, name) => {
+			const parts = [];
+			for await (const part of (await store.download(null, a.figure_places[name])).open()) parts.push(part);
+			return new Uint8Array(Buffer.concat(parts));
+		}, {cache: thumbCache});
 		const own = await readPresence(select, journal.id);
 		const [preprints, preprintVersions] = await Promise.all([
 			select('preprints', {journal_id: journal.id}), select('preprint_versions')]);
@@ -46,7 +54,7 @@ export function publicSite({data, store, base}) {
 		const coverFiles = new Map(own.covers.map((c) => [c.storage_path, {place: c.storage_path}]));
 		// These pages lie in journal/, one folder below the journal's own screens
 		const pages = buildSite({journal, articles, notices, issues, sections, app: '../', files, figures, appendixFiles,
-			coverFiles, preprints,
+			coverFiles, preprints, thumbnails,
 			preprintVersions, preprintFiles, ...own}, base());
 		// Each lies beside its article's page
 		for (const article of articles) {
