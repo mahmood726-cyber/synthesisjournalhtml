@@ -48,7 +48,7 @@ test('affiliations without a country, and a board without one, are caught', () =
 test('what only a person can judge is left to them, and nothing claims acceptance', () => {
 	const items = indexReadiness({journal, articles: []}, {now: NOW});
 	assert.ok(items.filter((i) => i.met === null).length >= 10);
-	assert.ok(items.every((i) => ['medline', 'wos', 'doaj'].includes(i.index) && i.title && i.detail));
+	assert.ok(items.every((i) => ['medline', 'wos', 'doaj', 'scopus'].includes(i.index) && i.title && i.detail));
 	// Nothing published: nothing is reported as met that needs articles
 	assert.equal(find(items, 'medline', 'At least 40').met, false);
 	assert.equal(find(items, 'wos', 'Mostly original').met, false);
@@ -81,4 +81,17 @@ test('DOAJ never accepts All rights reserved, and an empty journal is not told i
 	assert.equal(find(items, 'doaj', 'At least 5 research').met, false);
 	assert.equal(find(items, 'doaj', 'No more than 25%').met, null);
 	assert.ok(items.filter((i) => i.index === 'doaj').length >= 15);
+});
+
+test('Scopus: history, publication, and the countries of the board and authors are counted', () => {
+	const rich = {...journal, about: {...journal.about, review: 'Double anonymous.', guidelines: 'See page.', fees: 'None.', access: 'Open.',
+		board: 'Ada Example | Editor | University of Nowhere, Sample Town, Egypt\nB One | Editor | Univ, Town, France'}};
+	const items = indexReadiness({journal: rich, articles: [article(1, {published_at: new Date('2024-01-01')})]}, {now: NOW, address: 'https://j.example.org/'});
+	assert.equal(find(items, 'scopus', 'A publication history').met, true);
+	assert.equal(find(items, 'scopus', 'Samples to send').met, false);
+	assert.match(find(items, 'scopus', 'Geographic diversity of editors').detail, /^2 countries/);
+	assert.equal(find(items, 'scopus', 'A public description of peer review').met, true);
+	const none = indexReadiness({journal: {name: '', about: {}}, articles: []}, {now: NOW});
+	assert.equal(find(none, 'scopus', 'An ISSN').met, false);
+	assert.ok(none.filter((i) => i.index === 'scopus').length >= 15);
 });

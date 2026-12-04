@@ -83,7 +83,6 @@ export function headLinks(journal, article, title, address, escape) {
 		+ (article.full_text ? meta('name', 'citation_fulltext_html_url', address) : '')
 		+ meta('name', 'citation_online_date', day(article.published_at).replaceAll('-', '/'))
 		+ meta('name', 'citation_publisher', publisher)
-		+ meta('name', 'citation_language', language)
 		// Only one citation_title and one author list are given: Scholar reads
 		// further ones as further articles' details
 		+ translationsOf(article).flatMap((t) => t.keywords.map((word) =>

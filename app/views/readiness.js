@@ -49,5 +49,8 @@ export async function readinessPage(ctx) {
 		h('h2', {}, 'DOAJ'),
 		h('p', {class: 'muted prose'}, `${tally(more.filter((i) => i.index === 'doaj'))} requirements that can be checked here are met. From DOAJ’s application guide and its Principles of Transparency and Best Practice. DOAJ listing is not a condition of PubMed Central, MEDLINE or Web of Science, but all of them expect the same Principles.`),
 		section(more.filter((i) => i.index === 'doaj')),
+		h('h2', {}, 'Scopus'),
+		h('p', {class: 'muted prose'}, `${tally(more.filter((i) => i.index === 'scopus'))} requirements that can be checked here are met. From Elsevier’s Content Policy and Selection page and its Scopus journal FAQs. An independent board of subject experts decides, usually over several months; a rejected journal waits from six months to five years.`),
+		section(more.filter((i) => i.index === 'scopus')),
 	];
 }

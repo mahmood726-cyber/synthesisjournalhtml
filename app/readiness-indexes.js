@@ -9,7 +9,7 @@
 // external reviewers of about two years of content, Clarivate by its editors, and
 // the impact criteria by citation data that is not here. A met item promises
 // nothing about acceptance.
-import {hasCountry} from './xml/affiliation.js';
+import {hasCountry, countryCode} from './xml/affiliation.js';
 import {policiesOf, adoptedOn, boardOf} from './policies.js';
 import {issnValid, kindOf, abstractParts} from './xml/common.js';
 import {pubmedSet} from './xml/pubmed.js';
@@ -156,8 +156,50 @@ export function indexReadiness({journal, articles, notices = []}, {address = '',
 	add('wos', editorial, 'you', null, 'Preprints kept apart from peer-reviewed articles', 'Clarivate indexes cover to cover only peer-validated articles. A site that also posts unreviewed work is indexed in ESCI only, in part, with no metrics, unless it supplies a feed of the peer-validated articles alone. This system keeps preprints under their own address, outside every list of articles, the issue pages, the OAI feed and the journal citation tags, each marked as not peer reviewed. Do not link them from the article lists.');
 	add('wos', quality, 'you', null, 'A failed criterion means removal and a wait', 'Failing editorial triage twice brings a one-year wait; failing the quality evaluation, or later removal, at least two years. Corrective action after rejection is not considered, so apply when every criterion is met.');
 	add('wos', 'Impact (judged by Clarivate)', 'you', null, 'Citation analyses and content significance', 'Journal, author and board citation records in Web of Science. Not visible from here. All new journals enter as ESCI on the quality criteria alone.');
-	doajReadiness({out, add, every, journal, about, board, missing, published, primary, lastYear, age, oldest, address});
+	doajReadiness({add, every, journal, about, board, missing, published, primary, lastYear, age, oldest, address});
+	scopusReadiness({add, journal, about, board, missing, published, primary, lastYear, age, authorsOf, address});
 	return out;
+}
+
+const countriesIn = (affiliations) => new Set(affiliations.map((text) => {
+	const last = String(text ?? '').split(',').pop();
+	return countryCode(last);
+}).filter(Boolean));
+
+// ---------- Scopus (Elsevier "Content Policy and Selection" and the Nov 2023 Scopus journal FAQs, read 4 December 2026)
+function scopusReadiness({add, journal, about, board, missing, published, primary, lastYear, age, authorsOf, address}) {
+	const has = (key) => Boolean(String(about[key] ?? '').trim());
+	const minimum = 'Minimum criteria, all needed before review';
+	add('scopus', minimum, 'must', issnValid(journal.issn), 'An ISSN registered with the ISSN International Centre', issnValid(journal.issn) ? `${journal.issn}.` : 'Enter a valid ISSN.');
+	add('scopus', minimum, 'must', has('review'), 'A public description of peer review', has('review') ? 'Stated.' : 'Describe the type and process under “Journal and website”.');
+	add('scopus', minimum, 'must', Boolean(adoptedOn(journal)) && missing.length === 0, 'A public publication ethics and malpractice statement',
+		missing.length ? 'Fill in the missing parts on the Policies page.' : adoptedOn(journal) ? `Adopted on ${adoptedOn(journal)}.` : 'Adopt the policies.');
+	add('scopus', minimum, 'must', has('frequency') && lastYear.length >= 1, 'Regular publication', `${plural(lastYear.length, 'article')} in the past 12 months. State the schedule and keep to it.`);
+	add('scopus', minimum, 'must', null, 'English article titles and abstracts, and English keywords', 'Full text may be in any language. Confirm this yourself.');
+	add('scopus', minimum, 'should', age >= 2, 'A publication history to review',
+		published.length ? `The first article is ${age.toFixed(1)} years old. Elsevier’s 2023 FAQ says two years; its current page asks only for a history.` : 'Nothing published yet.');
+	add('scopus', minimum, 'should', published.length >= 9, 'Samples to send: the three latest issues, or nine articles with a table of contents', `${plural(published.length, 'article')} published.`);
+	add('scopus', minimum, 'you', null, 'A unique, descriptive journal title', 'Check that no other title is too like it.');
+	add('scopus', minimum, 'you', null, 'Up to three handling editors, each with a link to a CV or institutional page', 'The suggestion form asks for them. Editors must be real, active and have agreed to be named.');
+
+	const site = 'What reviewers look at on the website';
+	add('scopus', site, 'must', has('scope') && /^https:\/\//.test(address), 'A dedicated, English-language home page with aims and scope', address ? 'The published site is its own address.' : 'Enter the web address under “Journal and website”.');
+	add('scopus', site, 'must', board.length > 0 && board.every((m) => m.affiliation), 'Editors and board named, with affiliations', `${plural(board.length, 'member')}.`);
+	add('scopus', site, 'must', has('guidelines'), 'Author guidelines', has('guidelines') ? 'Stated.' : 'Write them under “Journal and website”.');
+	add('scopus', site, 'must', has('fees') && has('access'), 'Open access terms and any costs', 'Say how readers get the full text, and what authors pay.');
+	add('scopus', site, 'should', has('publisher'), 'The publisher’s role and information', has('publisher') ? 'Stated.' : 'Name the publisher.');
+
+	const review = 'What the review panel weighs (judged by people)';
+	const editorCountries = countriesIn(board.map((m) => m.affiliation));
+	const authorCountries = countriesIn(published.flatMap((a) => authorsOf(a).map((x) => x.affiliation)));
+	add('scopus', review, 'you', null, 'Geographic diversity of editors', `${`${editorCountries.size} ${editorCountries.size === 1 ? 'country' : 'countries'}`} among the board. “International” in a title implies an international board, content and authors.`);
+	add('scopus', review, 'you', null, 'Geographic diversity of authors', `${`${authorCountries.size} ${authorCountries.size === 1 ? 'country' : 'countries'}`} among the authors of published articles.`);
+	add('scopus', review, 'you', null, 'Academic contribution, clarity of abstracts, readability and fit with the stated scope', 'Reviewers read the articles.');
+	add('scopus', review, 'you', null, 'Standing: how often the journal’s articles are cited in Scopus, and the standing of its editors', 'Not visible from here. It cannot be built before there are published articles.');
+	add('scopus', review, 'you', null, 'A policy on generative AI use, with disclosure', 'Scopus recommends one; check the Policies page covers it.');
+	add('scopus', review, 'you', null, 'If a title, ISSN, owner or editorial leadership changes', 'A significant change makes the journal a new title; coverage is then not guaranteed.');
+	add('scopus', review, 'you', null, 'Preprints do not count', 'Preprints are not counted towards citations or metrics for a journal; keep them separate, as this system does.');
+	void primary;
 }
 
 // ---------- DOAJ (doaj.org/apply/guide and /apply/transparency, read 4 December 2026)
