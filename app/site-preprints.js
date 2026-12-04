@@ -24,7 +24,7 @@ const names = (version) => (version.author_details?.length ? version.author_deta
  *   page, articlePath, iso, voice
  */
 export function preprintSite({journal, preprints = [], preprintVersions = [], preprintFiles = new Map(),
-	articles = [], notices = []}, {escape, paragraphs, byline, translated, page, articlePath, iso, voice: v}) {
+	articles = [], notices = []}, {escape, paragraphs, byline, translated, page, articlePath, iso, voice: v, glance, plainSummary}) {
 	const {say} = v;
 	const kept = preprintsWith(preprints, preprintVersions);
 	const shown = Boolean(journal.preprints) || kept.length > 0;
@@ -138,6 +138,7 @@ export function preprintSite({journal, preprints = [], preprintVersions = [], pr
 			say('ppCiteMark', {n: version.number})} ${v.wrote(journal.name)}. ${v.date(version.posted_at)}. ${
 			escape(version.doi ? `https://doi.org/${version.doi}` : address)}`;
 		const contents = [...(gone ? [] : [...(version.abstract ? [['abstract', say('abstract')]] : []),
+			...(String(version.plain_language_summary ?? '').trim() ? [['plain-language-summary', say('plainLanguageSummary')]] : []),
 			['checked', say('ppBadges')], ...(declared ? [['stated', say('ppStated')]] : [])]),
 		['versions', say('ppVersions')], ['cite', say('ppCite')]];
 		const body = `<main id="content" class="article preprint">
@@ -154,7 +155,7 @@ ${published(p, up)}
 ${byline(names(version))}
 <p class="meta where">${say('ppPosted', {date: v.date(version.posted_at)})}${version.doi ? ` ${doiLink(version.doi)}` : ''}</p>
 <p class="actions">${version.file_path ? `<a class="button" href="${folder}preprint.pdf">${say('ppDownload')}</a>` : ''}<a href="#cite">${say('ppCite')}</a></p>
-${!gone && version.abstract ? `<section class="abstract"><h2 id="abstract">${say('abstract')}</h2>\n${paragraphs(version.abstract, true, v.record(version))}</section>` : ''}
+${gone ? '' : glance(version, v)}${!gone && version.abstract ? `<section class="abstract"><h2 id="abstract">${say('abstract')}</h2>\n${paragraphs(version.abstract, true, v.record(version))}</section>` : ''}${gone ? '' : plainSummary(version, v)}
 ${added.map((t) => `${translated(t)}\n`).join('')}${!gone && version.keywords?.length ? `<h2 id="keywords">${say('keywords')}</h2><ul class="keywords">${version.keywords.map((word) => `<li${v.record(version)}>${escape(word)}</li>`).join('')}</ul>` : ''}
 ${gone ? '' : badges(p, version)}
 ${declared ? `<h2 id="stated">${say('ppStated')}</h2>\n<dl class="declarations">${declared}</dl>` : ''}

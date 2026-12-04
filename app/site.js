@@ -488,7 +488,7 @@ function buildOne({journal, articles, notices, issues: notes = [], files, figure
 	const shown = presence({journal, articles: ordered, issues, ...more}, {escape, paragraphs, voice: v});
 	// Kept apart: preprints are in none of the lists of articles
 	const early = preprintSite({journal, preprints, preprintVersions, preprintFiles, articles: ordered, notices},
-		{escape, paragraphs, byline, translated, page, articlePath, iso, voice: v});
+		{escape, paragraphs, byline, translated, page, articlePath, iso, voice: v, glance, plainSummary});
 	// Each is [address, the key of its label]
 	const links = [['index.html', 'navArticles'], ...(issues.length ? [['archive.html', 'navIssues']] : []),
 		...shown.links,
