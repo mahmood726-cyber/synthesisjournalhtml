@@ -2,6 +2,7 @@
 //   node server/main.mjs [start] [--open]
 //   node server/main.mjs backup | restore <folder> | reset-password <address> | mail-test <address>
 //   node server/main.mjs pmc-tools    fetches NLM's checking files for "Indexing files"
+//   node server/main.mjs pmc-send <folder>   sends the packages in a folder to the journal's PMC SFTP account
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {homedir} from 'node:os';
@@ -15,6 +16,7 @@ import {screeningSettings} from './screening-settings.mjs';
 import {screeningEngine} from './screening.mjs';
 import {automation} from './automation.mjs';
 import {fetchTools, toolsFound} from './pmc-check.mjs';
+import {send} from './pmc-send.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -166,6 +168,12 @@ async function command(args) {
 		await fetchTools(dataDir);
 		const {ready, why} = await toolsFound(dataDir);
 		console.log(ready ? 'Ready: open "Indexing files" in the journal and check all published articles.' : why.join('\n'));
+		return;
+	}
+
+	if (action === 'pmc-send') {
+		if (!value) throw new Error('give the folder of packages: pmc-send <folder>');
+		await send(await readSettings(dataDir), path.resolve(value));
 		return;
 	}
 
