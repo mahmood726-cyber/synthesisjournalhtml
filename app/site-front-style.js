@@ -29,7 +29,7 @@ html{scroll-padding-top:4.5rem}
 .article>article>h1:first-child{margin-block-start:2.25rem}
 main.narrow{max-width:76rem}main.narrow>*{max-width:46rem}main.narrow>.part{max-width:none}.narrow>.part>.wrap{padding-inline:0}
 .navbar{position:sticky;inset-block-start:0;z-index:1;background:var(--paper);border-block-start:1px solid var(--rule);border-block-end:2px solid var(--ink)}
-.navbar nav{display:flex;gap:0 2.1rem;overflow-x:auto;scrollbar-width:thin;font:600 .92rem/1.4 var(--sans)}
+.navbar nav{display:flex;flex-wrap:wrap;gap:0 1.5rem;font:600 .92rem/1.4 var(--sans)}
 .navbar a{color:var(--ink);text-decoration:none;white-space:nowrap;padding-block:.95rem .75rem;border-block-end:3px solid transparent;margin-block-end:-2px}
 .navbar a:hover{border-block-end-color:var(--deep)}
 .navbar a[aria-current]{border-block-end-color:var(--action)}
