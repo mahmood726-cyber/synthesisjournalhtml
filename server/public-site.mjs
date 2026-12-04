@@ -18,6 +18,14 @@ const PAGE_TYPES = {'.epub': 'application/epub+zip',
 // Its own styles only, and no scripts at all
 const POLICY = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
 
+/** Where a page of the built site says the article has moved to, or null when it is not such a page */
+export function redirectOf(content) {
+	if (!Buffer.isBuffer(content) && !(content instanceof Uint8Array)) return null;
+	const head = Buffer.from(content.subarray(0, 800)).toString('utf8');
+	const found = /^<!doctype html>[\s\S]*?<meta http-equiv="refresh" content="0; url=([^"]+)"/i.exec(head);
+	return found ? found[1].replaceAll('&amp;', '&') : null;
+}
+
 export function publicSite({data, store, base}) {
 	let built = null;
 	// Front-page pictures already made, by the place of the figure they come from
@@ -99,8 +107,13 @@ export function publicSite({data, store, base}) {
 			});
 			const pages = await built;
 			const name = address === '' || address.endsWith('/') ? `${address}index.html` : address;
-			const content = pages.get(name);
+			let content = pages.get(name);
+			// An old address without its closing slash still finds its page
+			if (content === undefined && !name.endsWith('.html') && !path.extname(name)) content = pages.get(`${name}/index.html`);
 			if (content === undefined) return null;
+			// A moved article answers with a permanent redirect, which is what search engines follow
+			const moved = redirectOf(content);
+			if (moved) return {redirect: moved, type: 'text/plain', content: Buffer.alloc(0), headers: {}};
 			const extension = path.extname(name);
 			// What to count: an article page seen, or its file taken
 			const article = /^articles\/([0-9a-f-]{36})\/(index\.html|article\.[a-z]+)$/.exec(name);

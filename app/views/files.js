@@ -1,5 +1,6 @@
 import {h} from '../ui.js';
 import {TYPES, looksLike} from '../filetype.js';
+import {pdfText} from '../pdf-text.js';
 
 export {TYPES, looksLike};
 
@@ -33,6 +34,10 @@ export function fileList(ctx, files) {
 /** Registers a file with the journal, then stores its contents */
 export async function addFile(store, submission, kind, file) {
 	const {bytes, extension} = await readFile(file);
+	// Google Scholar and other search engines cannot read a scan, so the file readers get must hold text
+	if (kind === 'published' && extension === 'pdf' && (await pdfText(bytes)).searchable === false) {
+		throw new Error('this PDF has no text that search engines can read, only pictures of pages; export it again from the word processor, or run text recognition on it first');
+	}
 	const path = await store.rpc('add_file',
 		{p_submission: submission, p_kind: kind, p_extension: extension});
 	await store.upload(path, bytes);

@@ -568,6 +568,7 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 				if (url.pathname === '/journal' || url.pathname.startsWith('/journal/')) {
 					if (url.pathname === '/journal') return send(308, 'text/plain', '', {Location: '/journal/'});
 					const found = await pages.get(url.pathname.slice('/journal/'.length));
+					if (found?.redirect) return send(301, 'text/plain', '', {Location: found.redirect});
 					if (found?.count) await counted(request, found.count);
 					return found ? send(200, found.type, found.content, found.headers)
 						: send(404, 'text/plain', 'not found');
