@@ -98,7 +98,7 @@ export async function articlePage(ctx, id) {
 		h('h1', {class: 'title', dir: 'auto', lang: languageOf(article.language)?.code},
 			retracted ? `Retracted: ${article.title}` : article.title),
 		notices.map((n) => h('div', {class: n.kind === 'retraction' ? 'alert' : 'note'},
-			h('h2', {}, `${n.kind === 'retraction' ? 'Retraction' : 'Correction'}, ${day(n.published_at)}`),
+			h('h2', {}, `${{retraction: 'Retraction', expression_of_concern: 'Expression of concern'}[n.kind] ?? 'Correction'}, ${day(n.published_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, n.body))),
 		h('ul', {class: 'authors'}, article.author_details.map((a) => h('li', {dir: 'auto'},
 			a.name, a.affiliation && `, ${a.affiliation}`, a.orcid && `, ORCID ${a.orcid}`))),

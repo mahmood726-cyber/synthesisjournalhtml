@@ -481,11 +481,14 @@ function noticeView(ctx, paper, notice, article) {
 		noticeFields(article, null),
 		h('button', {type: 'submit', class: 'quiet'}, 'Add these details'));
 	return [
-		h('p', {class: 'prose note', dir: 'auto'}, `${notice.kind}, ${day(notice.published_at)}: ${notice.body}`),
+		h('p', {class: 'prose note', dir: 'auto'}, `${NOTICE_WORDS[notice.kind] ?? notice.kind}, ${day(notice.published_at)}: ${notice.body}`),
 		stated.length > 0 && h('p', {class: 'muted', dir: 'auto'}, `${stated.join('; ')}.`),
-		missing && h('details', {}, h('summary', {}, `Add missing details of this ${notice.kind}`), form),
+		missing && h('details', {}, h('summary', {}, `Add missing details of this ${NOTICE_WORDS[notice.kind] ?? notice.kind}`), form),
 	];
 }
+
+/** How a kind of notice reads in a sentence */
+const NOTICE_WORDS = {correction: 'correction', retraction: 'retraction', expression_of_concern: 'expression of concern'};
 
 function noticeForm(ctx, paper, notices, article, rules) {
 	const views = notices.map((n) => noticeView(ctx, paper, n, article));
@@ -497,20 +500,22 @@ function noticeForm(ctx, paper, notices, article, rules) {
 		event.preventDefault();
 		const data = new FormData(form);
 		const kind = data.get('kind');
-		ctx.confirm(`Publish this ${kind} for \u201c${paper.title}\u201d? It is public and cannot be removed, and its details cannot be changed.`,
-			`Publish ${kind}`, () => ctx.attempt(() => ctx.store.rpc('post_notice',
+		const words = NOTICE_WORDS[kind] ?? kind;
+		ctx.confirm(`Publish this ${words} for \u201c${paper.title}\u201d? It is public and cannot be removed, and its details cannot be changed.`,
+			`Publish ${words}`, () => ctx.attempt(() => ctx.store.rpc('post_notice',
 				{p_submission: paper.id, p_kind: kind, p_body: data.get('body'), p_details: noticeDetails(data)}),
 			{done: 'Notice published. Download the website again and upload it to your host.', draft}));
 	}},
 		field('Kind of notice', h('select', {name: 'kind'},
-			h('option', {value: 'correction'}, 'Correction'), h('option', {value: 'retraction'}, 'Retraction'))),
+			h('option', {value: 'correction'}, 'Correction'), h('option', {value: 'retraction'}, 'Retraction'),
+			h('option', {value: 'expression_of_concern'}, 'Expression of concern'))),
 		field('What readers should know', h('textarea', {name: 'body', rows: 4, required: true, maxlength: 5000, dir: 'auto'})),
 		h('details', {}, h('summary', {}, 'Details for indexes (DOI, pages, authors, licence)'),
 			h('p', {class: 'muted'}, 'Crossref and PubMed Central treat a notice as an article of its own. What you leave empty is reported as missing.'),
 			noticeFields(article, rules)),
 		h('button', {type: 'submit', class: 'quiet'}, 'Publish notice'));
 	draft = ctx.keepDraft(form, `notice.${paper.id}`);
-	return h('section', {}, h('h2', {}, 'Correct or retract'), views, form);
+	return h('section', {}, h('h2', {}, 'Correct, retract or express concern'), views, form);
 }
 
 /** An editor's correction of the language details, until the article is published */

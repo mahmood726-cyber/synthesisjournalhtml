@@ -354,7 +354,7 @@ function articlePage(journal, article, notices, base, links, place, v) {
 <p class="kind">${article.section ? v.say('sectionOpenAccess', {section: v.wrote(article.section)}) : v.say('openAccess')}</p>
 <h1${heading1}>${retracted ? v.label(v.say('retractedPrefix'), heading1) : ''}${escape(article.title)}</h1>
 ${place.collection}
-${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${v.say('noticeHeading', {kind: v.say(n.kind === 'retraction' ? 'retraction' : 'correction'), date: v.date(n.published_at)})}</h2><p class="text"${v.theirs} dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</div>`).join('\n')}
+${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${v.say('noticeHeading', {kind: v.say(n.kind), date: v.date(n.published_at)})}</h2><p class="text"${v.theirs} dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</div>`).join('\n')}
 ${byline(authors, (n) => v.say("andMore", {count: String(n)}))}
 ${terms(journal, article, v)}
 <p class="meta published">${v.say('publishedOn', {date: v.date(article.published_at)})}${article.full_text ? ` <span class="readtime">${v.say('readingTime', {minutes: String(Math.max(1, Math.round(wordCount(article.full_text) / 230)))})}</span>` : ''}</p>
@@ -779,7 +779,7 @@ ${aboutRail}
 <ul class="notices">${listed.map((n) => {
 				const a = byId.get(n.submission_id);
 				const marks = v.record(a, false);
-				return `<li class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${say('noticeHeading', {kind: say(n.kind === 'retraction' ? 'retraction' : 'correction'), date: v.date(n.published_at)})}</h2>
+				return `<li class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${say('noticeHeading', {kind: say(n.kind), date: v.date(n.published_at)})}</h2>
 <p><a href="${articlePath(a)}index.html"${marks}>${escape(a.title)}</a></p>
 <p class="text"${v.theirs} dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</li>`;
 			}).join('\n')}</ul></main>`}));

@@ -83,7 +83,7 @@ ${each((s) => around('keywords', s.keywords.map((word) => element('keyword', wor
 }
 
 const SCHEMA = '5.5.0';
-const NOTICE = {correction: 'Correction', retraction: 'Retraction'};
+const NOTICE = {correction: 'Correction', retraction: 'Retraction', expression_of_concern: 'Expression of concern'};
 const ARTICLE_NUMBER = /^e\d{3,}$/i;
 
 /** An element around XML that is already safe; nothing when there is none */

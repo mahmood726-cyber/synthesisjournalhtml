@@ -546,7 +546,7 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 	]);
 
 	for (const notice of notices.filter((n) => n.submission_id === article.submission_id)) {
-		say(`This article has a ${notice.kind} notice dated ${dateParts(notice.published_at)?.iso ?? '(no date)'}: `
+		say(`This article has a ${(NOTICES[notice.kind]?.[0] ?? notice.kind).toLowerCase()} notice dated ${dateParts(notice.published_at)?.iso ?? '(no date)'}: `
 			+ 'send the notice’s own file as well.');
 	}
 
@@ -556,8 +556,10 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 	};
 }
 
-const NOTICES = {correction: ['Correction', 'corrected-article', 'Corrected article'],
-	retraction: ['Retraction', 'retracted-article', 'Retracted article']};
+// kind: [heading, how it is linked to its article (related-article-type), the sentence naming the article, the article-type]
+const NOTICES = {correction: ['Correction', 'corrected-article', 'Corrected article', 'correction'],
+	retraction: ['Retraction', 'retracted-article', 'Retracted article', 'retraction'],
+	expression_of_concern: ['Expression of concern', 'object-of-concern', 'Article of concern', 'expression-of-concern']};
 
 /**
  * A correction or retraction as an article of its own, linked to the article it
@@ -569,9 +571,9 @@ const NOTICES = {correction: ['Correction', 'corrected-article', 'Corrected arti
  * @returns {{xml: string, problems: string[]}}
  */
 export function jatsNotice({journal, article, notice, licence = null}) {
-	if (!Object.hasOwn(NOTICES, notice.kind)) throw new Error('a notice is a correction or a retraction');
+	if (!Object.hasOwn(NOTICES, notice.kind)) throw new Error('a notice is a correction, a retraction or an expression of concern');
 	if (notice.submission_id !== article.submission_id) throw new Error('that notice is about another article');
-	const [heading, relation, about] = NOTICES[notice.kind];
+	const [heading, relation, about, articleType] = NOTICES[notice.kind];
 	const problems = new Set();
 	const say = (message) => problems.add(message);
 	const signers = (notice.author_details ?? []).filter((a) => tidy(a?.name));
@@ -613,7 +615,7 @@ export function jatsNotice({journal, article, notice, licence = null}) {
 		element('p', `${about}: ${escape(cited)}${doi ? ` ${element('ext-link', escape(`https://doi.org/${doi}`),
 			{'ext-link-type': 'uri', 'xlink:href': `https://doi.org/${doi}`})}` : ''}`)]);
 	return {
-		xml: whole({type: notice.kind, front: block('front', [journalXml, meta]), body, back: '',
+		xml: whole({type: articleType, front: block('front', [journalXml, meta]), body, back: '',
 			language: journal.language}),
 		problems: [...problems],
 	};

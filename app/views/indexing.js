@@ -17,7 +17,7 @@ const AT_ONCE = 25;
 const IMAGE = /^(.*)\.(tif|tiff|eps)$/i;
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const KIND = {correction: 'Correction', retraction: 'Retraction'};
+const KIND = {correction: 'Correction', retraction: 'Retraction', expression_of_concern: 'Expression of concern'};
 
 /** What is missing, most serious first; `notes` are remarks made while writing the file */
 function report(problems, notes = []) {

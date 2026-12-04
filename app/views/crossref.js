@@ -7,7 +7,7 @@ import {crossrefXml, preprintXml} from '../deposit.js';
 
 const AT_ONCE = 50;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const NOTICE = {correction: 'Correction', retraction: 'Retraction'};
+const NOTICE = {correction: 'Correction', retraction: 'Retraction', expression_of_concern: 'Expression of concern'};
 const SYSTEM = {test: 'test system', live: 'Crossref (live)'};
 const OUTCOME = {
 	sending: 'No answer has been recorded.',

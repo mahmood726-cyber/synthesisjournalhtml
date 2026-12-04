@@ -87,14 +87,15 @@ describe('the deposit file', () => {
 		assert.match(messages(made, journal.name)[0], /Crossmark/);
 	});
 
-	test('a correction and a retraction are records of their own that name what they change', async () => {
-		for (const [kind, n] of [['correction', 1], ['retraction', 2]]) {
+	test('a correction, a retraction and an expression of concern are records of their own that name what they change', async () => {
+		for (const [kind, n] of [['correction', 1], ['retraction', 2], ['expression_of_concern', 3]]) {
 			const made = crossrefXml({...data, notices: [notice(kind, n)]}, base, who);
 			await save(`crossref-${kind}`, made.xml);
 			assert.equal(made.count, 2);
 			const record = made.xml.split('<journal>')[2];
 			assert.ok(record.includes(`<updates><update type="${kind}" date="2026-04-0${n}">10.5555/jim.1</update></updates>`));
-			assert.ok(record.includes(`<title>${kind === 'correction' ? 'Correction' : 'Retraction'}: Walking`));
+			assert.ok(record.includes(`<title>${{correction: 'Correction', retraction: 'Retraction',
+				expression_of_concern: 'Expression of concern'}[kind]}: Walking`));
 			assert.ok(record.includes(`<item_number item_number_type="article_number">e000${n}</item_number>`));
 			assert.ok(record.includes(`<doi_data><doi>10.5555/jim.note.${n}</doi>`));
 			assert.ok(record.includes('<surname>Lovelace</surname>'));

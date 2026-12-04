@@ -107,7 +107,8 @@ export function tiffResolution(bytes) {
 }
 
 const SAFE_NAME = /^[^\s?%#/:\\]+$/;
-const NOTICE = {correction: 'corrected-article', retraction: 'retracted-article'};
+const NOTICE = {correction: 'corrected-article', retraction: 'retracted-article',
+	'expression-of-concern': 'object-of-concern'};
 
 /**
  * @param {string} xml  one article file

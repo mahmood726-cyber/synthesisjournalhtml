@@ -139,7 +139,7 @@ ${[`<h2 id="lang-${language.code}">${escape(autonym(language))}</h2>`, named && 
 	const statements = declarationsHtml({...article, full_text: fullText}, {br: '<br/>'});
 
 	const body = `<p class="journal" dir="auto">${escape(journal.name)}${where ? `. ${escape(where)}` : ''}</p>
-${own.map((n) => `<div class="notice" dir="auto"><strong>${n.kind === 'retraction' ? 'Retraction' : 'Correction'}${
+${own.map((n) => `<div class="notice" dir="auto"><strong>${{retraction: 'Retraction', expression_of_concern: 'Expression of concern'}[n.kind] ?? 'Correction'}${
 		written(n.published_at) ? `, ${written(n.published_at)}` : ''}.</strong> ${escape(n.body)}</div>`).join('\n')}
 ${article.section ? `<p class="meta" dir="auto">${escape(article.section)}</p>` : ''}
 <h1 id="title" dir="auto">${escape(title)}</h1>

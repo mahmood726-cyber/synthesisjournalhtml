@@ -231,7 +231,7 @@ ${[named && `<h3>${escape(named)}</h3>`,
 <header class="pj-masthead"><p class="pj-journal" dir="auto">${escape(journal.name)}</p>${
 	issue.length ? `<p class="pj-issue">${issue.map(escape).join('<br>')}</p>` : ''}</header>
 ${notices.map((n) => `<div class="pj-notice${n.kind === 'retraction' ? ' pj-retracted' : ''}" dir="auto"><strong>${
-	n.kind === 'retraction' ? 'Retraction' : 'Correction'}${date(n.published_at) ? `, ${date(n.published_at)}` : ''}.</strong> ${escape(n.body)}</div>`).join('\n')}
+	{retraction: 'Retraction', expression_of_concern: 'Expression of concern'}[n.kind] ?? 'Correction'}${date(n.published_at) ? `, ${date(n.published_at)}` : ''}.</strong> ${escape(n.body)}</div>`).join('\n')}
 <p class="pj-kind">${article.section ? `${escape(article.section)} · ` : ''}Open access</p>
 <h1 dir="auto">${escape(title)}</h1>
 <ul class="pj-authors">${authors.map((a) => `<li><span dir="auto">${escape(a.name)}</span>${

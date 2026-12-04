@@ -76,6 +76,8 @@ const correction = {id: '00000000-0000-4000-8000-00000000c001', submission_id: a
 	kind: 'correction', body: 'Table 1 had a wrong count.\n\nIt is 60.', published_at: new Date('2026-04-01T00:00:00Z')};
 const retraction = {...correction, id: '00000000-0000-4000-8000-00000000c002', kind: 'retraction',
 	body: 'The data cannot be verified.'};
+const concern = {...correction, id: '00000000-0000-4000-8000-00000000c003', kind: 'expression_of_concern',
+	body: 'The editors are looking into the source of the data. This notice will be updated.'};
 
 // The smallest TIFF header that states a resolution
 function tiff(dpi) {
@@ -255,15 +257,17 @@ describe('JATS', () => {
 	});
 
 	test('corrections and retractions are articles of their own, linked back', async () => {
-		for (const [name, notice, type] of [['jats-correction', correction, 'corrected-article'],
-			['jats-retraction', retraction, 'retracted-article']]) {
+		for (const [name, notice, type, kind, heading] of [
+			['jats-correction', correction, 'corrected-article', 'correction', 'Correction'],
+			['jats-retraction', retraction, 'retracted-article', 'retraction', 'Retraction'],
+			['jats-expression-of-concern', concern, 'object-of-concern', 'expression-of-concern', 'Expression of concern']]) {
 			const {xml, problems} = jatsNotice({journal, article, notice, licence: 'CC BY 4.0'});
 			await save(name, xml);
-			assert.match(xml, new RegExp(`article-type="${notice.kind}"`));
+			assert.match(xml, new RegExp(`article-type="${kind}"`));
 			assert.ok(xml.includes(`<related-article id="ra-1" related-article-type="${type}" ext-link-type="doi" xlink:href="10.5555/jim.3.15" vol="3" issue="2" page="15"/>`));
 			assert.ok(xml.includes(`<article-id pub-id-type="publisher-id">${notice.id}</article-id>`));
-			assert.match(xml, /<article-title>(Correction|Retraction): Walking/);
-			assert.match(xml, /<body>\n<p>(Table 1|The data)/);
+			assert.ok(xml.includes(`<article-title>${heading}: Walking`), heading);
+			assert.match(xml, /<body>\n<p>(Table 1|The data|The editors)/);
 			assert.doesNotMatch(xml, /<contrib/);
 			assert.ok(problems.includes(SAY.noVolume) && problems.includes(SAY.noPages));
 			// What the system does not record for a notice is still reported
@@ -277,7 +281,8 @@ describe('JATS', () => {
 		const {problems} = jatsArticle({journal, article, notices: [correction]});
 		assert.ok(problems.some((p) => /correction notice dated 2026-04-01/.test(p)));
 		assert.throws(() => jatsNotice({journal, article, notice: {...correction, submission_id: 'other'}}), /another/);
-		assert.throws(() => jatsNotice({journal, article, notice: {...correction, kind: 'praise'}}), /correction or/);
+		assert.throws(() => jatsNotice({journal, article, notice: {...correction, kind: 'praise'}}), /expression of concern/);
+		assert.ok(jatsArticle({journal, article, notices: [concern]}).problems.some((p) => /expression of concern notice dated 2026-04-01/.test(p)));
 	});
 });
 
