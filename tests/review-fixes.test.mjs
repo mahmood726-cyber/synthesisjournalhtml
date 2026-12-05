@@ -98,3 +98,37 @@ test('a collection date alone is not the date of publication', () => {
 	assert.equal(says('pub'), false);
 	assert.equal(says('collection'), true);
 });
+
+test('the NLM title abbreviation is tagged when the journal has one, and not before', () => {
+	const x = (about) => jatsArticle({journal: {...d.journal, about: {...d.journal.about, ...about}}, article: full}).xml;
+	assert.match(x({nlm_ta: 'J Imag Med'}), /<journal-id journal-id-type="nlm-ta">J Imag Med<\/journal-id>/);
+	assert.match(x({nlm_ta: 'J Imag Med'}), /<abbrev-journal-title abbrev-type="pubmed">J Imag Med<\/abbrev-journal-title>/);
+	assert.doesNotMatch(x({}), /nlm-ta|abbrev-journal-title/);
+});
+
+test('a licence that is only a web address is an address, but is not named as a Creative Commons licence', () => {
+	return import('../app/readiness.js').then(({readiness: ready}) => {
+		const item = (licence) => ready({journal: d.journal, articles: [{...full, licence}]}, {address: 'https://real-journal.org/'})
+			.find((i) => i.title === 'A Creative Commons licence');
+		assert.equal(item('https://publisher.example.com/terms').met, false);
+		assert.equal(item('CC BY 4.0').met, true);
+		const addressed = ready({journal: d.journal, articles: [{...full, licence: 'https://publisher.example.com/terms'}]}, {address: 'https://real-journal.org/'})
+			.find((i) => i.title === 'A licence with a version and an address');
+		assert.equal(addressed.met, true);
+	});
+});
+
+test('a family name that is not in the name is not written as a surname, and the file check blocks it; accents do not matter', () => {
+	const xml = (who) => jatsArticle({journal: d.journal, article: {...full, author_details: [who]}}).xml;
+	const wrong = xml({name: 'Ada Sample', family_name: 'Fam0', given_names: 'Giv0'});
+	assert.doesNotMatch(wrong, /<surname>Fam0/);
+	assert.ok(pmcCheck(wrong, {}).some((p) => p.level === 'must' && /family name/i.test(p.message)));
+	assert.match(xml({name: 'José Álvarez', family_name: 'Alvarez', given_names: 'José'}), /<surname>Alvarez<\/surname>/);
+	assert.match(xml({name: 'Ada Sample', family_name: 'Sample', given_names: 'Ada'}), /<surname>Sample<\/surname>/);
+});
+
+test('PubMed leaves out an article whose recorded family name is not in the name, and keeps one with accents', () => {
+	const set = (who) => pubmedSet({journal: d.journal, articles: [{...full, author_details: [who]}], notices: []});
+	assert.match(set({name: 'Ada Sample', family_name: 'Fam0', given_names: 'Giv0'}).left[0].reason, /does not appear in the name/);
+	assert.equal(set({name: 'José Álvarez', family_name: 'Alvarez', given_names: 'José'}).left.length, 0);
+});

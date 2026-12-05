@@ -111,6 +111,12 @@ export function nameParts(author) {
 	return {kind: 'unsplit', name, family: '', given: ''};
 }
 
+/** Whether a recorded family name is part of the name, compared without accents or capitals */
+export function familyInName(name, family) {
+	const plain = (words) => String(words ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+	return plain(name).includes(plain(family));
+}
+
 export const doiOf = (value) => {
 	const doi = tidy(value);
 	return /^10\.\d{4,9}\/[!-~]+$/.test(doi) ? doi : null;

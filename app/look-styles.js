@@ -16,6 +16,11 @@ const tokens = ([paper, ink, soft, rule], [darkPaper, darkInk, darkSoft, darkRul
 `;
 
 const SHARED = `
+@media (forced-colors:active){
+  .top nav a[aria-current],.contents a[aria-current],.pager a[aria-current]{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em;box-shadow:none}
+  .abstract,.current,.facts,.notice,.head,.list li.lead{border:1px solid CanvasText}
+  .shelf a[aria-current] .cover{outline:3px solid Highlight}
+}
 /* A journal name of a hundred letters is held to a few lines on a phone */
 @media (max-width:40rem){.look :is(.top.front,.top) .name{font-size:clamp(1.15rem,5.2vw,1.7rem)!important;line-height:1.12!important;max-width:none!important;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}}
 /* What every chosen look shares */
@@ -45,6 +50,7 @@ const JOINED = `
 
 const PRINT = `
 @media print{
+  body.look{background:none!important}
   :root{--paper:#fff;--ink:#000;--soft:#333;--rule:#999;--deep:#000;--mist:#fff;--bright:#555}
   .look :is(.band,.current,.issue-head,.head,.news,.list li,.abstract,.facts,.pager a){background:none!important;color:#000!important;box-shadow:none!important;clip-path:none!important}
   .look :is(.band,.current,.issue-head,.head,.news,.list li,.abstract) *{color:#000!important}

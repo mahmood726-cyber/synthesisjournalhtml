@@ -1,7 +1,7 @@
 // The file a publisher sends to PubMed (ArticleSet), for journals the US
 // National Library of Medicine has accepted. An article that cannot be sent
 // honestly is left out with the reason; nothing is guessed.
-import {escape, tidy, element, holding, dateParts, abstractParts, keywordsOf, authorsOf, nameParts,
+import {escape, tidy, element, holding, dateParts, abstractParts, keywordsOf, authorsOf, nameParts, familyInName,
 	doiOf, orcidOf, issnOf, publisherOf, kindOf} from './common.js';
 import {languageOf, translationsOf} from '../languages.js';
 
@@ -40,8 +40,9 @@ function reason(journal, article, retracted) {
 	const authors = authorsOf(article);
 	if (!authors.length) return 'no author is recorded';
 	for (const author of authors) {
-		const {kind, name} = nameParts(author);
+		const {kind, name, family} = nameParts(author);
 		if (kind === 'unsplit' || kind === 'given-only') return `no family name is recorded for ${name}`;
+		if ((kind === 'both' || kind === 'single') && !familyInName(name, family)) return `the family name recorded for ${name} does not appear in the name`;
 		if (kind === 'no-given') return `no given names are recorded for ${name}`;
 	}
 	return null;

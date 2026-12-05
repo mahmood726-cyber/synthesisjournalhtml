@@ -73,6 +73,8 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	share('Abstract', 'should', (a) => Boolean(a.abstract?.trim()), 'Add the missing abstracts.');
 	share('A licence with a version and an address', 'must', (a) => Boolean(licenceOf(a.licence).url),
 		'Each article states its licence in full, such as CC BY 4.0, so that its address is known.');
+	share('A Creative Commons licence', 'should', (a) => licenceOf(a.licence).creative,
+		'A bare web address, such as a terms page, counts as an address but does not tell readers what they may do. Name the licence, such as CC BY 4.0.');
 	share('Competing interests statement', 'must', (a) => Boolean(a.competing_interests?.trim()),
 		'Each article states them, or that there are none.');
 	share('Funding statement', 'must', (a) => Boolean(a.funding?.trim()),

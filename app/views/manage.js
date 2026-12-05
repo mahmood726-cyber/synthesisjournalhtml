@@ -241,7 +241,7 @@ export async function journalPage(ctx) {
 			p_contact: data.get('contact'),
 			// What other screens keep here, such as adopted policies, stays
 			p_about: JSON.stringify(Object.fromEntries(Object.entries({...journal.about,
-				...Object.fromEntries([...ABOUT, ['look'], ['colour'], ['cover'], ['copyright_holder'], ['abbreviation'], ['site_language']]
+				...Object.fromEntries([...ABOUT, ['look'], ['colour'], ['cover'], ['copyright_holder'], ['abbreviation'], ['nlm_ta'], ['site_language']]
 					.map(([key]) => [key, data.get(key).trim()])),
 				// The further languages of the website, as a list of codes
 				site_languages: data.getAll('site_languages').join(',')})
@@ -253,6 +253,8 @@ export async function journalPage(ctx) {
 		field('Print ISSN (if there is a printed edition)', h('input', {name: 'issn_print', value: journal.issn_print ?? '', placeholder: '1234-5678'}), 'Leave empty if the journal is not printed.'),
 		field('Linking ISSN (ISSN-L)', h('input', {name: 'issn_linking', value: journal.issn_linking ?? '', placeholder: '1234-5678'}), 'Usually the same as the first ISSN issued. Leave empty if unsure.'),
 		field('Contact e-mail', h('input', {name: 'contact', type: 'email', value: journal.contact_email ?? ''})),
+		field('NLM title abbreviation (given by the National Library of Medicine once it has accepted the journal; leave empty before)',
+			h('input', {name: 'nlm_ta', maxlength: 80, value: journal.about?.nlm_ta ?? ''})),
 		field('Abbreviation for manuscript numbers', h('input', {name: 'abbreviation', maxlength: 12,
 			value: journal.about?.abbreviation ?? '', placeholder: journal.slug.toUpperCase()}),
 			'Letters and figures. It starts the number given to each manuscript sent in from now on, such as JIM-2026-0007.'),

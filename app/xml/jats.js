@@ -3,7 +3,7 @@
 // article of its own. Built from the public record only: what is missing is
 // left out and listed in `problems`.
 import {escape, tidy, element, holding, dateParts, paragraphsOf, abstractParts, keywordsOf, authorsOf,
-	nameParts, doiOf, orcidOf, orcidValid, issnOf, issnValid, publisherOf, kindOf, licenceOf, packageName, SAY} from './common.js';
+	nameParts, familyInName, doiOf, orcidOf, orcidValid, issnOf, issnValid, publisherOf, kindOf, licenceOf, packageName, SAY} from './common.js';
 import {affiliationXml} from './affiliation.js';
 import {mathMarkup} from '../fulltext/math.js';
 import {rolesOf, creditAddress, CREDIT_VOCABULARY, trialAddress} from '../statements.js';
@@ -34,7 +34,10 @@ function journalMeta(journal, say) {
 	if (!name) say(SAY.noPublisher);
 	return block('journal-meta', [
 		holding('journal-id', journal.slug, {'journal-id-type': 'publisher-id'}),
-		block('journal-title-group', [holding('journal-title', journal.name)]),
+		// Where the NLM has given the journal a title abbreviation, it is tagged as PubMed Central asks
+		holding('journal-id', journal.about?.nlm_ta, {'journal-id-type': 'nlm-ta'}),
+		block('journal-title-group', [holding('journal-title', journal.name),
+			holding('abbrev-journal-title', journal.about?.nlm_ta, {'abbrev-type': 'pubmed'})]),
 		// The journal is published here, on line
 		holding('issn', issnOf(journal.issn), {'publication-format': 'electronic'}),
 		holding('issn', issnOf(journal.issn_print), {'publication-format': 'print'}),
@@ -46,8 +49,11 @@ function journalMeta(journal, say) {
 function nameXml(parts, say) {
 	const {kind, name, family, given} = parts;
 	if (kind === 'both' || kind === 'single') {
-		if (!name.toLocaleLowerCase().includes(family.toLocaleLowerCase())) {
-			say(`The family name recorded for ${name} does not appear in the name; check it.`);
+		// Compared without accents or capitals: "José Álvarez" holds the family name "Alvarez"
+		if (!familyInName(name, family)) {
+			// A surname that is not in the name is wrong, and is not written as if it were right
+			say(`The family name recorded for ${name} does not appear in the name, so the name is not split: check it.`);
+			return holding('string-name', name);
 		}
 		return element('name', holding('surname', family) + holding('given-names', given));
 	}

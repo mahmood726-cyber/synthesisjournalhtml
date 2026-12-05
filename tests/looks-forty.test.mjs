@@ -6,6 +6,7 @@ import {SPECS} from '../app/look-specs.js';
 import {lookCss} from '../app/look-styles.js';
 import {lookCover} from '../app/cover-looks.js';
 import {COLOURS} from '../app/site-theme.js';
+import {STYLE} from '../app/site-style.js';
 import {FACES, MASTS, LISTS, HEADS, ORDERS, palette} from '../app/look-kit.js';
 
 const IDS = Object.keys(LOOKS);
@@ -69,4 +70,22 @@ test('a cover speaks the language of its site: the words and the month, never En
 	}
 	assert.match(asked('en', 'rail'), /Cover: Volume 2, issue 1, March 2026/);
 	assert.match(asked('pt', 'stream'), /Capa: Volume 2, número 1, março de 2026/);
+});
+
+test('every look keeps the page the reader is on marked in forced-colours mode, and names a generic font family', () => {
+	const standard = STYLE;
+	assert.match(standard, /forced-colors:active[\s\S]*aria-current[\s\S]*underline/);
+	for (const id of IDS) {
+		const css = lookCss(id);
+		assert.match(css, /forced-colors:active/, id);
+		for (const m of css.matchAll(/(?:font-family|--(?:serif|sans|display|num)):([^;}]+)[;}]/g)) {
+			const stackValue = m[1].trim();
+			if (/^(?:var\(|inherit)/.test(stackValue)) continue;
+			assert.match(stackValue, /(?:^|,)\s*(?:serif|sans-serif|monospace|system-ui)\s*(?:,|$)/i, `${id}: ${stackValue.slice(0, 60)}`);
+		}
+	}
+});
+
+test('no look prints a page background: the notebook’s squared paper must not run through the text on paper', () => {
+	for (const id of IDS) assert.match(lookCss(id), /@media print\{[^]*body\.look\{background:none!important\}/, id);
 });

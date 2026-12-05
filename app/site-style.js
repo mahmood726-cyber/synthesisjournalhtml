@@ -223,6 +223,12 @@ html[dir=rtl] :is(.declarations dd,.affiliations li,.facts p,.collections li,.jo
 .issue-side h2{font:600 1rem/1.5 var(--sans);margin-block:1.5rem 0}
 .issue-side>:first-child{max-width:14rem}
 @page{size:A4;margin:18mm 16mm 20mm;@bottom-center{content:counter(page);font:8pt sans-serif;color:#444}}
+
+@media (forced-colors:active){
+  .top nav a[aria-current],.contents a[aria-current],.pager a[aria-current]{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em;box-shadow:none}
+  .abstract,.current,.facts,.notice,.head,.list li.lead{border:1px solid CanvasText}
+  .shelf a[aria-current] .cover{outline:3px solid Highlight}
+}
 @media print{
   :root{--paper:#fff;--ink:#000;--soft:#333;--deep:#000;--mist:#fff;--rule:#999;--bright:#555}
   html,body{background:#fff;color:#000}
