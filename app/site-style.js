@@ -217,6 +217,7 @@ html[dir=rtl] :is(.declarations dd,.affiliations li,.facts p,.collections li,.jo
 /* Things a finger has to hit: at least 24 pixels high */
 .trail a,.where a,.foot a,.footer li a,.ft-links a,.ft-back a,.list .meta a,.every a,.board a,.pager a,.top-row a{display:inline-block;min-height:24px;padding-block:.15rem}
 .ft-links a,.ft-back a{padding-block:.3rem}
+.ft-back a{min-width:24px;text-align:center}
 .issue-title h1{margin:0 0 .5rem;font-size:clamp(1.9rem,4vw,2.7rem)}
 .issue-side h2{font:600 1rem/1.5 var(--sans);margin-block:1.5rem 0}
 .issue-side>:first-child{max-width:14rem}
