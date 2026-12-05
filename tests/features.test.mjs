@@ -416,6 +416,8 @@ describe('the server’s public side', () => {
 			['verb=ListRecords&metadataPrefix=oai_dc&set=a', 'noSetHierarchy'],
 			['verb=ListRecords&metadataPrefix=oai_dc&from=2999-01-01', 'noRecordsMatch'],
 			['verb=ListRecords&metadataPrefix=oai_dc&from=yesterday', 'badArgument'],
+			['verb=ListRecords&metadataPrefix=oai_dc&from=2026-02-30', 'badArgument'], ['verb=ListRecords&metadataPrefix=oai_dc&from=2026-13-01', 'badArgument'],
+			['verb=ListRecords&metadataPrefix=oai_dc&from=2030-01-01&until=2020-01-01', 'badArgument'],
 			['verb=ListRecords&resumptionToken=junk', 'badResumptionToken'],
 			['verb=ListRecords&resumptionToken=500!!', 'badResumptionToken'],
 			['verb=GetRecord&metadataPrefix=oai_dc&identifier=oai:x:article/1', 'idDoesNotExist']]) {

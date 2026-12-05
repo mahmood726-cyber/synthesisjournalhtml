@@ -43,3 +43,9 @@ test('what cannot be read is neither passed nor refused', async () => {
 	assert.equal((await pdfText(locked)).searchable, null);
 	assert.equal((await pdfText(new Uint8Array(Buffer.from('%PDF-1.7\n%%EOF')))).searchable, null);
 });
+
+test('a PDF whose pages cannot be unpacked here is not refused, and a decompression bomb is not unpacked', async () => {
+	const odd = pdf({dict: '/Filter [/ASCII85Decode /FlateDecode]', body: 'GapQh0E=F,0U'});
+	assert.equal((await pdfText(odd)).searchable, null);
+	assert.equal((await pdfText(pdf(flate('A'.repeat(30 * 1024 * 1024))))).searchable, null);
+});

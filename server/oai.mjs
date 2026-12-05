@@ -145,7 +145,11 @@ export function oai({data, base}) {
 				}
 				wantDublinCore(metadataPrefix);
 				if (asked.set) throw new Problem('noSetHierarchy', 'this journal is not divided into sets');
-				if ([from, until].some((d) => d && !DATE.test(d))) throw new Problem('badArgument', 'give dates as YYYY-MM-DD');
+				// A date that is not on the calendar (2026-02-30, month 13) is as wrong as one in another form
+				const real = (d) => DATE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`))
+					&& new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
+				if ([from, until].some((d) => d && !real(d))) throw new Problem('badArgument', 'give dates as YYYY-MM-DD, on the calendar');
+				if (from && until && from > until) throw new Problem('badArgument', 'from is later than until');
 				const chosen = (await articles()).filter((a) => {
 					const at = day(changed(a));
 					return (!from || at >= from) && (!until || at <= until);

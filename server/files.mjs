@@ -5,6 +5,7 @@ import {createReadStream} from 'node:fs';
 import {createHash, randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {looksLike} from '../app/filetype.js';
+import {pdfText} from '../app/pdf-text.js';
 import {coverSlot, coverRefusal, COVER_LIMITS} from '../app/cover-image.js';
 import {Refused} from './accounts.mjs';
 
@@ -85,6 +86,15 @@ export function files({db, dataDir, asUser, own, exclusive}) {
 					if (why) throw new Refused(why);
 				} else if (!looksLike(start, extension)) {
 					throw new Refused(`this file does not look like a real ${extension.toUpperCase()} file`);
+				} else if (extension === 'pdf') {
+					// The file readers get must be one search engines can use: Google Scholar reads PDFs of up to 5 MB, with text
+					const [row] = await own('select kind from public.files where storage_path = $1', [at]);
+					if (row?.kind === 'published') {
+						if (size > 5 * 1024 * 1024) throw new Refused('the published PDF is larger than 5 MB, which Google Scholar does not read');
+						if ((await pdfText(new Uint8Array(await readFile(held)))).searchable === false) {
+							throw new Refused('this PDF has no text that search engines can read, only pictures of pages');
+						}
+					}
 				}
 				await exclusive(async () => {
 					// Asked again in turn: much may have changed while the file arrived

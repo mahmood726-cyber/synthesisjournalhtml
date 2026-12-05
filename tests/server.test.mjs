@@ -1030,7 +1030,14 @@ describe('using up what the server has', () => {
 		const printed = await rpc(staff, 'add_file', {p_submission: paper, p_kind: 'published', p_extension: 'pdf'});
 		const large = Buffer.alloc(20 * 1024 * 1024 - 10, 'A');
 		large.write('%PDF-1.7\n');
-		assert.equal(await on.put(printed, large, staff), 200);
+		// The published file must be one Google Scholar reads: at most 5 MB, and with text on its pages
+		assert.ok(await on.put(printed, large, staff) >= 400, 'a published PDF over 5 MB is refused');
+		const scan = Buffer.from(['%PDF-1.7', '1 0 obj', '<< /Type /XObject /Subtype /Image /Length 4 >>', 'stream', 'xxxx', 'endstream', 'endobj', '%%EOF'].join(String.fromCharCode(10)));
+		assert.ok(await on.put(printed, scan, staff) >= 400, 'a published PDF with only pictures of pages is refused');
+		const text = Buffer.from(['%PDF-1.7', '1 0 obj', '<< /Length 25 >>', 'stream', 'BT (Results) Tj ET', 'endstream', 'endobj', '%%EOF'].join(String.fromCharCode(10)));
+		assert.equal(await on.put(printed, text, staff), 200);
+		// What is sent piece by piece is the large file itself, put in place beside the record
+		await writeFile(path.join(place('load'), 'files', ...printed.split('/')), large);
 		await rpc(staff, 'publish', {p_submission: paper, p_expected_version: await version(),
 			p_details: JSON.stringify({proof_reason: 'Made-up test paper; no proof was sent.'})});
 
