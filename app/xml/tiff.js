@@ -148,3 +148,26 @@ export function tiffIntact(bytes) {
 	}
 	return {ok: true, why: ''};
 }
+
+/** Whether a TIFF carries a transparency (alpha) channel: an extra sample that is not "unspecified" */
+export function tiffAlpha(bytes) {
+	const little = bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0;
+	const big = bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0 && bytes[3] === 0x2a;
+	if ((!little && !big) || bytes.length < 8) return false;
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const short = (o) => view.getUint16(o, little);
+	const long = (o) => view.getUint32(o, little);
+	const directory = long(4);
+	if (directory + 2 > bytes.length) return false;
+	for (let i = 0; i < short(directory); i++) {
+		const entry = directory + 2 + i * 12;
+		if (entry + 12 > bytes.length) return false;
+		if (short(entry) !== 338) continue;
+		const n = long(entry + 4);
+		const start = n * 2 <= 4 ? entry + 8 : long(entry + 8);
+		for (let k = 0; k < Math.min(n, 8) && start + k * 2 + 2 <= bytes.length; k++) {
+			if ([1, 2].includes(short(start + k * 2))) return true;
+		}
+	}
+	return false;
+}

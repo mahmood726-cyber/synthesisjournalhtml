@@ -31,3 +31,24 @@ test('a PDF cut short is named, and a whole one is not', () => {
 	assert.equal(says(whole.slice(0, 30)), true);
 	assert.equal(says(true), false);
 });
+
+test('a TIFF with a transparency channel is named, and the dots-per-inch advice states what PubMed Central lists', async () => {
+	const {tiffAlpha} = await import('../app/xml/tiff.js');
+	assert.equal(tiffAlpha(real), false);
+	// The same file with an ExtraSamples entry (tag 338) of 2, "unassociated alpha", added to its directory
+	const withAlpha = new Uint8Array(real);
+	const view = new DataView(withAlpha.buffer);
+	const directory = view.getUint32(4, true);
+	const entries = view.getUint16(directory, true);
+	// The unused end of the entry list is the next four bytes plus the 12 of a new entry, so reuse the last entry's slot
+	const slot = directory + 2 + (entries - 1) * 12;
+	view.setUint16(slot, 338, true);
+	view.setUint16(slot + 2, 3, true);
+	view.setUint32(slot + 4, 1, true);
+	view.setUint16(slot + 8, 2, true);
+	assert.equal(tiffAlpha(withAlpha), true);
+	const xml = '<?xml version="1.0"?><article article-type="research-article"><front><article-meta><fig id="f1"><graphic xlink:href="a.tif"/></fig></article-meta></front></article>';
+	const low = encodeTiff({width: 8, height: 8, rgba: new Uint8Array(256).fill(255), dpi: 72});
+	assert.ok(pmcCheck(xml, {figures: new Map([['a.tif', low]])}).some((p) => p.level === 'should' && /72 dots per inch.*800 to 1200.*intended display size/.test(p.message)));
+	assert.ok(pmcCheck(xml, {figures: new Map([['a.tif', withAlpha]])}).some((p) => p.level === 'should' && /alpha/.test(p.message)));
+});

@@ -9,6 +9,7 @@ import {pmcCheck, pmcPackage, packageName} from '../xml/check.js';
 import {toTiff, typeOf} from '../xml/raster.js';
 import {noticeHolder} from '../xml/common.js';
 import {zip} from '../site.js';
+import {pdfText} from '../pdf-text.js';
 import {delivery, deliveryText} from '../xml/delivery.js';
 
 export {noticeHolder};
@@ -186,6 +187,7 @@ export async function indexingPage(ctx) {
 			const files = new Map();
 			const unready = [];
 			const failedPdfa = [];
+			const noText = [];
 			let n = 0;
 			for (const article of all) {
 				result.replaceChildren(h('p', {role: 'status'}, `Making package ${++n} of ${all.length}…`));
@@ -193,6 +195,8 @@ export async function indexingPage(ctx) {
 				const made = articleFiles(article, extra.images);
 				const {bytes: pdf, notes: pdfNotes} = await pdfFor(article.file_extension === 'pdf' ? article.file_path : null);
 				failedPdfa.push(...pdfNotes.filter((say) => /could not be made/.test(say)).map((say) => `${article.title}: ${say}`));
+				// PubMed Central does not state it, but a PDF of pictures of pages cannot be searched or read aloud
+				if (pdf && (await pdfText(pdf)).searchable === false) noText.push(article.title);
 				const attached = supplementsOf(journal, article);
 				const fetched = new Map(await Promise.all(attached.map(async (a) => [a.name, await ctx.store.download(a.place)])));
 				const done = pmcPackage({journal, article, xml: made.xml, pdf, figures: made.figures, supplements: fetched});
@@ -207,6 +211,8 @@ export async function indexingPage(ctx) {
 			result.replaceChildren(h('p', {}, `${plural(files.size - 1, 'package')} in the download.`),
 				failedPdfa.length > 0 && [h('p', {class: 'late'}, `${plural(failedPdfa.length, 'PDF')} could not be made into PDF/A; the original is in its package:`),
 					h('ul', {class: 'indexing'}, failedPdfa.map((say) => h('li', {dir: 'auto'}, say)))],
+				noText.length > 0 && [h('p', {class: 'late'}, `${plural(noText.length, 'PDF')} hold${noText.length === 1 ? 's' : ''} only pictures of pages, which cannot be searched or read by a screen reader. PubMed Central does not require text, but readers and Google Scholar do:`),
+					h('ul', {class: 'indexing'}, noText.map((title) => h('li', {dir: 'auto'}, title)))],
 				unready.length > 0 && [h('p', {class: 'late'}, `${plural(unready.length, 'article')} lack${unready.length === 1 ? 's' : ''} something required:`),
 					h('ul', {class: 'indexing'}, unready.map((u) => h('li', {dir: 'auto'}, `${u.title}: ${plural(u.count, 'required item')}`)))]);
 		}, {stay: true, done: 'Packages created. Nothing has been sent.'});

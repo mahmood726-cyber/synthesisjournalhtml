@@ -5,7 +5,7 @@
 import {zip} from '../site.js';
 import {PUBLIC_ID, jatsArticle, figuresOf} from './jats.js';
 import {packageName, SAY, NOT_CARRIED} from './common.js';
-import {tiffFacts, tiffIntact} from './tiff.js';
+import {tiffFacts, tiffIntact, tiffAlpha} from './tiff.js';
 import {parityProblems} from './parity.js';
 import {articleBody} from '../fulltext/html.js';
 
@@ -273,13 +273,14 @@ export function pmcCheck(xml, facts = {}) {
 				// PubMed Central takes uncompressed files only (1 is none; the tag may be absent)
 				const compression = tiffFacts(bytes)?.compression ?? 1;
 				must(compression === 1, `${name} is compressed; PubMed Central asks for uncompressed TIFF files.`);
+				should(!tiffAlpha(bytes), `${name} has a transparency (alpha) channel; PubMed Central asks for none.`);
 				const sound = tiffIntact(bytes);
 				must(sound.ok, `${name} is damaged: ${sound.why}.`);
 			}
 			// 300 dots per inch is the least accepted for photographs; drawings need more
 			if (resolution !== null) {
 				should(resolution >= 300,
-					`${name} states ${resolution} dots per inch; PubMed Central asks for at least 300, and more for line drawings.`);
+					`${name} states ${resolution} dots per inch; PubMed Central lists 300 for photographs and 800 to 1200 for line drawings, and rejects images smaller than their intended display size.`);
 			}
 		}
 	}
