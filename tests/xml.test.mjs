@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {jatsArticle, jatsNotice, figuresOf, PUBLIC_ID} from '../app/xml/jats.js';
 import {pubmedSet} from '../app/xml/pubmed.js';
+import {encodeTiff} from '../app/xml/tiff.js';
 import {pmcCheck, pmcPackage, packageName, readXml, tiffResolution} from '../app/xml/check.js';
 import {abstractParts, licenceOf, nameParts, SAY} from '../app/xml/common.js';
 import {crossrefXml} from '../app/deposit.js';
@@ -79,24 +80,9 @@ const retraction = {...correction, id: '00000000-0000-4000-8000-00000000c002', k
 const concern = {...correction, id: '00000000-0000-4000-8000-00000000c003', kind: 'expression_of_concern',
 	body: 'The editors are looking into the source of the data. This notice will be updated.'};
 
-// The smallest TIFF header that states a resolution
+// A small whole TIFF that states a resolution
 function tiff(dpi) {
-	const bytes = new Uint8Array(46);
-	const view = new DataView(bytes.buffer);
-	bytes.set([0x49, 0x49, 42, 0]);
-	view.setUint32(4, 8, true);
-	view.setUint16(8, 2, true);
-	const entry = (at, tag, type, value) => {
-		view.setUint16(at, tag, true);
-		view.setUint16(at + 2, type, true);
-		view.setUint32(at + 4, 1, true);
-		view.setUint32(at + 8, value, true);
-	};
-	entry(10, 282, 5, 38);
-	entry(22, 296, 3, 2);
-	view.setUint32(38, dpi, true);
-	view.setUint32(42, 1, true);
-	return bytes;
+	return encodeTiff({width: 8, height: 8, rgba: new Uint8Array(8 * 8 * 4).fill(255), dpi});
 }
 const pdf = new TextEncoder().encode('%PDF-1.7 <x:xmpmeta pdfaid:part="2"> %%EOF');
 const musts = (problems) => problems.filter((p) => p.level === 'must').map((p) => p.message);

@@ -5,7 +5,7 @@
 import {zip} from '../site.js';
 import {PUBLIC_ID, jatsArticle, figuresOf} from './jats.js';
 import {packageName, SAY, NOT_CARRIED} from './common.js';
-import {tiffFacts} from './tiff.js';
+import {tiffFacts, tiffIntact} from './tiff.js';
 import {parityProblems} from './parity.js';
 import {articleBody} from '../fulltext/html.js';
 
@@ -273,6 +273,8 @@ export function pmcCheck(xml, facts = {}) {
 				// PubMed Central takes uncompressed files only (1 is none; the tag may be absent)
 				const compression = tiffFacts(bytes)?.compression ?? 1;
 				must(compression === 1, `${name} is compressed; PubMed Central asks for uncompressed TIFF files.`);
+				const sound = tiffIntact(bytes);
+				must(sound.ok, `${name} is damaged: ${sound.why}.`);
 			}
 			// 300 dots per inch is the least accepted for photographs; drawings need more
 			if (resolution !== null) {
@@ -291,7 +293,10 @@ export function pmcCheck(xml, facts = {}) {
 	if (!pdf) should(false, 'There is no matching PDF.');
 	else if (pdf !== true) {
 		must(isPdf(pdf), 'The matching file is not a PDF.');
+		// A PDF ends with %%EOF (readers allow a little after it); one without was cut short
 		if (isPdf(pdf)) {
+			must(new TextDecoder('latin1').decode(pdf.subarray(Math.max(0, pdf.length - 1024))).includes('%%EOF'),
+				'The PDF has no end marker, so it was probably cut short when it was saved or sent.');
 			should(new TextDecoder('latin1').decode(pdf).includes('pdfaid'),
 				'The PDF does not say that it is PDF/A, which PubMed Central prefers.');
 		}

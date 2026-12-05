@@ -108,3 +108,43 @@ export function tiffFacts(bytes) {
 	if (across !== null && unit !== 1) facts.dpi = Math.round(unit === 3 ? across * 2.54 : across);
 	return facts;
 }
+
+/**
+ * Whether a TIFF holds all its picture: it has a size, says where the picture's data is, and that data
+ * lies within the file. A file cut short, or one with a header and nothing else, fails.
+ * @returns {{ok: boolean, why: string}}
+ */
+export function tiffIntact(bytes) {
+	const little = bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0;
+	const big = bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0 && bytes[3] === 0x2a;
+	if ((!little && !big) || bytes.length < 8) return {ok: false, why: 'it is not a TIFF'};
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const short = (o) => view.getUint16(o, little);
+	const long = (o) => view.getUint32(o, little);
+	const directory = long(4);
+	if (directory < 8 || directory + 2 > bytes.length) return {ok: false, why: 'its description lies beyond the end of the file'};
+	const count = short(directory);
+	if (directory + 2 + count * 12 > bytes.length) return {ok: false, why: 'its description is cut short'};
+	const entries = new Map();
+	for (let i = 0; i < count; i++) entries.set(short(directory + 2 + i * 12), directory + 2 + i * 12);
+	// The numbers an entry holds: in the entry itself when they fit in four bytes, otherwise where it points
+	const numbers = (tag) => {
+		const at = entries.get(tag);
+		if (at === undefined) return null;
+		const size = short(at + 2) === 3 ? 2 : 4;
+		const n = long(at + 4);
+		if (n < 1 || n > 1_000_000 || ![3, 4].includes(short(at + 2))) return null;
+		const start = n * size <= 4 ? at + 8 : long(at + 8);
+		if (start + n * size > bytes.length) return null;
+		return Array.from({length: n}, (_, i) => (size === 2 ? short(start + i * 2) : long(start + i * 4)));
+	};
+	const [across, down] = [numbers(256)?.[0], numbers(257)?.[0]];
+	if (!across || !down) return {ok: false, why: 'it does not state its size'};
+	const places = numbers(273) ?? numbers(324);
+	const lengths = numbers(279) ?? numbers(325);
+	if (!places || !lengths || places.length !== lengths.length) return {ok: false, why: 'it holds no picture data'};
+	for (let i = 0; i < places.length; i++) {
+		if (places[i] + lengths[i] > bytes.length) return {ok: false, why: 'its picture data runs past the end of the file, so it was probably cut short'};
+	}
+	return {ok: true, why: ''};
+}

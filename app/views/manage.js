@@ -393,7 +393,7 @@ export async function journalPage(ctx) {
 		h('h1', {}, 'Journal and website'),
 		tabs('#/editor/journal'),
 		h('h2', {}, 'Public website'),
-		h('p', {}, 'Download the journal as plain web pages, ready for any web host, with the citation tags Google Scholar reads. Scholar reads PDF files only.'),
+		h('p', {}, 'Download the journal as plain web pages, ready for any web host, with the citation tags Google Scholar reads. Scholar reads HTML and PDF files only: a PDF needs searchable text and must be 5 MB or less.'),
 		field('Web address the site will have', base),
 		h('p', {}, h('button', {type: 'button', onclick: build}, 'Download public website (.zip)')),
 		h('h2', {}, 'Article details for DOAJ and Crossref'),
