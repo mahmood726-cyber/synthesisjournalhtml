@@ -1,0 +1,50 @@
+// The readiness checks must not say "met" for what an index's reviewers would not accept.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {publicAddress, distinctArticles} from '../app/readiness-facts.js';
+import {readiness} from '../app/readiness.js';
+import {indexReadiness} from '../app/readiness-indexes.js';
+import {sample} from './looks-sample.mjs';
+
+const find = (items, start, index) => items.find((i) => i.title.startsWith(start) && (!index || i.index === index));
+
+test('only a real, public HTTPS address counts as a public website', () => {
+	for (const ok of ['https://real-journal.org/', 'https://journals.example.org/medicine/', 'https://www.j.co.uk:8443/x']) assert.equal(publicAddress(ok), true, ok);
+	for (const no of ['', 'journal.org', 'http://real.org/', 'https://journal.test/', 'https://localhost:8321/journal/', 'https://127.0.0.1/', 'https://192.168.1.5/j/',
+		'https://[::1]/', 'https://x.example/', 'https://intranet/', 'https://user:pw@real.org/', 'https://my.local/', 'not a url', null, undefined]) {
+		assert.equal(publicAddress(no), false, String(no));
+	}
+});
+
+test('every index reads the address the same way', () => {
+	const data = sample();
+	for (const address of ['https://journal.test/', 'https://127.0.0.1/']) {
+		assert.equal(find(readiness(data, {address}), 'A public website').met, false);
+		const more = indexReadiness(data, {address});
+		for (const [index, start] of [['medline', 'Electronic publication'], ['wos', 'Journal URL'], ['doaj', 'Its own web address']]) {
+			assert.equal(find(more, start, index).met, false, `${index} ${address}`);
+		}
+	}
+	assert.equal(find(readiness(data, {address: 'https://real-journal.org/'}), 'A public website').met, true);
+});
+
+test('one article entered thirty times counts once, and is named', () => {
+	const data = sample();
+	const art = data.articles.find((a) => a.full_text);
+	const many = Array.from({length: 30}, (_, i) => ({...art, submission_id: `dup${i}`}));
+	const items = readiness({journal: data.journal, articles: many, notices: []}, {address: 'https://real-journal.org/'});
+	assert.equal(find(items, 'At least 25').met, false);
+	assert.match(find(items, 'At least 25').detail, /^1 article count/);
+	assert.equal(find(items, 'No article entered twice').met, false);
+	assert.match(find(items, 'No article entered twice').detail, /^29 records/);
+	assert.equal(find(readiness(data, {address: 'https://real-journal.org/'}), 'No article entered twice').met, true);
+	const forty = indexReadiness({journal: data.journal, articles: Array.from({length: 45}, (_, i) => ({...art, submission_id: `d${i}`}))}, {address: 'https://real-journal.org/'});
+	assert.equal(find(forty, 'At least 40', 'medline').met, false);
+});
+
+test('the same title in other capitals and punctuation, or the same DOI, is one article', () => {
+	const a = {title: 'Walking, after lunch!', doi: '10.1/a'};
+	const {articles, duplicates} = distinctArticles([a, {title: 'walking after   LUNCH', doi: '10.1/b'}, {title: 'Different', doi: '10.1/A'}, {title: 'Other', doi: ''}, {title: 'Another', doi: ''}]);
+	assert.equal(duplicates, 2);
+	assert.deepEqual(articles.map((x) => x.title), ['Walking, after lunch!', 'Other', 'Another']);
+});

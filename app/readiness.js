@@ -4,6 +4,7 @@
 // quality, and several requirements cannot be seen from here.
 import {policiesOf, adoptedOn, boardOf, NEEDED} from './policies.js';
 import {licenceOf, issnValid, kindOf} from './xml/common.js';
+import {publicAddress, distinctArticles} from './readiness-facts.js';
 
 const YEAR = 365.25 * 86400000;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -19,7 +20,7 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	const add = (group, level, met, title, detail) => out.push({group, level, met, title, detail});
 	const about = journal.about ?? {};
 	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
-	const published = articles.filter((a) => !retracted.has(a.submission_id));
+	const {articles: published, duplicates} = distinctArticles(articles.filter((a) => !retracted.has(a.submission_id)));
 
 	const group1 = 'Before applying';
 	add(group1, 'must', issnValid(journal.issn), 'An ISSN', !journal.issn ? 'Apply to your national ISSN centre, then enter it.'
@@ -35,8 +36,10 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	add(group1, 'should', years >= 2, 'About two years of publishing',
 		oldest === null ? 'Nothing published yet.' : `The first article is ${years.toFixed(1)} years old.`);
 	add(group1, 'must', null, 'Mostly in English (or Spanish)', 'Confirm this yourself.');
-	add(group1, 'must', /^https:\/\//.test(address), 'A public website over HTTPS',
-		address ? `Given as ${address}.` : 'Enter the web address under “Journal and website”.');
+	add(group1, 'must', publicAddress(address), 'A public website over HTTPS',
+		!address ? 'Enter the web address under “Journal and website”.'
+			: publicAddress(address) ? `Given as ${address}.`
+				: `${address} is not a public address: it must start https://, be a real domain name (not localhost, an IP number, or a name ending .test, .local or similar), and have no password in it.`);
 
 	const group2 = 'What the website states';
 	const policies = policiesOf(journal);
@@ -56,6 +59,9 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 		'Both an e-mail address and the editorial office’s full address.');
 
 	const group3 = 'The articles';
+	add(group3, 'must', duplicates === 0, 'No article entered twice',
+		duplicates ? `${plural(duplicates, 'record')} repeat an article’s title or DOI and are not counted. Remove them before applying.`
+			: 'No two records share a title or a DOI.');
 	const share = (title, level, test, advice) => {
 		const good = published.filter(test).length;
 		add(group3, level, published.length > 0 && good === published.length, title,

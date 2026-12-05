@@ -13,6 +13,7 @@ import {hasCountry, countryCode} from './xml/affiliation.js';
 import {policiesOf, adoptedOn, boardOf} from './policies.js';
 import {issnValid, kindOf, abstractParts} from './xml/common.js';
 import {pubmedSet} from './xml/pubmed.js';
+import {publicAddress, distinctArticles} from './readiness-facts.js';
 
 const DAY = 86400000;
 const YEAR = 365.25 * DAY;
@@ -33,7 +34,7 @@ export function indexReadiness({journal, articles, notices = []}, {address = '',
 	const out = [];
 	const about = journal.about ?? {};
 	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
-	const published = articles.filter((a) => !retracted.has(a.submission_id));
+	const published = distinctArticles(articles.filter((a) => !retracted.has(a.submission_id))).articles;
 	const primary = published.filter((a) => PRIMARY.includes(kindOf(a).jats));
 	const lastYear = published.filter((a) => now.getTime() - new Date(a.published_at).getTime() <= YEAR);
 	const oldest = published.length ? Math.min(...published.map((a) => new Date(a.published_at).getTime())) : null;
@@ -65,7 +66,7 @@ export function indexReadiness({journal, articles, notices = []}, {address = '',
 	add('medline', before, 'must', null, 'Biomedical or life sciences scope',
 		'NLM looks at the subject matter of the last two years, mainly human health and medicine.');
 	add('medline', before, 'must', Boolean(about.scope?.trim()), 'Aims and scope stated', about.scope?.trim() ? 'Stated.' : 'Write them under “Journal and website”.');
-	add('medline', before, 'must', /^https:\/\//.test(address), 'Electronic publication with open access to the content',
+	add('medline', before, 'must', publicAddress(address), 'Electronic publication with open access to the content',
 		address ? 'Immediate full text without registration is what the published site gives.' : 'Enter the web address under “Journal and website”.');
 
 	const policy = 'What NLM reads in the policies';
@@ -115,7 +116,7 @@ export function indexReadiness({journal, articles, notices = []}, {address = '',
 	add('wos', triage, 'must', issnValid(journal.issn), 'ISSN', issnValid(journal.issn) ? `${journal.issn}, shown the same everywhere. Give print and electronic ISSNs where both exist.` : 'Enter a valid ISSN.');
 	add('wos', triage, 'must', Boolean(journal.name?.trim()), 'A distinct journal title', 'It must match the ISSN and be shown the same on every page.');
 	add('wos', triage, 'must', Boolean(about.publisher?.trim() && about.address?.trim()), 'Publisher with a physical address', 'A street address, not a P.O. box.');
-	add('wos', triage, 'must', /^https:\/\//.test(address), 'Journal URL and open access to content', address ? `${address}` : 'Enter the web address under “Journal and website”.');
+	add('wos', triage, 'must', publicAddress(address), 'Journal URL and open access to content', address ? `${address}` : 'Enter the web address under “Journal and website”.');
 	add('wos', triage, 'must', Boolean(adoptedOn(journal)), 'A peer review policy anyone can read', adoptedOn(journal) ? 'On the published Policies page.' : 'Adopt the policies.');
 	add('wos', triage, 'must', Boolean(journal.contact_email && about.address), 'Contact details for editorial and production roles', 'An e-mail address and the office address.');
 
@@ -183,7 +184,7 @@ function scopusReadiness({add, journal, about, board, missing, published, primar
 	add('scopus', minimum, 'you', null, 'Up to three handling editors, each with a link to a CV or institutional page', 'The suggestion form asks for them. Editors must be real, active and have agreed to be named.');
 
 	const site = 'What reviewers look at on the website';
-	add('scopus', site, 'must', has('scope') && /^https:\/\//.test(address), 'A dedicated, English-language home page with aims and scope', address ? 'The published site is its own address.' : 'Enter the web address under “Journal and website”.');
+	add('scopus', site, 'must', has('scope') && publicAddress(address), 'A dedicated, English-language home page with aims and scope', address ? 'The published site is its own address.' : 'Enter the web address under “Journal and website”.');
 	add('scopus', site, 'must', board.length > 0 && board.every((m) => m.affiliation), 'Editors and board named, with affiliations', `${plural(board.length, 'member')}.`);
 	add('scopus', site, 'must', has('guidelines'), 'Author guidelines', has('guidelines') ? 'Stated.' : 'Write them under “Journal and website”.');
 	add('scopus', site, 'must', has('fees') && has('access'), 'Open access terms and any costs', 'Say how readers get the full text, and what authors pay.');
@@ -212,7 +213,7 @@ function doajReadiness({add, every, journal, about, board, missing, published, p
 		`${plural(research.length, 'research, review, case or brief report')} in the past 12 months.`);
 	add('doaj', entry, 'must', age > 1 || primary.length >= 10, 'More than a year of publishing, or at least 10 open access research articles',
 		oldest === null ? 'Nothing published yet.' : `The first article is ${age.toFixed(1)} years old; ${plural(primary.length, 'research article')} so far.`);
-	add('doaj', entry, 'must', /^https:\/\//.test(address), 'Its own web address, with all full text free and immediate',
+	add('doaj', entry, 'must', publicAddress(address), 'Its own web address, with all full text free and immediate',
 		address ? 'The published site has no embargo or registration.' : 'Enter the web address under “Journal and website”.');
 	// Endogeny: papers by editors, board members or reviewers, at most 25% in the past year
 	const norm = (s) => String(s ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
