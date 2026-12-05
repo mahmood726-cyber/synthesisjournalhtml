@@ -80,6 +80,8 @@ export function headLinks(journal, article, title, address, escape) {
 	const publisher = one(String(journal.about?.publisher ?? '').split('\n')[0]);
 	const summary = one(article.abstract).slice(0, 300);
 	return meta('name', 'citation_abstract_html_url', address)
+		// All of the journal's articles are open access: the tag is present and empty, as the tag set defines it
+		+ '<meta name="citation_fulltext_world_readable" content="">\n'
 		+ (article.full_text ? meta('name', 'citation_fulltext_html_url', address) : '')
 		+ meta('name', 'citation_online_date', day(article.published_at).replaceAll('-', '/'))
 		+ meta('name', 'citation_publisher', publisher)

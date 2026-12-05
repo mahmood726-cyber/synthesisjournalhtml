@@ -70,3 +70,14 @@ test('no page carries more than one paper, and preprints carry no journal tags',
 		if (name.startsWith('preprints/') && name.endsWith('index.html')) assert.equal(tags(text(name), 'citation_journal_title').length, 0, name);
 	}
 });
+
+test('the sitemap lists every article’s PDF with its own date, and the pages say their full text is free', () => {
+	const sitemap = text('sitemap.xml');
+	for (const page of articlePages) {
+		const pdf = `${BASE}${page.replace(/index\.html$/, '')}article.pdf`;
+		assert.ok(sitemap.includes(`<loc>${pdf}</loc>`), `${pdf} is in the sitemap`);
+		const at = sitemap.indexOf(`<loc>${pdf}</loc>`);
+		assert.match(sitemap.slice(at, at + 220), /^<loc>[^<]+<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod>/, `${pdf} has a date`);
+		assert.match(text(page), /<meta name="citation_fulltext_world_readable" content="">/);
+	}
+});

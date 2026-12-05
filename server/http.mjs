@@ -552,6 +552,10 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			if (!hosts.has(request.headers.host)) return json(421, {message: 'unknown address'});
 			const url = new URL(request.url, home);
 			// The harvesting protocol allows a form to be posted as well as a GET
+			if (url.pathname === '/robots.txt') {
+				return send(200, 'text/plain; charset=utf-8', `User-agent: *\nAllow: /journal/\nDisallow: /api/\nSitemap: ${home}journal/sitemap.xml\n`);
+			}
+			if (url.pathname === '/sitemap.xml') return send(301, 'text/plain', '', {Location: '/journal/sitemap.xml'});
 			if (url.pathname === '/oai') {
 				let parameters = url.searchParams;
 				if (request.method === 'POST') {

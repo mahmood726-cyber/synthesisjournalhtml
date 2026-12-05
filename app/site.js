@@ -827,6 +827,12 @@ ${groups.filter((group) => policies.some((p) => p.group === group && p.text)).ma
 		urls.push(address);
 		if (when !== null) changed.set(address, iso(when));
 	}
+	for (const article of ordered) {
+		if (article.file_extension !== 'pdf') continue;
+		const pdf = `${articlePath(article)}article.pdf`;
+		urls.push(pdf);
+		changed.set(pdf, changed.get(articlePath(article)));
+	}
 	out.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `<url><loc>${escape(base + u)}</loc>${changed.has(u) ? `<lastmod>${changed.get(u)}</lastmod>` : ''}</url>`).join('\n')}
