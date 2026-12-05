@@ -91,3 +91,10 @@ test('the place a moved article went to has every escape undone and is written i
 	assert.equal(redirectOf(page('javascript:alert(1)')), null);
 	assert.equal(redirectOf(page('not a url')), null);
 });
+
+test('a collection date alone is not the date of publication', () => {
+	const xml = (type) => `<?xml version="1.0"?><article article-type="research-article"><front><article-meta><pub-date date-type="${type}" publication-format="electronic"><day>1</day><month>2</month><year>2026</year></pub-date></article-meta></front></article>`;
+	const says = (type) => pmcCheck(xml(type), {}).some((p) => /No publication date/.test(p.message));
+	assert.equal(says('pub'), false);
+	assert.equal(says('collection'), true);
+});

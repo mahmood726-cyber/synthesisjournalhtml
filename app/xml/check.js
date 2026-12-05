@@ -167,7 +167,8 @@ export function pmcCheck(xml, facts = {}) {
 		should(at(meta, 'contrib-group/aff').length || at(meta, 'aff').length, 'No affiliation is recorded.');
 	}
 
-	const published = at(meta, 'pub-date').find((d) => d.attributes['date-type']
+	// The date of publication itself: a collection date or a preprint date is not it
+	const published = at(meta, 'pub-date').find((d) => d.attributes['date-type'] === 'pub'
 		&& d.attributes['publication-format']);
 	must(published && ['year', 'month', 'day'].every((name) => has(published, name)), SAY.noDate);
 	must(has(meta, 'volume'), SAY.noVolume);

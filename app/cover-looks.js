@@ -50,11 +50,19 @@ function sized(text, width, sizes, wide, rows) {
 	return {size, lines: clip(text, Math.floor(width / (size * wide)), rows), wide};
 }
 
+/** The words a cover uses, in the language of the site it belongs to; the digits stay as they are */
+const WORDS = {
+	en: {vol: 'Vol.', no: 'No.', volume: 'Volume', issue: 'issue', Issue: 'Issue', Number: 'Number', cover: 'Cover', locale: 'en-GB'},
+	fr: {vol: 'Vol.', no: 'n°', volume: 'Volume', issue: 'numéro', Issue: 'Numéro', Number: 'Numéro', cover: 'Couverture', locale: 'fr-FR'},
+	pt: {vol: 'Vol.', no: 'n.º', volume: 'Volume', issue: 'número', Issue: 'Número', Number: 'Número', cover: 'Capa', locale: 'pt-PT'},
+	ar: {vol: 'المجلد', no: 'العدد', volume: 'المجلد', issue: 'العدد', Issue: 'العدد', Number: 'العدد', cover: 'غلاف', locale: 'ar-u-nu-latn'},
+};
+const wordsOf = (issue) => WORDS[issue.lang] ?? WORDS.en;
 const monthOf = (issue) => new Date(Math.max(...issue.articles.map((a) => new Date(a.published_at).getTime())))
-	.toLocaleDateString('en-GB', {month: 'long', year: 'numeric', timeZone: 'UTC'});
-const labelOf = (issue) => [issue.volume && `Volume ${issue.volume}`, issue.number && `issue ${issue.number}`]
+	.toLocaleDateString(wordsOf(issue).locale, {month: 'long', year: 'numeric', timeZone: 'UTC'});
+const labelOf = (issue) => [issue.volume && `${wordsOf(issue).volume} ${issue.volume}`, issue.number && `${wordsOf(issue).issue} ${issue.number}`]
 	.filter(Boolean).join(', ') || issue.title;
-const numbersOf = (issue) => [issue.volume && `Vol. ${issue.volume}`, issue.number && `No. ${issue.number}`]
+const numbersOf = (issue) => [issue.volume && `${wordsOf(issue).vol} ${issue.volume}`, issue.number && `${wordsOf(issue).no} ${issue.number}`]
 	.filter(Boolean).join('  ');
 /** Neighbouring issues get different arrangements */
 const turnOf = (issue) => (Number.parseInt(issue.volume, 10) || 0) * 12 + (Number.parseInt(issue.number, 10) || 0);
@@ -89,7 +97,7 @@ function pen(escape) {
 }
 
 const frame = (kind, issue, escape, parts) => `<svg class="cover art lc-${kind}" viewBox="0 0 300 400" role="img" aria-label="${
-	escape(`Cover: ${labelOf(issue)}, ${monthOf(issue)}`)}">
+	escape(`${wordsOf(issue).cover}: ${labelOf(issue)}, ${monthOf(issue)}`)}">
 ${parts.filter(Boolean).join('\n')}
 <rect width="4" height="400" fill="#000" opacity=".1"/>
 </svg>`;
@@ -108,9 +116,9 @@ function weekly(journal, issue, escape, [deep]) {
 	y += 11;
 	parts.push(box(20, y, 260, 2.4, ink), box(20, y + 4.6, 260, 0.7, ink));
 	y += 18;
-	if (issue.volume) parts.push(text('c-folio', 20, y, 10.4, ink, `Vol. ${issue.volume}`));
+	if (issue.volume) parts.push(text('c-folio', 20, y, 10.4, ink, `${wordsOf(issue).vol} ${issue.volume}`));
 	parts.push(text('c-folio', 150, y, 10.4, ink, monthOf(issue), {anchor: 'middle'}));
-	if (issue.number) parts.push(text('c-folio', 280, y, 10.4, ink, `No. ${issue.number}`, {anchor: 'end'}));
+	if (issue.number) parts.push(text('c-folio', 280, y, 10.4, ink, `${wordsOf(issue).no} ${issue.number}`, {anchor: 'end'}));
 	y += 7;
 	parts.push(box(20, y, 260, 0.7, ink));
 	y += 5;
@@ -391,7 +399,7 @@ function magazine(journal, issue, escape) {
 	return frame('magazine', issue, escape, parts);
 }
 
-const COVERS = {weekly, blocks, summary, magazine, ...moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn}),
+const COVERS = {weekly, blocks, summary, magazine, ...moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn, wordsOf}),
 	...medicalCovers({pen, sized, frame, monthOf, numbersOf}, SPECS)};
 
 /**
@@ -399,7 +407,8 @@ const COVERS = {weekly, blocks, summary, magazine, ...moreCovers({pen, sized, fr
  * @param {string[]} colours  the journal's colour: deep, bright and tint
  * @param {(value: string) => string} escape  makes text safe to place in the page
  */
-export const lookCover = (look, journal, issue, escape, colours) => COVERS[look](journal, issue, escape, colours);
+export const lookCover = (look, journal, issue, escape, colours) => COVERS[look](journal,
+	{...issue, lang: journal.about?.site_language ?? 'en'}, escape, colours);
 
 /**
  * A picture to stand beside one article, drawn from shapes

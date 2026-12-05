@@ -56,3 +56,17 @@ test('a cover is drawn whatever the issue holds, with the name of the journal on
 		}
 	}
 });
+
+test('a cover speaks the language of its site: the words and the month, never English on a French or Arabic site', () => {
+	const asked = (code, id) => lookCover(id, {...journal, about: {site_language: code}}, issue, escape, COLOURS.teal.light);
+	for (const id of ['ledger', 'rail', 'lecture', 'casenotes', 'bedside', 'weekly']) {
+		const fr = asked('fr', id);
+		assert.doesNotMatch(fr, /March|[Ii]ssue 1|>No\. |Cover:/, `${id} fr`);
+		assert.match(fr, /mars 2026|Couverture/, `${id} fr`);
+		const ar = asked('ar', id);
+		assert.doesNotMatch(ar, /March|>Volume|>Issue|>Number|Cover:/, `${id} ar`);
+		assert.match(ar, /غلاف/, `${id} ar`);
+	}
+	assert.match(asked('en', 'rail'), /Cover: Volume 2, issue 1, March 2026/);
+	assert.match(asked('pt', 'stream'), /Capa: Volume 2, número 1, março de 2026/);
+});

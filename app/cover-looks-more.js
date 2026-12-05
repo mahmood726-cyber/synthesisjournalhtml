@@ -10,7 +10,7 @@ const n = (value) => Math.round(value * 10) / 10;
  * @param {object} kit  the helpers of cover-looks.js: pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
  * @returns {Record<string, (journal: object, issue: object, escape: Function, colours: string[]) => string>}
  */
-export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn}) {
+export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn, wordsOf}) {
 	const seed = (journal, issue, kind) => random(`${journal.name} ${numbersOf(issue)} ${kind}`);
 	const heading = (text, journal, x, y, width, sizes, wide, rows, fill, {anchor = 'start', kind = 'c-name', gap = 1.05} = {}) => {
 		const name = sized(journal.name, width, sizes, wide, rows);
@@ -58,8 +58,8 @@ export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
 		const number = String(issue.number || issue.volume || '').slice(0, 3);
 		if (number) parts.push(text('c-num', 104, 190, number.length > 1 ? 120 : 160, deep, number, {width: 176, wide: 0.6}));
 		parts.push(box(104, 214, 172, 3, ink));
-		if (issue.volume) parts.push(text('c-meta', 104, 242, 15, ink, `Volume ${issue.volume}`));
-		if (issue.number) parts.push(text('c-meta', 104, 264, 15, ink, `Issue ${issue.number}`));
+		if (issue.volume) parts.push(text('c-meta', 104, 242, 15, ink, `${wordsOf(issue).volume} ${issue.volume}`));
+		if (issue.number) parts.push(text('c-meta', 104, 264, 15, ink, `${wordsOf(issue).Issue} ${issue.number}`));
 		parts.push(text('c-meta', 104, 372, 13, ink, monthOf(issue), {width: 176}));
 		return frame('rail', issue, escape, parts);
 	}
@@ -152,8 +152,8 @@ export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
 		parts.push(...out);
 		const y = Math.max(end + 24, 190);
 		parts.push(box(120, y, 60, 1, ink), `<polygon points="150,${n(y - 7)} 157,${n(y + 0.5)} 150,${n(y + 8)} 143,${n(y + 0.5)}" fill="${deep}"/>`);
-		if (issue.volume) parts.push(text('c-folio', 150, y + 36, 14, ink, `Volume ${issue.volume}`, {anchor: 'middle'}));
-		if (issue.number) parts.push(text('c-folio', 150, y + 56, 14, ink, `Number ${issue.number}`, {anchor: 'middle'}));
+		if (issue.volume) parts.push(text('c-folio', 150, y + 36, 14, ink, `${wordsOf(issue).volume} ${issue.volume}`, {anchor: 'middle'}));
+		if (issue.number) parts.push(text('c-folio', 150, y + 56, 14, ink, `${wordsOf(issue).Number} ${issue.number}`, {anchor: 'middle'}));
 		parts.push(text('c-folio', 150, 350, 13, ink, monthOf(issue), {anchor: 'middle', width: 220}));
 		return frame('lecture', issue, escape, parts);
 	}
