@@ -6,6 +6,8 @@ import {picture} from './cover-looks.js';
 import {random} from './cover-art.js';
 import {lookCss} from './look-styles.js';
 import {FIGURE_FILE} from './fulltext/model.js';
+import {SPEC_BY_ID} from './look-specs.js';
+import {ORDERS} from './look-kit.js';
 
 // The labels of a structured abstract whose first sentence a list may show
 const SHOWN = [/^(Objectives?|Aims?|Purpose)[.:]\s*/i, /^(Results?|Findings)[.:]\s*/i, /^(Conclusions?|Interpretation)[.:]\s*/i];
@@ -74,6 +76,14 @@ export function siteLook(journal, {escape, voice: v, folio}) {
 	/** One article in a list, its pieces in the order this look reads them */
 	function entry(item) {
 		const {article, title, by, summary, meta} = item;
+		// A look made of parts says in which order its entry reads
+		const spec = SPEC_BY_ID[id];
+		if (spec) {
+			const pages = article.first_page ? `<p class="at-page">${say('pages', {pages: v.range(`${escape(article.first_page)}${
+				article.last_page ? `–${escape(article.last_page)}` : ''}`)})}</p>` : '';
+			const pieces = {title, by, summary, meta, pages, thumb: thumb(item)};
+			return ORDERS[spec.list].map((piece) => pieces[piece]);
+		}
 		if (id === 'weekly') {
 			const pages = article.first_page ? `<p class="at-page">${say('pages', {pages: v.range(`${escape(article.first_page)}${
 				article.last_page ? `–${escape(article.last_page)}` : ''}`)})}</p>` : '';

@@ -4,6 +4,8 @@
 // pictures decorate and claim nothing about the articles.
 import {PALETTES, random} from './cover-art.js';
 import {moreCovers, MORE_COVER_CSS} from './cover-looks-more.js';
+import {medicalCovers, medicalCoverCss} from './cover-looks-medical.js';
+import {SPECS} from './look-specs.js';
 
 const n = (value) => Math.round(value * 10) / 10;
 
@@ -389,7 +391,8 @@ function magazine(journal, issue, escape) {
 	return frame('magazine', issue, escape, parts);
 }
 
-const COVERS = {weekly, blocks, summary, magazine, ...moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn})};
+const COVERS = {weekly, blocks, summary, magazine, ...moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn}),
+	...medicalCovers({pen, sized, frame, monthOf, numbersOf}, SPECS)};
 
 /**
  * One issue's cover in a look's own manner
@@ -415,7 +418,7 @@ const HEAVY = 'Bahnschrift,"Avenir Next Condensed","Roboto Condensed","Franklin 
 const PLAIN = '"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Roboto,Arial,sans-serif';
 
 /** How the looks' covers are lettered, on the website and in the app */
-export const LOOK_COVER_CSS = `${MORE_COVER_CSS}.cover:is(.lc-weekly,.lc-blocks,.lc-summary,.lc-magazine){border-radius:1px}
+export const LOOK_COVER_CSS = `${MORE_COVER_CSS}${medicalCoverCss(SPECS)}.cover:is(.lc-weekly,.lc-blocks,.lc-summary,.lc-magazine){border-radius:1px}
 .lc-weekly{font-family:${SERIF}}.lc-weekly .c-name{font-weight:600}.lc-weekly .c-folio,.lc-weekly .c-who{font-style:italic}
 .lc-weekly .c-kind{font-weight:700;font-style:italic}.lc-weekly .c-page{font-weight:700}
 .lc-blocks{font-family:${HEAVY}}.lc-blocks :is(.c-name,.c-line){font-weight:700;font-stretch:semi-condensed}.lc-blocks :is(.c-meta,.c-also){font-weight:600;font-stretch:semi-condensed}

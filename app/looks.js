@@ -2,6 +2,7 @@
 // nameplate, the layout of the pages, the type and the drawn covers; the colour
 // stays a setting of its own, and each look only suggests one. The journal keeps
 // the choice as about.look; with none, the website is the standard one.
+import {SPEC_LOOKS} from './look-specs.js';
 
 export const LOOKS = {
 	weekly: {name: 'Serif weekly', colour: 'crimson',
@@ -28,6 +29,7 @@ export const LOOKS = {
 		words: 'A centred title page and one column the width of a spoken sentence, set large in a book serif.'},
 	atlas: {name: 'Atlas', colour: 'ochre',
 		words: 'The menu laid out as a board of squares, and every entry with the people on the left and the title beside them.'},
+	...SPEC_LOOKS,
 };
 
 /** The chosen look's key, or '' for the standard website */

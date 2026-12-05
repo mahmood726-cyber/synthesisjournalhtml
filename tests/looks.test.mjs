@@ -95,7 +95,10 @@ describe('the choice of a look', () => {
 			assert.ok(name && words, id);
 			assert.ok(Object.hasOwn(COLOURS, colour), colour);
 		}
-		assert.equal(new Set(IDS.map((id) => LOOKS[id].colour)).size, IDS.length);
+		// The colour is a setting of its own and a look only suggests one: the suggestions are spread, not unique
+		const used = IDS.map((id) => LOOKS[id].colour);
+		assert.ok(new Set(used).size >= 9, 'the suggestions use at least nine colours');
+		for (const colour of new Set(used)) assert.ok(used.filter((c) => c === colour).length <= 5, colour);
 		assert.ok(COVERS.look);
 	});
 

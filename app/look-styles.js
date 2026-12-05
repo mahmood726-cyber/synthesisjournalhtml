@@ -6,6 +6,8 @@
 // Nothing is loaded from elsewhere: every face named here is one a computer has.
 import {LOOK_COVER_CSS} from './cover-looks.js';
 import {MORE_STYLES} from './look-styles-more.js';
+import {composeCss} from './look-kit.js';
+import {SPECS} from './look-specs.js';
 
 /** The tokens of one look: [paper, ink, soft, rule] for light and for dark screens */
 const tokens = ([paper, ink, soft, rule], [darkPaper, darkInk, darkSoft, darkRule], faces) => `
@@ -406,7 +408,7 @@ h2{font-size:1.75rem;color:var(--ink)}
 @media (max-width:40rem){.current,.issue-head{grid-template-columns:minmax(0,1fr)}}
 `;
 
-const STYLES = {weekly: WEEKLY, blocks: BLOCKS, summary: SUMMARY, magazine: MAGAZINE, ...MORE_STYLES};
+const STYLES = {weekly: WEEKLY, blocks: BLOCKS, summary: SUMMARY, magazine: MAGAZINE, ...MORE_STYLES, ...Object.fromEntries(SPECS.map((spec) => [spec.id, composeCss(spec)]))};
 
 // On a narrow screen the covers of the front and issue pages stand in the middle
 const NARROW = `

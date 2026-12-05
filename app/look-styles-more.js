@@ -75,6 +75,7 @@ h2{color:var(--ink)}
   .look-rail .top nav{flex-direction:column;flex-wrap:nowrap;gap:0;width:100%;font-size:.98rem}
   .look-rail .top nav a{padding:.6rem 0;border-block-end:1px solid rgb(255 255 255 / .18);box-shadow:none}
   .look-rail .top nav a[aria-current]{font-weight:700;text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em}
+  .look-rail .front-grid{grid-template-columns:minmax(0,1fr) 15rem}
 }
 .list li{padding:1.1rem 0 1.1rem 1.4rem;border-block-end:0;border-inline-start:3px solid var(--rule);margin-block-end:.4rem}
 .list li:hover,.list li:focus-within{border-inline-start-color:var(--deep)}
