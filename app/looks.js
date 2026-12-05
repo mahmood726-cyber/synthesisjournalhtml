@@ -12,6 +12,22 @@ export const LOOKS = {
 		words: 'A solid bar across the top, plain headlines, the main results under each title and a quiet article page.'},
 	magazine: {name: 'Picture magazine', colour: 'blue',
 		words: 'A black and white masthead, large covers and every article shown with a picture.'},
+	ledger: {name: 'Ledger', colour: 'green',
+		words: 'A small nameplate over a double rule, and the contents set as the rows of a table with the pages in their own column.'},
+	rail: {name: 'Side rail', colour: 'teal',
+		words: 'The nameplate and menu stand in a column of deep colour at the side while the text is read.'},
+	poster: {name: 'Poster', colour: 'rust',
+		words: 'A nameplate too large to miss, black headlines in a heavy condensed face and one hard stripe of colour.'},
+	notebook: {name: 'Notebook', colour: 'indigo',
+		words: 'Squared paper behind the text, labels in a typewriter face and a thick tab on the edge of every entry.'},
+	stream: {name: 'Timeline', colour: 'burgundy',
+		words: 'A quiet centred nameplate, a menu of pills and the articles set down a line of dates, each beside its day.'},
+	digest: {name: 'Digest', colour: 'slate',
+		words: 'A slim bar and close-set columns of short entries, for a journal with a great many articles.'},
+	lecture: {name: 'Lecture', colour: 'olive',
+		words: 'A centred title page and one column the width of a spoken sentence, set large in a book serif.'},
+	atlas: {name: 'Atlas', colour: 'ochre',
+		words: 'The menu laid out as a board of squares, and every entry with the people on the left and the title beside them.'},
 };
 
 /** The chosen look's key, or '' for the standard website */

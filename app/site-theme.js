@@ -16,6 +16,9 @@ export const COLOURS = {
 	crimson: {name: 'Crimson', light: ['#97102a', '#c4223d', '#f8f1ec'], dark: ['#ff9dab', '#ef6479', '#2b1c1d', '#6a0f21']},
 	plum: {name: 'Plum', light: ['#4d1f6b', '#8b47ad', '#f5f1f8'], dark: ['#d3aeea', '#b384d4', '#241c2c', '#38174f']},
 	blue: {name: 'Blue', light: ['#0a548a', '#1478b8', '#eef5fa'], dark: ['#8fc8f0', '#58a8e2', '#16222c', '#093a5e']},
+	olive: {name: 'Olive', light: ['#4a5512', '#7a8a1f', '#f4f6ea'], dark: ['#c9d97a', '#a9bf3f', '#222812', '#3a4510']},
+	slate: {name: 'Slate', light: ['#34475a', '#5f7a93', '#eff2f5'], dark: ['#b4c6d8', '#8fa9c2', '#1b2229', '#2a3a4a']},
+	ochre: {name: 'Ochre', light: ['#7a4f00', '#b57a0c', '#faf4e8'], dark: ['#f0c778', '#dba33a', '#2a2113', '#583a00']},
 };
 
 export const colourOf = (journal) => (Object.hasOwn(COLOURS, journal.about?.colour ?? '')

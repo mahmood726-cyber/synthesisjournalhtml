@@ -79,6 +79,15 @@ export function siteLook(journal, {escape, voice: v, folio}) {
 				article.last_page ? `–${escape(article.last_page)}` : ''}`)})}</p>` : '';
 			return [title, by, summary, meta, pages];
 		}
+		if (id === 'ledger') {
+			const pages = article.first_page ? `<p class="at-page">${say('pages', {pages: v.range(`${escape(article.first_page)}${
+				article.last_page ? `–${escape(article.last_page)}` : ''}`)})}</p>` : '';
+			return [pages, title, by, summary, meta];
+		}
+		if (id === 'stream' || id === 'notebook') return [meta, title, by, summary];
+		if (id === 'atlas') return [by, title, summary, meta];
+		if (id === 'poster' || id === 'digest' || id === 'rail') return [title, by, summary, meta];
+		if (id === 'lecture') return [title, summary, by, meta];
 		if (id === 'blocks') return [title, summary, by, meta];
 		if (id === 'magazine') return [thumb(item), title, summary, by, meta];
 		// Nor are the results of a retracted article set apart under its title
