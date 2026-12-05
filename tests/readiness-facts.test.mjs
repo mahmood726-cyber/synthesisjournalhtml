@@ -66,3 +66,16 @@ test('an empty full-text shell is not full text', () => {
 	const shell = Array.from({length: 3}, (_, i) => ({...art, submission_id: `s${i}`, title: `Shell ${i}`, full_text: {version: 1, sections: []}}));
 	assert.equal(find(readiness({journal: data.journal, articles: shell}, {address: 'https://real-journal.org/'}), 'Full text held').met, false);
 });
+
+test('the readiness page states what PMC and NLM say of their own evaluation, and claims no result', () => {
+	const data = sample();
+	const you = readiness(data, {address: 'https://real-journal.org/'}).filter((i) => i.level === 'you');
+	const technical = you.find((i) => i.title === 'Technical sample');
+	assert.match(technical.detail, /three rounds/);
+	assert.match(technical.detail, /version of record/);
+	assert.match(you.find((i) => i.title === 'A PubMed Central agreement').detail, /Full Participation.*NIH Portfolio.*Selective Deposit/);
+	const first = indexReadiness(data, {address: 'https://real-journal.org/'}).find((i) => i.title === 'No systematic concern at the first screening');
+	assert.equal(first.met, null);
+	assert.match(first.detail, /authorship/);
+	assert.ok(you.every((i) => i.met === null), 'nothing a person must judge is reported as met');
+});

@@ -41,7 +41,7 @@ export async function readinessPage(ctx) {
 					? 'status status-revisions_requested' : 'status'},
 				i.met ? 'Met' : i.met === false ? `${MARK[i.level]}: not met` : 'Check yourself'))))]),
 		h('h2', {}, 'MEDLINE'),
-		h('p', {class: 'muted prose'}, `${tally(more.filter((i) => i.index === 'medline'))} requirements that can be checked here are met. From the National Library of Medicine’s pages on how to apply, its policies and its selection criteria. NLM reads about two years of articles and decides for itself; it also needs the PubMed Central checks above.`),
+		h('p', {class: 'muted prose'}, `${tally(more.filter((i) => i.index === 'medline'))} requirements that can be checked here are met. From the National Library of Medicine’s pages on how to apply, its policies and its selection criteria. NLM reads about two years of articles and decides for itself; it also needs the PubMed Central checks above. Selection is narrow: NLM’s own table (read 5 December 2026) shows 225 journals evaluated in fiscal 2026 and 16 passing its scientific quality review, 145 and 11 in 2025, and 269 and 37 in 2024.`),
 		section(more.filter((i) => i.index === 'medline')),
 		h('h2', {}, 'Web of Science'),
 		h('p', {class: 'muted prose'}, `${tally(more.filter((i) => i.index === 'wos'))} requirements that can be checked here are met. From Clarivate’s 24 quality criteria for the Core Collection. New journals are judged on those alone, and enter the Emerging Sources Citation Index.`),

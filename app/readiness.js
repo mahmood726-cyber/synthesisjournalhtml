@@ -100,7 +100,8 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 		['Scientific and editorial quality', 'Two reviewers read about two years of articles.'],
 		['Figures at print resolution', 'TIFF or EPS originals, not screen images.'],
 		['A kept schedule', 'Publish when you said you would.'],
-		['Technical sample', 'PubMed Central asks for about 25 recent articles as XML packages, and checks them.'],
+		['Technical sample', 'PubMed Central asks for about 25 recent articles as XML packages and checks that each one’s rendered form is an accurate, error-free representation of the version of record. After three rounds of evaluation without every reported error put right, the application is rejected.'],
+		['A PubMed Central agreement', 'Full Participation (every article, and NLM’s scientific and technical quality standards), NIH Portfolio (only for a journal already indexed in MEDLINE) or Selective Deposit. Choose which one you are applying for.'],
 		['Technical Evaluation Checklist', 'PubMed Central sends it, and it must be returned before PubMed Central starts any work.'],
 		['Participation Agreement and banner', 'Needed for pre-production: the signed agreement, and a banner image of 75 by 500 pixels (PNG or JPEG).'],
 	]) add(group4, 'you', null, title, detail);

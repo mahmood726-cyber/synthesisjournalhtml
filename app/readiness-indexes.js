@@ -96,6 +96,7 @@ export function indexReadiness({journal, articles, notices = []}, {address = '',
 		'Write the country last, after a comma; it is then marked up for PubMed Central and Web of Science.');
 	every('medline', content, 'should', 'Full text held', hasFullText, 'Needed for the XML, and for the figures and tables NLM judges.');
 	add('medline', content, 'you', null, 'Reporting guidelines followed', 'CONSORT, PRISMA, CARE, ARRIVE, SPIRIT and others, as they apply. Reviewers compare the articles with them.');
+	add('medline', content, 'you', null, 'No systematic concern at the first screening', 'NLM rejects a journal without further review if there are systematic concerns with scientific rigor, editorial quality (including the writing and the quality of figures and tables), editorial policies, authorship, or the enforcement of the ethics policy.');
 	add('medline', content, 'you', null, 'Scientific and editorial quality', 'At least two outside consultants read about two years of articles. Figures, tables and writing count.');
 
 	const technical = 'PubMed data';
