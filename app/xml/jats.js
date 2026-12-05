@@ -3,7 +3,7 @@
 // article of its own. Built from the public record only: what is missing is
 // left out and listed in `problems`.
 import {escape, tidy, element, holding, dateParts, paragraphsOf, abstractParts, keywordsOf, authorsOf,
-	nameParts, doiOf, orcidOf, issnOf, publisherOf, kindOf, licenceOf, packageName, SAY} from './common.js';
+	nameParts, doiOf, orcidOf, orcidValid, issnOf, issnValid, publisherOf, kindOf, licenceOf, packageName, SAY} from './common.js';
 import {affiliationXml} from './affiliation.js';
 import {mathMarkup} from '../fulltext/math.js';
 import {rolesOf, creditAddress, CREDIT_VOCABULARY, trialAddress} from '../statements.js';
@@ -30,6 +30,7 @@ function journalMeta(journal, say) {
 	if (!tidy(journal.slug)) say(SAY.noJournalId);
 	if (!tidy(journal.name)) say(SAY.noJournalName);
 	if (!issnOf(journal.issn)) say(SAY.noIssn);
+	else if (!issnValid(journal.issn)) say(`The ISSN ${journal.issn} has a wrong check digit, so it cannot be a registered ISSN.`);
 	if (!name) say(SAY.noPublisher);
 	return block('journal-meta', [
 		holding('journal-id', journal.slug, {'journal-id-type': 'publisher-id'}),
@@ -481,6 +482,38 @@ export const figuresOf = (fullText) => (fullText?.sections ?? [])
  *   image file that will be sent with it
  * @returns {{xml: string, problems: string[]}}
  */
+/** Mistakes in what is recorded that an indexer's reviewer would notice at once */
+function recordChecks(article, say, now = new Date()) {
+	const when = (value) => { const d = dateParts(value); return d ? d.iso : null; };
+	const [received, accepted, published] = [article.received_on, article.accepted_on, article.published_at].map(when);
+	const today = now.toISOString().slice(0, 10);
+	if (received && accepted && received > accepted) say(`The article is recorded as received (${received}) after it was accepted (${accepted}).`);
+	if (accepted && published && accepted > published) say(`The article is recorded as accepted (${accepted}) after it was published (${published}).`);
+	if (received && published && received > published) say(`The article is recorded as received (${received}) after it was published (${published}).`);
+	for (const [name, date] of [['received', received], ['accepted', accepted], ['published', published]]) {
+		if (date && date > today) say(`The date this article was ${name} (${date}) is in the future.`);
+	}
+	const first = /^[0-9]+$/.test(tidy(article.first_page)) ? Number(article.first_page) : null;
+	const last = /^[0-9]+$/.test(tidy(article.last_page)) ? Number(article.last_page) : null;
+	if (first !== null && last !== null && first > last) say(`The first page (${first}) comes after the last page (${last}).`);
+	const seen = new Set();
+	const names = new Set();
+	for (const a of authorsOf(article)) {
+		const orcid = tidy(a?.orcid);
+		if (orcid && !orcidOf(orcid)) say(`The ORCID iD of ${tidy(a.name)} is not written as 0000-0000-0000-0000.`);
+		else if (orcid && !orcidValid(orcid)) say(`The ORCID iD ${orcid} of ${tidy(a.name)} has a wrong check digit.`);
+		if (orcid) {
+			if (seen.has(orcid)) say(`The ORCID iD ${orcid} is given for more than one author.`);
+			seen.add(orcid);
+		}
+		const key = tidy(a?.name).toLowerCase();
+		if (key) {
+			if (names.has(key)) say(`${tidy(a.name)} is listed as an author more than once.`);
+			names.add(key);
+		}
+	}
+}
+
 export function jatsArticle({journal, article, fullText = article.full_text, notices = [], graphics = new Map()}) {
 	const problems = new Set();
 	const say = (message) => problems.add(message);
@@ -490,7 +523,8 @@ export function jatsArticle({journal, article, fullText = article.full_text, not
 	if (!tidy(article.section)) say(SAY.noHeading);
 	else if (!kind.known) say(SAY.unknownKind);
 	if (!tidy(article.title)) say(SAY.noTitle);
-	if (!doiOf(article.doi)) say(SAY.noDoi);
+	if (!doiOf(article.doi)) say(tidy(article.doi) ? SAY.badDoi : SAY.noDoi);
+	recordChecks(article, say);
 	if (!dateParts(article.received_on)) say(SAY.noReceived);
 	if (!dateParts(article.accepted_on)) say(SAY.noAccepted);
 	const keywords = keywordsOf(article);

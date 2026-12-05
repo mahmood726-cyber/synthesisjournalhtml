@@ -20,7 +20,7 @@ export const escapeText = (value) => String(value ?? '')
 	.replace(/[^\t\n\r -\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '')
 	.replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;'})[c]);
 
-export const doiAddress = (doi) => `https://doi.org/${encodeURIComponent(doi).replaceAll('%2F', '/')}`;
+export const doiAddress = (doi) => `https://doi.org/${encodeURIComponent(String(doi).toWellFormed()).replaceAll('%2F', '/')}`;
 
 const stopped = (label) => (/[.:!?]$/.test(label) ? label : `${label}.`);
 

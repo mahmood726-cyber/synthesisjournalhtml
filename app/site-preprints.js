@@ -116,7 +116,7 @@ export function preprintSite({journal, preprints = [], preprintVersions = [], pr
 			+ (version.file_path ? meta('citation_pdf_url', `${address}preprint.pdf`) : '')
 			+ meta('dc.type', 'Preprint')
 			+ `<link rel="type" href="${PREPRINT_TYPE}">\n`
-			+ (version.doi ? `<link rel="cite-as" href="${escape(`https://doi.org/${encodeURI(version.doi)}`)}">\n` : '')
+			+ (version.doi ? `<link rel="cite-as" href="${escape(`https://doi.org/${encodeURI(String(version.doi).toWellFormed())}`)}">\n` : '')
 			+ (licence ? `<link rel="license" href="${escape(licence)}">\n` : '')
 			+ meta('description', `${v.words.t('ppNoticeTitle')}. ${p.withdrawn_at ? v.words.t('ppWithdrawn')
 				: version.abstract.replace(/\s+/g, ' ').trim().slice(0, 250)}`)

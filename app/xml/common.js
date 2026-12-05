@@ -102,6 +102,15 @@ export const doiOf = (value) => {
 	return /^10\.\d{4,9}\/[!-~]+$/.test(doi) ? doi : null;
 };
 export const orcidOf = (value) => (/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(value ?? '') ? value : null);
+/** Whether the last character of an ORCID iD is the right one for the other fifteen (ISO 7064 mod 11-2) */
+export function orcidValid(value) {
+	if (!orcidOf(value)) return false;
+	const digits = value.replaceAll('-', '');
+	let total = 0;
+	for (const d of digits.slice(0, 15)) total = (total + Number(d)) * 2;
+	const check = (12 - (total % 11)) % 11;
+	return digits[15] === (check === 10 ? 'X' : String(check));
+}
 export const issnOf = (value) => (/^\d{4}-\d{3}[\dX]$/.test(value ?? '') ? value : null);
 /** Whether the last character is the right one for the first seven (modulus 11) */
 export function issnValid(value) {
@@ -226,6 +235,7 @@ export const SAY = {
 	noLicenceAddress: 'The licence has no web address that can be told from what is recorded.',
 	noLicenceVersion: 'The licence does not say which version it is, so no web address is given for it.',
 	noDoi: 'No DOI is recorded.',
+	badDoi: 'The DOI is not written as 10.xxxx/suffix: it must have no "doi:" or web address before it and no spaces.',
 	noReceived: 'No date of receipt is recorded.',
 	noAccepted: 'No date of acceptance is recorded.',
 	noAbstract: 'There is no abstract.',

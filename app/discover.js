@@ -22,7 +22,7 @@ export function licenceAddress(licence) {
 	return /^CC0(?:[ -]1\.0)?$/i.test(words) ? 'https://spdx.org/licenses/CC0-1.0' : '';
 }
 
-const doiAddress = (article) => (article.doi ? `https://doi.org/${encodeURI(article.doi)}` : '');
+const doiAddress = (article) => (article.doi ? `https://doi.org/${encodeURI(String(article.doi).toWellFormed())}` : '');
 const orcidAddress = (author) => (author.orcid ? `https://orcid.org/${author.orcid}` : '');
 
 /** schema.org's description of the article, for search engines */

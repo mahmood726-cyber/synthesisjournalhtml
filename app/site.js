@@ -361,7 +361,7 @@ ${terms(journal, article, v)}
 ${place.preprint}
 ${where || article.doi ? `<p class="meta where">${where ? `${where}. ` : ''}${article.doi ? `<a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}</p>` : ''}
 <p class="print-id" dir="auto">${v.wrote(journal.name)}. ${article.doi ? `https://doi.org/${escape(article.doi)}. ` : ''}${escape(base + articlePath(article))}</p>`;
-	const actions = `<p class="actions">${file ? `<a class="button" href="${file}">${v.say('downloadArticle', {type: escape(article.file_extension.toUpperCase())})}</a>` : ''}${hasEpub(article) ? `<a href="article.epub">${v.say('downloadEpub')}</a>` : ''}<a href="#cite">${v.say('citeThis')}</a><a href="citation.ris">${v.say('downloadCitation')}</a><a href="citation.bib">BibTeX</a></p>`;
+	const actions = `<p class="actions">${file ? `<a class="button" href="${escape(file)}">${v.say('downloadArticle', {type: escape(article.file_extension.toUpperCase())})}</a>` : ''}${hasEpub(article) ? `<a href="article.epub">${v.say('downloadEpub')}</a>` : ''}<a href="#cite">${v.say('citeThis')}</a><a href="citation.ris">${v.say('downloadCitation')}</a><a href="citation.bib">BibTeX</a></p>`;
 	const body = `<main id="content" class="article">
 <nav class="contents" aria-label="${v.say('inThisArticle')}"><ol>${contents.map(([id, label, marks]) => `<li><a href="#${escape(id)}">${isolated(label, marks)}</a></li>`).join('')}</ol></nav>
 <article>
@@ -526,7 +526,7 @@ function buildOne({journal, articles, notices, issues: notes = [], files, figure
 			title: `<h3${marks}><a href="${at}index.html">${retracted.has(a.submission_id) ? v.label(say('retractedPrefix'), marks) : ''}${escape(a.title)}</a></h3>`,
 			by: `<p class="by" dir="auto">${escape(shortList(a.authors))}</p>`,
 			summary: a.abstract ? `<p class="summary"${marks}>${escape(summary(a.abstract, a.title))}</p>` : '',
-			meta: `<p class="meta">${a.section ? `${v.wrote(a.section)}. ` : ''}${say('publishedOn', {date: v.date(a.published_at)})}${a.file_extension ? `<a href="${at}article.${a.file_extension}" aria-label="${say('fileOf', {type: escape(a.file_extension.toUpperCase()), title: escape(a.title)})}">${escape(a.file_extension.toUpperCase())}</a>` : ''}</p>`};
+			meta: `<p class="meta">${a.section ? `${v.wrote(a.section)}. ` : ''}${say('publishedOn', {date: v.date(a.published_at)})}${a.file_extension ? `<a href="${at}article.${escape(a.file_extension)}" aria-label="${say('fileOf', {type: escape(a.file_extension.toUpperCase()), title: escape(a.title)})}">${escape(a.file_extension.toUpperCase())}</a>` : ''}</p>`};
 	};
 	/**
 	 * The picture beside an article in a list: its first figure, cut to 16:9, for those among the first
