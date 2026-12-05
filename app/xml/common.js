@@ -25,7 +25,21 @@ export const holding = (name, value, attributes) =>
 /** {iso, year, month, day} of a recorded date, or null */
 export function dateParts(value) {
 	if (value === null || value === undefined || value === '') return null;
-	const date = new Date(value);
+	let date;
+	if (value instanceof Date) {
+		date = value;
+	} else if (typeof value === 'string') {
+		const day = /^(\d{4})-(\d\d)-(\d\d)(?:[T ].*)?$/.exec(value.trim());
+		if (!day) return null;
+		// 30 February is not rolled into March: it is not a date
+		const check = new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3])));
+		if (check.getUTCFullYear() !== Number(day[1]) || check.getUTCMonth() !== Number(day[2]) - 1 || check.getUTCDate() !== Number(day[3])) return null;
+		date = new Date(value);
+	} else if (typeof value === 'number' && Number.isFinite(value) && value > 1e11) {
+		date = new Date(value);
+	} else {
+		return null;
+	}
 	if (Number.isNaN(date.getTime())) return null;
 	const iso = date.toISOString().slice(0, 10);
 	const [year, month, day] = iso.split('-');

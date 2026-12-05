@@ -154,7 +154,7 @@ describe('the kinds of article, the labels of an abstract and the ISSN', () => {
 
 describe('what the readiness list counts', () => {
 	const make = (n, section = 'Original research', changes = {}) => Array.from({length: n}, (_, i) => ({submission_id: `a${section}${i}`,
-		title: `Article ${i}`, section, full_text: {sections: []}, file_extension: 'pdf', volume: '1', published_at: new Date('2025-01-01'),
+		title: `Article ${i}`, section, full_text: {sections: [{id: 's1', title: 'Methods', level: 1, blocks: [{type: 'paragraph', content: [{text: 'Words.'}]}]}]}, file_extension: 'pdf', volume: '1', published_at: new Date('2025-01-01'),
 		licence: 'CC BY 4.0', ...changes}));
 	const find = (list, title) => list.find((x) => x.title === title);
 

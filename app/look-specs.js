@@ -4,7 +4,7 @@
 
 const MAST_WORDS = {
 	bar: 'a small nameplate with the menu beside it', stack: 'a large nameplate over a ruled menu', centred: 'a centred title-page head',
-	banner: 'the journal’s colour as a banner', poster: 'a nameplate too large to miss', split: 'the name on one side and the issue and menu on the other',
+	banner: 'the journal’s colour as a banner', slab: 'a tall slab of colour with the menu in two columns', poster: 'a nameplate too large to miss', split: 'the name on one side and the issue and menu on the other',
 	tabs: 'the menu as folder tabs', ticker: 'a slim bar of colour', board: 'the menu as a board of squares', pills: 'a quiet name over a row of pills',
 	rail: 'the name and menu in a column at the left', 'rail-end': 'the name and menu in a column at the right',
 };
@@ -23,7 +23,7 @@ const MOTIF_WORDS = {
 /** [id, name, colour, hue, tint, faces, mast, list, head, rule, radius, cover gen, tone, place] */
 const ROWS = [
 	['casenotes', 'Case notes', 'green', 315, 0.14, 'charter', 'bar', 'rows', 'ruled', 'thin', '0', 'ecg', 'light', 'top'],
-	['wardround', 'Ward round', 'blue', 205, 0.15, 'candara', 'board', 'authors', 'plain', 'thin', '0', 'wayfinding', 'light', 'top'],
+	['wardround', 'Ward round', 'blue', 205, 0.15, 'candara', 'tabs', 'thumbs', 'plain', 'thin', '0', 'wayfinding', 'light', 'top'],
 	['lightbox', 'Light box', 'slate', 218, 0.08, 'segoe', 'ticker', 'columns', 'bar', 'thin', '.3rem', 'ecg', 'dark', 'band'],
 	['formulary', 'Formulary', 'ochre', 42, 0.16, 'garamond', 'stack', 'index', 'boxed', 'hair', '0', 'capsules', 'light', 'top'],
 	['pharmacopoeia', 'Pharmacopoeia', 'burgundy', 30, 0.22, 'palatino', 'centred', 'essay', 'ruled', 'double', '0', 'capsules', 'dark', 'centre'],
@@ -41,7 +41,7 @@ const ROWS = [
 	['prescription', 'Prescription', 'rust', 20, 0.12, 'verdana', 'tabs', 'index', 'boxed', 'dotted', '0', 'label', 'light', 'top'],
 	['dispensary', 'Dispensary', 'ochre', 18, 0.1, 'avenir', 'board', 'rows', 'bar', 'thick', '0', 'label', 'dark', 'band'],
 	['surveillance', 'Surveillance', 'crimson', 355, 0.14, 'segoe', 'banner', 'authors', 'ruled', 'thin', '0', 'heat', 'light', 'bottom'],
-	['outbreak', 'Outbreak', 'burgundy', 5, 0.12, 'condensed', 'rail', 'columns', 'tinted', 'thin', '.3rem', 'heat', 'dark', 'top'],
+	['outbreak', 'Outbreak', 'burgundy', 5, 0.12, 'condensed', 'slab', 'columns', 'tinted', 'thin', '.3rem', 'heat', 'dark', 'top'],
 	['anatomicalplate', 'Anatomical plate', 'rust', 25, 0.16, 'palatino', 'banner', 'essay', 'plain', 'double', '0', 'plate', 'light', 'centre'],
 	['dissection', 'Dissection', 'plum', 300, 0.12, 'slab', 'stack', 'thumbs', 'bar', 'thin', '.2rem', 'plate', 'dark', 'bottom'],
 	['spirometry', 'Spirometry', 'teal', 185, 0.16, 'cambria', 'pills', 'grid', 'ruled', 'thin', '.7rem', 'spiral', 'light', 'top'],

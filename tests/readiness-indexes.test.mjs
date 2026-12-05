@@ -15,7 +15,7 @@ const article = (n, extra = {}) => ({submission_id: `a${n}`, title: `Article ${n
 const find = (items, index, title) => items.find((i) => i.index === index && i.title.startsWith(title));
 
 test('forty primary articles over twelve months meet the MEDLINE counts, thirty-nine do not', () => {
-	const many = (n) => indexReadiness({journal, articles: Array.from({length: n}, (_, i) => article(i + 1, {published_at: new Date('2026-06-01')}))}, {now: NOW, address: 'https://j.example.org/'});
+	const many = (n) => indexReadiness({journal, articles: Array.from({length: n}, (_, i) => article(i + 1, {published_at: new Date('2026-06-01')}))}, {now: NOW, address: 'https://j.journal-site.org/'});
 	assert.equal(find(many(40), 'medline', 'At least 40').met, true);
 	assert.equal(find(many(39), 'medline', 'At least 40').met, false);
 	assert.equal(find(many(40), 'medline', 'Published for at least 12 months').met, false, 'the oldest is under a year old');
@@ -66,7 +66,7 @@ test('DOAJ: five research articles a year, history, and the 25% cap on board aut
 		board: ['Ada Example', 'B One', 'C Two', 'D Three', 'E Four'].map((n) => `${n} | Editor | University of Nowhere, Sample Town, Utopia`).join('\n')}};
 	const six = Array.from({length: 6}, (_, i) => article(i + 1, {published_at: new Date('2026-06-01'),
 		author_details: [{name: i < 2 ? 'Ada Example' : `Other Person${i}`, affiliation: 'X University, Town, Utopia', email: 'a@b.org'}]}));
-	const items = indexReadiness({journal: rich, articles: six}, {now: NOW, address: 'https://j.example.org/'});
+	const items = indexReadiness({journal: rich, articles: six}, {now: NOW, address: 'https://j.journal-site.org/'});
 	assert.equal(find(items, 'doaj', 'At least 5 research').met, true);
 	assert.equal(find(items, 'doaj', 'No more than 25%').met, false, '2 of 6 is a third');
 	assert.equal(find(items, 'doaj', 'An editorial board of at least 5').met, true);
@@ -86,7 +86,7 @@ test('DOAJ never accepts All rights reserved, and an empty journal is not told i
 test('Scopus: history, publication, and the countries of the board and authors are counted', () => {
 	const rich = {...journal, about: {...journal.about, review: 'Double anonymous.', guidelines: 'See page.', fees: 'None.', access: 'Open.',
 		board: 'Ada Example | Editor | University of Nowhere, Sample Town, Egypt\nB One | Editor | Univ, Town, France'}};
-	const items = indexReadiness({journal: rich, articles: [article(1, {published_at: new Date('2024-01-01')})]}, {now: NOW, address: 'https://j.example.org/'});
+	const items = indexReadiness({journal: rich, articles: [article(1, {published_at: new Date('2024-01-01')})]}, {now: NOW, address: 'https://j.journal-site.org/'});
 	assert.equal(find(items, 'scopus', 'A publication history').met, true);
 	assert.equal(find(items, 'scopus', 'Samples to send').met, false);
 	assert.match(find(items, 'scopus', 'Geographic diversity of editors').detail, /^2 countries/);

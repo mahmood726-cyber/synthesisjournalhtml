@@ -166,6 +166,8 @@ function place(record, say) {
 function permissions({licence, holder, statement, date}, say) {
 	const year = dateParts(date)?.year;
 	const written = tidy(statement) || (tidy(holder) && year ? `© ${year} ${tidy(holder)}` : '');
+	// A statement that names a year (a work first published earlier) keeps that year in copyright-year
+	const statedYear = tidy(statement) ? (/\b(?:1[89]|20)\d\d\b/.exec(tidy(statement)) ?? [''])[0] : '';
 	if (!written) say(SAY.noCopyright);
 	const found = licenceOf(licence);
 	if (!found.text) say(SAY.noLicence);
@@ -181,7 +183,7 @@ function permissions({licence, holder, statement, date}, say) {
 	}
 	return block('permissions', [
 		holding('copyright-statement', written),
-		written && year ? element('copyright-year', year) : '',
+		written && (statedYear || year) ? element('copyright-year', statedYear || year) : '',
 		written ? holding('copyright-holder', holder) : '',
 		found.text && block('license', [
 			found.url ? element('ali:license_ref', escape(found.url)) : '',

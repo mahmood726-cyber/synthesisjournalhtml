@@ -59,6 +59,7 @@ const RAIL = tokens(['#fbfcfc', '#13222a', '#4f6069', '#d8e1e5'], ['#0d1519', '#
 --display:"Segoe UI Variable Display","Segoe UI","Avenir Next",Seravek,system-ui,${ARABIC},sans-serif;
 --serif:Charter,"Sitka Text","Iowan Old Style","Bitstream Charter",Georgia,${ARABIC},serif`) + `
 /* Rail: a column of deep colour at the side on wide screens, the standard bar on narrow ones */
+.folio{gap:.15rem 1.5rem}
 body{font-size:1.06rem;line-height:1.66}
 h1,h2,h3{font-family:var(--display);font-weight:620}
 h2{color:var(--ink)}

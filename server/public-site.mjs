@@ -23,7 +23,15 @@ export function redirectOf(content) {
 	if (!Buffer.isBuffer(content) && !(content instanceof Uint8Array)) return null;
 	const head = Buffer.from(content.subarray(0, 800)).toString('utf8');
 	const found = /^<!doctype html>[\s\S]*?<meta http-equiv="refresh" content="0; url=([^"]+)"/i.exec(head);
-	return found ? found[1].replaceAll('&amp;', '&') : null;
+	if (!found) return null;
+	const plain = found[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&apos;', "'").replaceAll('&amp;', '&');
+	try {
+		// Characters outside plain ASCII are written as percent codes, as a header must have them
+		const place = new URL(plain);
+		return place.protocol === 'https:' || place.protocol === 'http:' ? place.href : null;
+	} catch {
+		return null;
+	}
 }
 
 export function publicSite({data, store, base}) {

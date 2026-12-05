@@ -152,6 +152,16 @@ export const MASTS = {
 .top nav a{padding-block:.5rem}
 .top nav a[aria-current]{box-shadow:inset 0 -3px #fff}
 .folio{order:3;flex-basis:100%;gap:.05rem 1.25rem;padding-block:.1rem .45rem;font:.76rem/1.4 var(--sans)}`,
+	// A tall slab of the journal's colour: a large name and, beside it, the issue and the menu in two columns
+	slab: () => `.band{border-block-end:0}
+.top,.top.front{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:end;gap:0 3rem;padding-block:2.2rem 1.4rem}
+.top .name,.top.front .name{grid-row:1/span 2;max-width:15ch;padding:0;font:800 clamp(2rem,4.6vw,3.4rem)/1.02 var(--display);letter-spacing:-.02em;text-wrap:balance}
+.top:not(.front) .name{font-size:clamp(1.6rem,3.4vw,2.4rem)}
+.folio{order:0;grid-column:2;grid-row:1;gap:.1rem 1.25rem;padding-block:0 .6rem;font:.84rem/1.5 var(--sans)}
+.top nav{grid-column:2;grid-row:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 1.5rem;padding-block-start:.5rem;border-block-start:1px solid rgb(255 255 255 / .35);font-size:.92rem}
+.top nav a{padding-block:.4rem}
+.top nav a[aria-current]{box-shadow:inset 0 -3px #fff;font-weight:700}
+@media (max-width:48rem){.top,.top.front{display:flex;flex-direction:column;align-items:flex-start;gap:.5rem}.top nav{display:flex;flex-wrap:wrap}}`,
 	// The menu as a board of squares under a small name
 	board: () => `.band{background:var(--paper);color:var(--ink)}
 .band a{color:var(--ink)}.band :focus-visible{outline-color:var(--deep)}
@@ -179,7 +189,8 @@ export const MASTS = {
 };
 
 function RAIL(id, end) {
-	return `.top,.top.front{align-items:flex-start;padding-block:1.1rem 0}
+	return `.folio{gap:.15rem 1.5rem}
+.top,.top.front{align-items:flex-start;padding-block:1.1rem 0}
 .top .name,.top.front .name{font:650 1.5rem/1.2 var(--display);padding-block:0 .5rem}
 @media (min-width:68rem){
   body.look-${id}{display:grid;grid-template-columns:${end ? 'minmax(0,1fr) 17rem' : '17rem minmax(0,1fr)'};grid-template-rows:auto 1fr auto}

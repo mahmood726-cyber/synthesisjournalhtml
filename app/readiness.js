@@ -4,7 +4,7 @@
 // quality, and several requirements cannot be seen from here.
 import {policiesOf, adoptedOn, boardOf, NEEDED} from './policies.js';
 import {licenceOf, issnValid, kindOf} from './xml/common.js';
-import {publicAddress, distinctArticles} from './readiness-facts.js';
+import {publicAddress, distinctArticles, publishedBy, hasFullText} from './readiness-facts.js';
 
 const YEAR = 365.25 * 86400000;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -20,7 +20,7 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	const add = (group, level, met, title, detail) => out.push({group, level, met, title, detail});
 	const about = journal.about ?? {};
 	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
-	const {articles: published, duplicates} = distinctArticles(articles.filter((a) => !retracted.has(a.submission_id)));
+	const {articles: published, duplicates} = distinctArticles(articles.filter((a) => !retracted.has(a.submission_id) && publishedBy(a, now)));
 
 	const group1 = 'Before applying';
 	add(group1, 'must', issnValid(journal.issn), 'An ISSN', !journal.issn ? 'Apply to your national ISSN centre, then enter it.'
@@ -28,7 +28,7 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 			: `${journal.issn} is not a valid ISSN: its last character does not fit the others. Check it against the ISSN Register.`);
 	// Only primary, peer-reviewed articles count, each in its final form
 	const primary = published.filter((a) => ['research-article', 'review-article', 'case-report', 'brief-report']
-		.includes(kindOf(a).jats) && a.full_text && a.file_extension === 'pdf' && a.volume);
+		.includes(kindOf(a).jats) && hasFullText(a) && a.file_extension === 'pdf' && a.volume);
 	add(group1, 'must', primary.length >= 25, 'At least 25 peer-reviewed articles',
 		`${plural(primary.length, 'article')} count: research, review, case or brief reports with full text, a PDF and a volume, of ${plural(published.length, 'published article')}. PubMed Central also asks that they were peer reviewed.`);
 	const oldest = published.length ? Math.min(...published.map((a) => new Date(a.published_at).getTime())) : null;
@@ -67,7 +67,7 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 		add(group3, level, published.length > 0 && good === published.length, title,
 			published.length ? `${good} of ${published.length}. ${good < published.length ? advice : ''}`.trim() : 'Nothing published yet.');
 	};
-	share('Full text held for XML', 'must', (a) => Boolean(a.full_text),
+	share('Full text held for XML', 'must', hasFullText,
 		'PubMed Central needs each article’s full text. Add it from the manuscript’s page before publishing: a published article cannot be given it afterwards.');
 	share('A PDF', 'must', (a) => a.file_extension === 'pdf', 'The sample sent for technical evaluation needs a PDF with each article.');
 	share('Abstract', 'should', (a) => Boolean(a.abstract?.trim()), 'Add the missing abstracts.');

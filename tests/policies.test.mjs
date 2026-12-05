@@ -9,7 +9,7 @@ const journal = {name: 'Journal <of> Tests', issn: '1234-5679', contact_email: '
 	review_model: 'double_anonymous', about: {}};
 const full = {scope: 'Made-up medicine.', publisher: 'Test Press\nLondon', address: '1 Test Street', fees: 'No charges.',
 	licence: 'CC BY 4.0.', frequency: 'Four issues a year.', preservation: 'None joined yet.'};
-const build = (about) => buildSite({journal: {...journal, about}, articles: [], notices: [], files: new Map()}, 'https://j.example.org/');
+const build = (about) => buildSite({journal: {...journal, about}, articles: [], notices: [], files: new Map()}, 'https://j.journal-site.org/');
 
 test('every journal has the whole set from the first day, marked as a draft', () => {
 	const list = policiesOf(journal);
@@ -76,10 +76,10 @@ test('readiness says what is missing and claims nothing it cannot see', () => {
 	assert.ok(empty.filter((i) => i.level === 'you').every((i) => i.met === null));
 	const articles = Array.from({length: 25}, (_, i) => ({submission_id: `a${i}`, published_at: new Date('2024-01-01'),
 		abstract: 'A', licence: 'CC BY 4.0', competing_interests: 'None', funding: 'None', file_extension: 'pdf',
-		section: 'Original research', volume: '1', full_text: {sections: []}}));
+		section: 'Original research', volume: '1', full_text: {sections: [{id: 's1', title: 'Methods', level: 1, blocks: [{type: 'paragraph', content: [{text: 'Words.'}]}]}]}}));
 	const board = 'A | Editor | U | 0000-0002-1825-0097';
 	const ready = readiness({journal: {...journal, about: {...full, board, policies_adopted: '2026-01-01'}}, articles},
-		{address: 'https://j.example.org/', now});
+		{address: 'https://j.journal-site.org/', now});
 	for (const title of ['An ISSN', 'At least 25 peer-reviewed articles', 'About two years of publishing',
 		'Policies adopted by the publisher', 'Every policy complete', 'Editorial board with affiliations']) {
 		assert.equal(item(ready, title).met, true, title);

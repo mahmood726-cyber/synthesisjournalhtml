@@ -26,7 +26,7 @@ describe('the TIFF encoder', () => {
 	test('writes a file that says what it holds', () => {
 		const bytes = encodeTiff({width: 5, height: 3, rgba: picture(5, 3), dpi: 600});
 		assert.deepEqual([...bytes.slice(0, 4)], [0x49, 0x49, 42, 0]);
-		assert.deepEqual(tiffFacts(bytes), {width: 5, height: 3, dpi: 600, compression: 1});
+		assert.deepEqual(tiffFacts(bytes), {width: 5, height: 3, dpi: 600, compression: 1, photometric: 2});
 		assert.equal(tiffResolution(bytes), 600);
 		// 5 x 3 pixels of 3 bytes begin at byte 8
 		assert.deepEqual([...bytes.slice(8, 11)], [200, 100, 50]);

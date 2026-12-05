@@ -9,7 +9,8 @@ const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;
  * @param {object} journal  the record: name, and about.colour where one is chosen
  */
 export function faviconOf(journal) {
-	const letter = ([...String(journal.name ?? '').trim()][0] ?? 'J').toUpperCase();
+	const first = ([...String(journal.name ?? '').trim()][0] ?? 'J').toUpperCase();
+	const letter = /^[\p{L}\p{N}]$/u.test(first) ? first : 'J';
 	const colour = /^#[0-9a-f]{6}$/i.test(journal.about?.colour ?? '') ? journal.about.colour : '#0b5963';
 	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="${colour}"/>` +
 		`<text x="32" y="45" font-family="Georgia,serif" font-size="40" font-weight="700" text-anchor="middle" fill="#fff">${escape(letter)}</text></svg>`;

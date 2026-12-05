@@ -49,3 +49,26 @@ test('a PDF whose pages cannot be unpacked here is not refused, and a decompress
 	assert.equal((await pdfText(odd)).searchable, null);
 	assert.equal((await pdfText(pdf(flate('A'.repeat(30 * 1024 * 1024))))).searchable, null);
 });
+
+test('a crafted PDF cannot hold the program up: the work follows the size of the file', async () => {
+	const time = async (bytes) => { const at = performance.now(); const found = await pdfText(bytes); return {found, ms: performance.now() - at}; };
+	// Many unmatched brackets (the text check once rescanned the stream from each)
+	const brackets = new Uint8Array(Buffer.from(`%PDF-1.4\n1 0 obj\n<<>>\nstream\nBT ) Tj ${'['.repeat(120000)}\nendstream\n`, 'latin1'));
+	assert.ok((await time(brackets)).ms < 1500, 'brackets');
+	// Many streams that are skipped (the description was once searched for from the start each time)
+	const images = new Uint8Array(Buffer.from(`%PDF-1.4\n<< /Subtype /Image >>\n${'stream\nx\nendstream\n'.repeat(30000)}`, 'latin1'));
+	const skipped = await time(images);
+	assert.ok(skipped.ms < 1500, 'streams');
+	assert.equal(skipped.found.searchable, null, 'too many streams to read is not a verdict');
+	const noObject = new Uint8Array(Buffer.from(`%PDF-1.4\n<< /Length1 1 >>\n${'stream\nx\nendstream\n'.repeat(30000)}`, 'latin1'));
+	assert.ok((await time(noObject)).ms < 1500, 'streams without an object');
+});
+
+test('a page number or a stamp beside pictures does not make a scan searchable, but a page of words does', async () => {
+	const image = {dict: '/Type /XObject /Subtype /Image /Filter /DCTDecode', body: 'xxxx'};
+	const stamp = pdf(image, {dict: '', body: 'BT (1) Tj ET'});
+	assert.equal((await pdfText(stamp)).searchable, false);
+	const words = 'BT ' + Array.from({length: 40}, (_, i) => `(Result number ${i} was recorded) Tj`).join(' ') + ' ET';
+	assert.equal((await pdfText(pdf(image, {dict: '', body: words}))).searchable, true);
+	assert.equal((await pdfText(pdf({dict: '', body: 'BT (A short note) Tj ET'}))).searchable, true, 'a text-only file of a few words is still text');
+});

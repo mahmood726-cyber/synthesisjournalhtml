@@ -124,6 +124,7 @@ function record(journal, article, publisher) {
 		holding('FirstPage', article.first_page),
 		holding('LastPage', article.first_page ? article.last_page : ''),
 		holding('ELocationID', doi, {EIdType: 'doi'}),
+		holding('ELocationID', article.first_page ? '' : article.elocation_id, {EIdType: 'pii'}),
 		words.language,
 		block('AuthorList', authorsOf(article).map(author)),
 		type ? element('PublicationType', type) : '',

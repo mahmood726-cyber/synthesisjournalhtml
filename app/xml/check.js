@@ -103,7 +103,9 @@ export function tiffResolution(bytes) {
 		}
 	}
 	if (across === null || unit === 1) return null;
-	return Math.round(unit === 3 ? across * 2.54 : across);
+	const dpi = Math.round(unit === 3 ? across * 2.54 : across);
+	// A number no scanner or printer states is a damaged tag, not a resolution
+	return Number.isFinite(dpi) && dpi >= 1 && dpi <= 100000 ? dpi : null;
 }
 
 const SAFE_NAME = /^[^\s?%#/:\\]+$/;
@@ -194,7 +196,7 @@ export function pmcCheck(xml, facts = {}) {
 		const dates = at(meta, 'history/date').map((d) => d.attributes['date-type']);
 		should(dates.includes('received'), SAY.noReceived);
 		should(dates.includes('accepted'), SAY.noAccepted);
-		should(has(meta, 'abstract'), SAY.noAbstract);
+		should(at(meta, 'abstract').some((a) => !a.attributes['abstract-type']), SAY.noAbstract);
 		should(has(meta, 'kwd-group/kwd'), SAY.noKeywords);
 		// A keyword is a few words: a long one is usually a list or a sentence run together
 		for (const kwd of every(meta, 'kwd')) {
@@ -276,6 +278,12 @@ export function pmcCheck(xml, facts = {}) {
 				should(!tiffAlpha(bytes), `${name} has a transparency (alpha) channel; PubMed Central asks for none.`);
 				const sound = tiffIntact(bytes);
 				must(sound.ok, `${name} is damaged: ${sound.why}.`);
+			}
+			if (!eps && isTiff(bytes) && resolution === null) {
+				should(false, `${name} does not state its dots per inch, so its size on the page cannot be judged.`);
+			}
+			if (!eps && isTiff(bytes) && [5, 6, 8].includes(tiffFacts(bytes)?.photometric)) {
+				should(false, `${name} is not in RGB or grey: PubMed Central lists RGB, grey or one-bit only.`);
 			}
 			// 300 dots per inch is the least accepted for photographs; drawings need more
 			if (resolution !== null) {

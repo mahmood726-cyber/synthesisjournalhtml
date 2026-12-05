@@ -1,11 +1,22 @@
 // Whether a PDF holds text a search engine can read, or only pictures of pages.
 // Google Scholar cannot index a scan, so the published file must not be one.
 // Works in the browser and in Node: no dependencies, and it never runs the file.
+// Every step takes time in proportion to the file, with fixed limits on the work done,
+// so that a crafted file cannot hold a server up.
 
 const latin1 = (bytes) => { let out = ''; for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode(...bytes.subarray(i, i + 8192)); return out; };
 
 // A page's instructions are small; what unpacks to more than this is not one, and is not unpacked further
 const MOST_UNPACKED = 8 * 1024 * 1024;
+// All that is unpacked in one file, and how many streams are looked at, read or not
+const MOST_IN_ALL = 32 * 1024 * 1024;
+const MOST_STREAMS = 4000;
+const MOST_READ = 600;
+// How far back from "stream" its description is looked for
+const DESCRIPTION = 1500;
+// Letters a PDF of pictures may carry (a page number, a stamp) without being called text
+const ENOUGH = 200;
+
 async function inflate(bytes) {
 	const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
 	const parts = [];
@@ -29,9 +40,25 @@ async function inflate(bytes) {
 	return whole;
 }
 
-// A string shown by the page: (…) Tj, <…> Tj, […] TJ, or the two quote operators
-const SHOWN = /(?:\)|>|\])\s*(?:Tj|TJ|'|")/;
-const HAS_LETTERS = /\((?:[^()\\]|\\.){1,}\)\s*(?:Tj|'|")|\[[^\]]*(?:\((?:[^()\\]|\\.)+\)|<[0-9A-Fa-f]{2,}>)[^\]]*\]\s*TJ|<[0-9A-Fa-f]{2,}>\s*Tj/;
+/**
+ * How many letters a page's instructions show: the strings in front of each show-text operator
+ * (Tj, TJ). Each stretch of the file is read once, so the work follows its length.
+ */
+function lettersShown(text) {
+	if (!/\bBT\b/.test(text)) return 0;
+	let letters = 0;
+	let last = 0;
+	let operators = 0;
+	const operator = /\b(?:Tj|TJ)\b/g;
+	for (let found = operator.exec(text); found && ++operators <= 50000; found = operator.exec(text)) {
+		const before = text.slice(Math.max(last, found.index - 4000), found.index);
+		last = found.index + 2;
+		for (const shown of before.matchAll(/\(((?:[^()\\]|\\.)*)\)|<([0-9A-Fa-f\s]*)>/g)) {
+			letters += shown[1] === undefined ? Math.floor(shown[2].replace(/\s/g, '').length / 2) : shown[1].length;
+		}
+	}
+	return letters;
+}
 
 /**
  * @param {Uint8Array} bytes the PDF
@@ -43,6 +70,9 @@ export async function pdfText(bytes) {
 	if (!raw.startsWith('%PDF-')) return {searchable: null, why: 'not a PDF'};
 	if (/\/Encrypt\b/.test(raw)) return {searchable: null, why: 'protected'};
 	let looked = 0;
+	let streams = 0;
+	let inflated = 0;
+	let letters = 0;
 	// Streams that could not be read: with any, a lack of text proves nothing
 	let unreadable = 0;
 	let pictures = 0;
@@ -53,11 +83,14 @@ export async function pdfText(bytes) {
 		const end = raw.indexOf('endstream', start + 6);
 		if (end < 0) break;
 		from = end + 9;
-		// The dictionary just before the word "stream"
-		const head = raw.slice(Math.max(0, raw.lastIndexOf('obj', start) - 0), start);
+		if (++streams > MOST_STREAMS) { unreadable++; break; }
+		// The description just before the word "stream": back to the last "obj", but no further than a fixed distance
+		let head = raw.slice(Math.max(0, start - DESCRIPTION), start);
+		const object = head.lastIndexOf('obj');
+		if (object >= 0) head = head.slice(object);
 		if (/\/Subtype\s*\/Image/.test(head)) { pictures++; continue; }
 		if (/\/(?:Type\s*\/(?:XRef|ObjStm|Metadata|EmbeddedFile)|Length1|FontFile|Subtype\s*\/(?:Type1C|CIDFontType0C|OpenType|XML))/.test(head)) continue;
-		if (++looked > 600) { unreadable++; break; }
+		if (++looked > MOST_READ) { unreadable++; break; }
 		let body = bytes.subarray(start + (raw[start + 6] === '\r' ? 8 : 7), end);
 		if (/\/FlateDecode/.test(head)) {
 			// The line ending before "endstream" is not part of the data
@@ -69,14 +102,19 @@ export async function pdfText(bytes) {
 				unreadable++;
 				continue;
 			}
+			inflated += body.length;
+			if (inflated > MOST_IN_ALL) { unreadable++; break; }
 		} else if (/\/Filter/.test(head)) {
 			unreadable++;
 			continue;
 		}
-		const text = latin1(body);
-		if (/\bBT\b/.test(text) && SHOWN.test(text) && HAS_LETTERS.test(text)) return {searchable: true, why: 'text found'};
+		letters += lettersShown(latin1(body));
+		if (letters >= ENOUGH) return {searchable: true, why: 'text found'};
 	}
+	// Without pictures any text will do; with them a page number or a stamp does not make a scan text
+	if (letters >= ENOUGH) return {searchable: true, why: 'text found'};
 	if (unreadable) return {searchable: null, why: 'some of the pages could not be read here'};
+	if (letters > 0) return pictures ? {searchable: false, why: 'only a little text beside pictures of pages'} : {searchable: true, why: 'text found'};
 	return pictures || looked ? {searchable: false, why: pictures ? 'only pictures of pages' : 'no text on any page'}
 		: {searchable: null, why: 'nothing could be read'};
 }

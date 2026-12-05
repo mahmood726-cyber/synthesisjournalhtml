@@ -91,7 +91,7 @@ export function tiffFacts(bytes) {
 	const long = (o) => view.getUint32(o, little);
 	const directory = long(4);
 	if (directory + 2 > bytes.length) return null;
-	const facts = {width: null, height: null, dpi: null, compression: null};
+	const facts = {width: null, height: null, dpi: null, compression: null, photometric: null};
 	let across = null;
 	let unit = 2;
 	for (let i = 0; i < short(directory); i++) {
@@ -102,10 +102,14 @@ export function tiffFacts(bytes) {
 		if (tag === 256) facts.width = here;
 		if (tag === 257) facts.height = here;
 		if (tag === 259) facts.compression = here;
+		if (tag === 262) facts.photometric = here;
 		if (tag === 296) unit = short(entry + 8);
 		if (tag === 282 && here + 8 <= bytes.length && long(here + 4)) across = long(here) / long(here + 4);
 	}
-	if (across !== null && unit !== 1) facts.dpi = Math.round(unit === 3 ? across * 2.54 : across);
+	if (across !== null && unit !== 1) {
+		const dpi = Math.round(unit === 3 ? across * 2.54 : across);
+		facts.dpi = Number.isFinite(dpi) && dpi >= 1 && dpi <= 100000 ? dpi : null;
+	}
 	return facts;
 }
 

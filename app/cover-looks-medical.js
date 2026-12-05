@@ -291,7 +291,7 @@ export function medicalCovers({pen, sized, frame, monthOf, numbersOf}, specs) {
 			const parts = [box(0, 0, 300, 400, t.bg)];
 			const colours = {ink, accent, accent2, bg: t.bg, field: t.field};
 			const name = (width, sizes, rows, x, y, fill, anchor = 'start') => {
-				const fit = sized(journal.name, width, sizes, 0.5, rows);
+				const fit = sized(journal.name, width, sizes, 0.58, rows);
 				const lines = [];
 				let at = y;
 				for (const line of fit.lines) {
@@ -310,7 +310,7 @@ export function medicalCovers({pen, sized, frame, monthOf, numbersOf}, specs) {
 				const {lines, end} = name(256, [30, 27, 24, 21, 18], 3, 22, 262, ink);
 				parts.push(...lines, box(22, end + 8, 48, 3, accent), foot(ink, Math.max(end + 30, 384)));
 			} else if (place === 'band') {
-				const fit = sized(journal.name, 256, [26, 23, 21, 19, 16], 0.5, 2);
+				const fit = sized(journal.name, 256, [26, 23, 21, 19, 16], 0.58, 2);
 				const head = 22 + fit.lines.length * fit.size * 1.08 + 12;
 				parts.push(box(0, 0, 300, head, deep));
 				let at = 14;
@@ -321,7 +321,7 @@ export function medicalCovers({pen, sized, frame, monthOf, numbersOf}, specs) {
 				parts.push(MOTIFS[gen](next, {x: 20, y: head + 22, w: 260, h: 352 - head - 22, ...colours}), foot(ink));
 			} else {
 				parts.push(MOTIFS[gen](next, {x: 8, y: 8, w: 284, h: 384, ...colours}));
-				const fit = sized(journal.name, 214, [26, 23, 21, 19, 16], 0.5, 3);
+				const fit = sized(journal.name, 214, [26, 23, 21, 19, 16], 0.58, 3);
 				const high = 30 + fit.lines.length * fit.size * 1.1 + 22;
 				const top = 150;
 				parts.push(box(36, top, 228, high, t.bg, ` stroke="${ink}" stroke-width="2"`), box(36, top, 228, 6, accent));

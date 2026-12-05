@@ -9,7 +9,7 @@ import {sample} from './looks-sample.mjs';
 const find = (items, start, index) => items.find((i) => i.title.startsWith(start) && (!index || i.index === index));
 
 test('only a real, public HTTPS address counts as a public website', () => {
-	for (const ok of ['https://real-journal.org/', 'https://journals.example.org/medicine/', 'https://www.j.co.uk:8443/x']) assert.equal(publicAddress(ok), true, ok);
+	for (const ok of ['https://real-journal.org/', 'https://journals.journal-site.org/medicine/', 'https://www.j.co.uk:8443/x']) assert.equal(publicAddress(ok), true, ok);
 	for (const no of ['', 'journal.org', 'http://real.org/', 'https://journal.test/', 'https://localhost:8321/journal/', 'https://127.0.0.1/', 'https://192.168.1.5/j/',
 		'https://[::1]/', 'https://x.example/', 'https://intranet/', 'https://user:pw@real.org/', 'https://my.local/', 'not a url', null, undefined]) {
 		assert.equal(publicAddress(no), false, String(no));
@@ -47,4 +47,22 @@ test('the same title in other capitals and punctuation, or the same DOI, is one 
 	const {articles, duplicates} = distinctArticles([a, {title: 'walking after   LUNCH', doi: '10.1/b'}, {title: 'Different', doi: '10.1/A'}, {title: 'Other', doi: ''}, {title: 'Another', doi: ''}]);
 	assert.equal(duplicates, 2);
 	assert.deepEqual(articles.map((x) => x.title), ['Walking, after lunch!', 'Other', 'Another']);
+});
+
+test('names kept for examples are not a public journal, and an article dated later is not yet published', () => {
+	for (const no of ['https://example.org/', 'https://example.com/x', 'https://sample.example.org/', 'https://foo.localdomain/', 'https://x.onion/']) assert.equal(publicAddress(no), false, no);
+	const data = sample();
+	const art = data.articles.find((a) => a.full_text);
+	const later = Array.from({length: 45}, (_, i) => ({...art, submission_id: `l${i}`, title: `Later ${i}`, doi: `10.1/l${i}`, volume: '1', published_at: new Date('2027-06-01')}));
+	const now = new Date('2026-12-01');
+	const items = readiness({journal: data.journal, articles: later}, {address: 'https://real-journal.org/', now});
+	assert.equal(find(items, 'At least 25').met, false);
+	assert.equal(find(indexReadiness({journal: data.journal, articles: later}, {address: 'https://real-journal.org/', now}), 'At least 40', 'medline').met, false);
+});
+
+test('an empty full-text shell is not full text', () => {
+	const data = sample();
+	const art = data.articles.find((a) => a.full_text);
+	const shell = Array.from({length: 3}, (_, i) => ({...art, submission_id: `s${i}`, title: `Shell ${i}`, full_text: {version: 1, sections: []}}));
+	assert.equal(find(readiness({journal: data.journal, articles: shell}, {address: 'https://real-journal.org/'}), 'Full text held').met, false);
 });

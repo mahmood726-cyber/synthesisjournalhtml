@@ -13,7 +13,7 @@ import {hasCountry, countryCode} from './xml/affiliation.js';
 import {policiesOf, adoptedOn, boardOf} from './policies.js';
 import {issnValid, kindOf, abstractParts} from './xml/common.js';
 import {pubmedSet} from './xml/pubmed.js';
-import {publicAddress, distinctArticles} from './readiness-facts.js';
+import {publicAddress, distinctArticles, publishedBy, hasFullText} from './readiness-facts.js';
 
 const DAY = 86400000;
 const YEAR = 365.25 * DAY;
@@ -34,7 +34,7 @@ export function indexReadiness({journal, articles, notices = []}, {address = '',
 	const out = [];
 	const about = journal.about ?? {};
 	const retracted = new Set(notices.filter((n) => n.kind === 'retraction').map((n) => n.submission_id));
-	const published = distinctArticles(articles.filter((a) => !retracted.has(a.submission_id))).articles;
+	const published = distinctArticles(articles.filter((a) => !retracted.has(a.submission_id) && publishedBy(a, now))).articles;
 	const primary = published.filter((a) => PRIMARY.includes(kindOf(a).jats));
 	const lastYear = published.filter((a) => now.getTime() - new Date(a.published_at).getTime() <= YEAR);
 	const oldest = published.length ? Math.min(...published.map((a) => new Date(a.published_at).getTime())) : null;
@@ -94,7 +94,7 @@ export function indexReadiness({journal, articles, notices = []}, {address = '',
 	every('medline', content, 'should', 'Each affiliation ends with its country',
 		(a) => authorsOf(a).length > 0 && authorsOf(a).every((x) => hasCountry(x.affiliation)),
 		'Write the country last, after a comma; it is then marked up for PubMed Central and Web of Science.');
-	every('medline', content, 'should', 'Full text held', (a) => Boolean(a.full_text), 'Needed for the XML, and for the figures and tables NLM judges.');
+	every('medline', content, 'should', 'Full text held', hasFullText, 'Needed for the XML, and for the figures and tables NLM judges.');
 	add('medline', content, 'you', null, 'Reporting guidelines followed', 'CONSORT, PRISMA, CARE, ARRIVE, SPIRIT and others, as they apply. Reviewers compare the articles with them.');
 	add('medline', content, 'you', null, 'Scientific and editorial quality', 'At least two outside consultants read about two years of articles. Figures, tables and writing count.');
 
@@ -247,7 +247,7 @@ function doajReadiness({add, every, journal, about, board, missing, published, p
 	add('doaj', site, 'you', null, 'No intrusive advertising, and every fee findable before submission', 'DOAJ checks the site as a reader sees it.');
 
 	const per = 'Each article';
-	every('doaj', per, 'must', 'Its own page with full text', (a) => Boolean(a.full_text), 'Each article needs its own page and full text.');
+	every('doaj', per, 'must', 'Its own page with full text', hasFullText, 'Each article needs its own page and full text.');
 	every('doaj', per, 'should', 'Dates of publication', (a) => Boolean(a.published_at), 'Every article shows when it was published.');
 	every('doaj', per, 'should', 'Competing interests, funding and data sharing stated',
 		(a) => Boolean(a.competing_interests?.trim() && a.funding?.trim() && a.data_availability?.trim()), 'The Principles of Transparency ask for each.');

@@ -29,7 +29,7 @@ export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
 		const ink = '#18201b';
 		const next = seed(journal, issue, 'ledger');
 		const parts = [box(0, 0, 300, 400, '#f6f8f5'), box(0, 0, 300, 10, deep)];
-		const {out, end} = heading(text, journal, 24, 24, 252, [31, 28, 25, 22, 19], 0.5, 3, ink);
+		const {out, end} = heading(text, journal, 24, 24, 252, [31, 28, 25, 22, 19], 0.58, 3, ink);
 		parts.push(...out);
 		let y = end + 10;
 		parts.push(box(24, y, 252, 2.6, ink), box(24, y + 5, 252, 0.8, ink));
@@ -53,7 +53,7 @@ export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
 		const {text, box} = pen(escape);
 		const ink = '#13222a';
 		const parts = [box(0, 0, 300, 400, '#fbfcfc'), box(0, 0, 84, 400, deep)];
-		const name = sized(journal.name, 340, [27, 24, 21, 18, 15], 0.5, 1);
+		const name = sized(journal.name, 340, [27, 24, 21, 18, 15], 0.58, 1);
 		parts.push(`<text class="c-name" transform="rotate(-90 52 372)" x="52" y="372" font-size="${name.size}" fill="#ffffff">${escape(name.lines[0] ?? '')}</text>`);
 		const number = String(issue.number || issue.volume || '').slice(0, 3);
 		if (number) parts.push(text('c-num', 104, 190, number.length > 1 ? 120 : 160, deep, number, {width: 176, wide: 0.6}));
@@ -85,7 +85,7 @@ export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
 		for (let x = 20; x < 300; x += 20) parts.push(box(x, 0, 0.8, 400, '#ffffff', ' opacity=".1"'));
 		for (let y = 20; y < 400; y += 20) parts.push(box(0, y, 300, 0.8, '#ffffff', ' opacity=".1"'));
 		parts.push(box(236, 0, 14, 400, '#000000', ' opacity=".4"'), box(40, 96, 190, 206, '#f4f6fb'), box(40, 96, 190, 8, bright));
-		const {out, end} = heading(text, journal, 56, 108, 158, [24, 21, 19, 17, 15], 0.5, 4, ink);
+		const {out, end} = heading(text, journal, 56, 108, 158, [24, 21, 19, 17, 15], 0.58, 4, ink);
 		parts.push(...out);
 		let y = end + 14;
 		for (let i = 0; i < 3 && y < 280; i += 1, y += 17) parts.push(box(56, y, 158, 0.8, ink, ' opacity=".35"'));
@@ -101,7 +101,7 @@ export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
 		const ink = '#1f2022';
 		const next = seed(journal, issue, 'stream');
 		const parts = [box(0, 0, 300, 400, '#ffffff')];
-		const {out, end} = heading(text, journal, 24, 22, 252, [28, 25, 22, 19, 17], 0.5, 3, ink, {kind: 'c-name'});
+		const {out, end} = heading(text, journal, 24, 22, 252, [28, 25, 22, 19, 17], 0.58, 3, ink, {kind: 'c-name'});
 		parts.push(...out);
 		const top = end + 22;
 		const dots = Math.min(Math.max(issue.articles.length, 1), 7);
@@ -122,7 +122,7 @@ export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
 		const ink = '#1a1d1f';
 		const next = seed(journal, issue, 'digest');
 		const parts = [box(0, 0, 300, 400, '#fafafa'), box(0, 0, 300, 74, deep)];
-		const name = sized(journal.name, 264, [22, 20, 18, 16, 14], 0.5, 2);
+		const name = sized(journal.name, 264, [22, 20, 18, 16, 14], 0.58, 2);
 		let y = 12;
 		for (const line of name.lines) {
 			y += name.size * 1.1;
@@ -148,7 +148,7 @@ export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
 		const parts = [box(0, 0, 300, 400, '#fcfbfa'),
 			`<rect x="18" y="18" width="264" height="364" fill="none" stroke="${ink}" stroke-width="1.4"/>`,
 			`<rect x="24" y="24" width="252" height="352" fill="none" stroke="${ink}" stroke-width=".6"/>`];
-		const {out, end} = heading(text, journal, 150, 66, 212, [31, 28, 25, 22, 19], 0.5, 4, ink, {anchor: 'middle'});
+		const {out, end} = heading(text, journal, 150, 66, 212, [31, 28, 25, 22, 19], 0.58, 4, ink, {anchor: 'middle'});
 		parts.push(...out);
 		const y = Math.max(end + 24, 190);
 		parts.push(box(120, y, 60, 1, ink), `<polygon points="150,${n(y - 7)} 157,${n(y + 0.5)} 150,${n(y + 8)} 143,${n(y + 0.5)}" fill="${deep}"/>`);
@@ -164,7 +164,7 @@ export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
 		const ink = '#14202b';
 		const turn = turnOf(issue);
 		const parts = [box(0, 0, 300, 400, '#ffffff'), box(0, 0, 300, 5, ink)];
-		const {out, end} = heading(text, journal, 24, 20, 252, [28, 25, 22, 19, 17], 0.5, 3, ink);
+		const {out, end} = heading(text, journal, 24, 20, 252, [28, 25, 22, 19, 17], 0.58, 3, ink);
 		parts.push(...out);
 		const top = end + 20;
 		const rows = 4;
