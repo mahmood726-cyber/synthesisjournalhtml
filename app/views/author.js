@@ -1,4 +1,4 @@
-import {h, field, track, statusMark, empty, day, NEXT, turn, goTo, step} from '../ui.js';
+import {h, field, track, statusMark, empty, day, NEXT, turn, goTo, step, fold} from '../ui.js';
 import {fileList, addFile, readFile, KIND, ACCEPT} from './files.js';
 import {assistantSection} from './assistant.js';
 import {classFields} from './classify.js';
@@ -115,7 +115,16 @@ const part = (title, ...fields) => h('div', {class: 'group'}, h('h2', {}, title)
 /** Said to authors beside the boxes for further languages */
 const READ_BY = 'Reviewers read them too, so leave out your names.';
 
+/** This person as they last described themselves on a manuscript they sent */
+async function lastGiven(ctx) {
+	const sent = (await ctx.store.select('submission_authors', {user_id: ctx.store.userId}))
+		.filter((a) => a.position === 1);
+	const when = new Map((await ctx.store.select('submissions')).map((s) => [s.id, s.created_at]));
+	return sent.sort((a, b) => (when.get(b.submission_id) ?? 0) - (when.get(a.submission_id) ?? 0))[0] ?? {};
+}
+
 export async function newPaper(ctx) {
+	const last = await lastGiven(ctx);
 	const sections = await ctx.store.select('sections', {journal_id: ctx.journal.id});
 	const kind = classFields(sections.filter((x) => x.open));
 	const abstract = abstractBoxes(sections, kind.choice);
@@ -148,13 +157,16 @@ export async function newPaper(ctx) {
 	const add = h('button', {type: 'button', class: 'quiet', onclick: () => addRow({focus: true})},
 		'Add a co-author');
 	const me = h('div', {class: 'me'},
-		field('Your name as it should appear', h('input', {name: 'myName', required: true, maxlength: 200, dir: 'auto', value: ctx.person.name}),
+		field('Your name as it should appear', h('input', {name: 'myName', required: true, maxlength: 200, dir: 'auto',
+			value: last.full_name ?? ctx.person.name}),
 			'You are listed first. Any writing system is fine.'),
-		h('div', {class: 'pair'}, nameBoxes('my', ' of yours')),
+		h('div', {class: 'pair'}, nameBoxes('my', ' of yours', last)),
 		h('p', {class: 'muted'}, PARTS_HINT),
 		h('div', {class: 'pair'},
-			field('Your affiliation (optional)', h('input', {name: 'myAffiliation', maxlength: 300, dir: 'auto'})),
-			field('Your ORCID (optional)', h('input', {name: 'myOrcid', placeholder: '0000-0000-0000-0000'}))),
+			field('Your affiliation (optional)', h('input', {name: 'myAffiliation', maxlength: 300, dir: 'auto',
+				value: last.affiliation ?? ''})),
+			field('Your ORCID (optional)', h('input', {name: 'myOrcid', placeholder: '0000-0000-0000-0000',
+				value: last.orcid ?? ''}))),
 		authorStatementFields('you', {corresponding: true, first: true}));
 	const stated = statementFields(null, {funders: ctx.savedDraft('new-submission').funderName?.length,
 		interests: [competingField(), fundingField()]});
@@ -270,9 +282,9 @@ export async function newPaper(ctx) {
 		field('Manuscript', fileInput('manuscript', mustRead(ctx, auto, 'manuscript')), hintFor(ctx, auto, 'manuscript')),
 		field('Manuscript with names removed', fileInput('anonymised', mustRead(ctx, auto, 'anonymised_manuscript')),
 			hintFor(ctx, auto, 'anonymised_manuscript'))),
-		part('Appendices', attached.view),
+		h('div', {class: 'group'}, attached.view),
 		part('For the editor (optional)', notes.view),
-		early && part('Preprint (optional)', early.view),
+		early && h('div', {class: 'group'}, fold('Preprint (optional)', {}, early.view)),
 		nominees && part('Reviewers you name', nominees.view),
 		part('Before you send', checklist.view),
 		h('button', {type: 'submit'}, 'Check and submit'));
@@ -514,6 +526,9 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }
 
+/** Sent where a version corrected after an automatic return comes with no reply */
+export const NO_REPLY = 'No reply was written. This version was sent to correct points raised by the automated checks.';
+
 function revisionForm(ctx, paper, authors, statement, sections, current, kept, said, records,
 	{auto, checks, appendices = []} = {}) {
 	const id = paper.id;
@@ -528,6 +543,25 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 	const notes = noteFields(latestNotes(kept),
 		kept.find((n) => n.round === paper.round + 1)?.cover_letter, ctx.savedDraft(key));
 	let draft;
+	// Returned by the checks: the files are what matters, and the rest stays as sent
+	const brief = Boolean(checks?.answering);
+	const about = [
+		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto', value: paper.title})),
+		kind.view,
+		abstract.view,
+	];
+	const reply = field(`Your reply to the editor and reviewers${brief ? ' (optional)' : ''}`,
+		h('textarea', {name: 'response', rows: brief ? 4 : 8, required: !brief, maxlength: 50000, dir: 'auto'}),
+		'Reviewers read this too, so leave out your names. Say what you changed.');
+	const pickers = [
+		field('Revised manuscript', fileInput('manuscript', mustRead(ctx, auto, 'manuscript')),
+			hintFor(ctx, auto, 'manuscript')),
+		field('Revised manuscript with names removed',
+			fileInput('anonymised', mustRead(ctx, auto, 'anonymised_manuscript')), hintFor(ctx, auto, 'anonymised_manuscript')),
+	];
+	const editorOnly = [notes.view, early && [h('h3', {}, 'Preprint (optional)'), early.view]];
+	const others = brief && fold('Change details, or write a reply', {class: 'change'},
+		about, reply, spoken.view, details.view, editorOnly);
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		const data = new FormData(form);
@@ -570,27 +604,18 @@ function revisionForm(ctx, paper, authors, statement, sections, current, kept, s
 							{p_submission: id, p_points: JSON.stringify(checks.read()), p_send: false});
 					}
 					await ctx.store.rpc('submit_revision', {p_submission: id, p_title: data.get('title'),
-						p_abstract: data.get('abstract'), p_response: data.get('response'),
+						p_abstract: data.get('abstract'),
+						p_response: data.get('response').trim() || (brief ? NO_REPLY : ''),
 						p_competing: data.get('competing'), p_funding: data.get('funding'),
 						p_authors: listed, ...chosen});
 				}, {done: 'Revised version sent.', draft}));
 		}, {stay: true});
 	}},
-		field('Title', h('textarea', {name: 'title', required: true, maxlength: 500, rows: 2, dir: 'auto', value: paper.title})),
-		kind.view,
-		abstract.view,
-		field('Your reply to the editor and reviewers', h('textarea', {name: 'response', rows: 8, required: true, maxlength: 50000, dir: 'auto'}),
-			'Reviewers read this too, so leave out your names. Say what you changed.'),
-		spoken.view,
-		details.view,
-		field('Revised manuscript', fileInput('manuscript', mustRead(ctx, auto, 'manuscript')),
-			hintFor(ctx, auto, 'manuscript')),
-		field('Revised manuscript with names removed',
-			fileInput('anonymised', mustRead(ctx, auto, 'anonymised_manuscript')), hintFor(ctx, auto, 'anonymised_manuscript')),
-		notes.view,
-		early && [h('h3', {}, 'Preprint (optional)'), early.view],
+		brief ? [pickers, others] : [about, reply, spoken.view, details.view, pickers, editorOnly],
 		h('button', {type: 'submit'}, 'Check and send revision'));
 	draft = ctx.keepDraft(form, key);
+	// A reply typed before is not hidden away
+	if (others && form.elements.response.value.trim()) others.open = true;
 	details.refresh(form);
 	spoken.refresh();
 	abstract.refresh();
@@ -669,8 +694,22 @@ export async function authorPaper(ctx, id) {
 	}
 	// The report is shown once, with the checks, and not again as a letter
 	const comments = checks?.answering ? feedback.filter((f) => f.source !== 'Decision: returned') : feedback;
+	// What to change comes first; the form to send it follows.
+	// After an automatic return the form comes straight after the points.
+	const brief = revising && Boolean(checks?.answering);
+	const required = sections.find((x) => x.id === paper.section_id)?.checklist;
+	const panel = revising && appendixPanel(ctx, paper, paper.round + 1, appendices, required);
+	const lacking = required && !appendices.some((x) => x.round === paper.round + 1 && x.checklist === required && x.stored);
+	const revise = revising && h('div', {id: 'revise'},
+		// Added first: each file is saved at once, apart from the form below
+		brief && !lacking ? fold('Appendices (optional)', {open: appendices.some((x) => x.round === paper.round + 1)}, panel)
+			: panel,
+		// Starts from what was saved for the new version, or what went with the last
+		revisionForm(ctx, paper, authors, statement, sections, statementsFor(declared), kept,
+			languagesFor(languages), records, {auto, checks, appendices}));
 	const work = [
 		checks?.view,
+		brief && revise,
 		h('p', {class: 'by', dir: 'auto'}, authors.map((a) => a.full_name).join(', ')),
 		h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
 		languagesView(languagesFor(languages, paper.round)),
@@ -681,22 +720,14 @@ export async function authorPaper(ctx, id) {
 				notesView(kept.filter((n) => n.round <= paper.round))),
 		authorProof(ctx, paper, proofs),
 		authorPreprint(ctx, paper, records),
-		h('h2', {}, 'Decision and reviewer comments'),
-		comments.length === 0
+		!(brief && comments.length === 0) && h('h2', {}, 'Decision and reviewer comments'),
+		brief && comments.length === 0 ? null : comments.length === 0
 			? empty('Nothing to show yet. Comments appear here when the editor decides.')
 			: comments.map((f) => h('article', {class: 'note'},
 				h('h3', {}, f.source.startsWith('Decision: ')
 					? `Decision: ${DECISION[f.source.slice(10)]}` : f.source),
 				h('p', {class: 'prose', dir: 'auto'}, f.body))),
-		// What to change comes first; the form to send it follows
-		// Starts from what was saved for the new version, or what went with the last
-		revising && h('div', {id: 'revise'},
-			// Added first: each file is saved at once, apart from the form below
-			appendixPanel(ctx, paper, paper.round + 1, appendices,
-				sections.find((x) => x.id === paper.section_id)?.checklist),
-			revisionForm(ctx, paper, authors, statement, sections, statementsFor(declared), kept,
-				// What was saved for the new version, or what went with the last
-				languagesFor(languages), records, {auto, checks, appendices})),
+		!brief && revise,
 		replies.sort((a, b) => b.round - a.round).map((r) => [
 			h('h2', {}, `Your reply with version ${r.round}, sent ${day(r.submitted_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),

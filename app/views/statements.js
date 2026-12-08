@@ -1,6 +1,6 @@
 // The boxes for the statements an article needs, shared by a new submission, a
 // draft and a revision.
-import {h, field, confirmAll} from '../ui.js';
+import {h, field, confirmAll, fold} from '../ui.js';
 import {CREDIT, CHOICES, REGISTRIES, CHECKLIST, ROLE_SETS, PLEDGE, checklistFor, rolesOf, roleSetOf,
 	statementsSummary, KEY_POINTS, keyPointsFrom, keyPointsProblem, SUMMARY, summaryProblem} from '../statements.js';
 
@@ -197,6 +197,20 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 	for (const control of [data, ai, trial, funding]) control.addEventListener('change', update);
 	update();
 
+	// The long optional boxes stay closed until wanted, or hold something
+	const thanks = words('acknowledgements', now.acknowledgements);
+	const extras = fold('Acknowledgements, key points and plain-language summary (optional)', {},
+		field('Acknowledgements (optional)', thanks, 'People or groups to thank who are not authors, with their permission.'),
+		field('Key points (optional)', keyPoints,
+			`Up to ${KEY_POINTS.most} short points in your own words saying what the article found, one to a line, each at most ${
+				KEY_POINTS.length} characters, as plain text. They are published beside the abstract and are not shown to reviewers.`),
+		field('Plain-language summary (optional)', summary,
+			`For a reader with no training in the field: what is this about? What did the authors find? What does it mean? Use short sentences and explain any abbreviation. Plain text, at most ${SUMMARY.length} characters, paragraphs separated by a blank line. It is published beside the abstract and is not shown to reviewers.`));
+	const showFilled = () => {
+		if ([thanks, keyPoints, summary].some((box) => box.value.trim())) extras.open = true;
+	};
+	showFilled();
+
 	const view = [
 		field('Ethics approval and consent', ethics),
 		field('Ethics approval and consent: details', ethicsText,
@@ -209,13 +223,7 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 		field('Use of AI tools', ai, 'Tools used in writing, analysis or images. Spelling checkers need not be listed.'),
 		aiField,
 		field('Trial registration', trial), registered, unregistered,
-		field('Acknowledgements (optional)', words('acknowledgements', now.acknowledgements),
-			'People or groups to thank who are not authors, with their permission.'),
-		field('Key points (optional)', keyPoints,
-			`Up to ${KEY_POINTS.most} short points in your own words saying what the article found, one to a line, each at most ${
-				KEY_POINTS.length} characters, as plain text. They are published beside the abstract and are not shown to reviewers.`),
-		field('Plain-language summary (optional)', summary,
-			`For a reader with no training in the field: what is this about? What did the authors find? What does it mean? Use short sentences and explain any abbreviation. Plain text, at most ${SUMMARY.length} characters, paragraphs separated by a blank line. It is published beside the abstract and is not shown to reviewers.`),
+		extras,
 		check(printed, 'Print the corresponding author’s e-mail address with the article, so that readers can write'),
 	];
 
@@ -225,6 +233,7 @@ export function statementFields(current, {interests = [], funders: kept = 0} = {
 			update();
 			checkKeyPoints();
 			checkSummary();
+			showFilled();
 		},
 		read(form) {
 			const get = (name) => form.elements[name]?.value.trim() ?? '';

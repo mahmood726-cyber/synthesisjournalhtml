@@ -1,7 +1,7 @@
 // Appendices on screen: the boxes an author fills when starting a submission, the
 // list where files are added and removed, and the downloads for those who only
 // read them.
-import {h, field} from '../ui.js';
+import {h, field, fold} from '../ui.js';
 import {APPENDIX_TYPES, looksLike} from '../filetype.js';
 import {CHECKLISTS, checklistOf, numbered, appendixName, sizeOf, MOST_APPENDICES, MOST_APPENDIX_BYTES}
 	from '../appendices.js';
@@ -76,9 +76,11 @@ export function newAppendices(ctx, sections, choice) {
 			}}, `Remove appendix ${count}`));
 		row.read = async () => ({title: title.value.trim(), ...await readAppendix(own.files[0])});
 		rows.append(row);
+		extra.open = true;
 		if (focus) title.focus();
 	};
 	const more = h('button', {type: 'button', class: 'quiet', onclick: () => add({focus: true})}, 'Add an appendix');
+	const extra = fold('Appendices (optional)', {}, h('p', {class: 'muted'}, hint(ctx)), rows, more);
 	const refresh = () => {
 		const key = chosen();
 		needed.hidden = !key;
@@ -87,7 +89,8 @@ export function newAppendices(ctx, sections, choice) {
 	};
 	choice?.addEventListener('change', refresh);
 	return {
-		view: h('div', {class: 'stack'}, needed, h('p', {class: 'muted'}, hint(ctx)), rows, more),
+		// A reporting checklist the section asks for stays in sight
+		view: h('div', {class: 'stack'}, needed, extra),
 		refresh,
 		add,
 		read: async () => {

@@ -115,6 +115,16 @@ export function step(text, {waiting = false, urgent = false, action} = {}) {
 }
 
 let fields = 0;
+/**
+ * A part that stays closed until it is wanted. It opens itself where a box in it
+ * is at fault, which could not otherwise be pointed at.
+ */
+export function fold(summary, props, ...children) {
+	const view = h('details', props, h('summary', {}, summary), ...children);
+	view.addEventListener('invalid', () => { view.open = true; }, true);
+	return view;
+}
+
 // The label points at the control, so a list's choices do not become part of its name
 export function field(label, control, hint) {
 	const id = control.id || `field-${++fields}`;

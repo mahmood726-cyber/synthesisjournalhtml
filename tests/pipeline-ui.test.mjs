@@ -214,7 +214,8 @@ test('the editor-in-chief assesses before seeing the other report', async () => 
 	await manager.getByRole('button', {name: 'Save assessment'}).click();
 	await yes(manager);
 	await message(manager, 'Assessment saved.');
-	await manager.getByRole('heading', {name: 'Ready to publish'}).waitFor();
+	// Said to be ready to publish only once there is a file for readers
+	await manager.getByRole('heading', {name: /^(Every report is content|Ready to publish)$/}).waitFor();
 });
 
 test('the program prepares the article, the author is asked about the proof, and one click publishes', async () => {

@@ -29,12 +29,19 @@ const lateness = (proof) => (daysLeft(proof.due_date) < 0 ? `, ${days(-daysLeft(
 /** What an accepted paper waits for the editor to do; nothing while the authors have it */
 export function proofNeed(paper) {
 	const p = paper.proof;
-	if (!p || p.closed_at) return {rank: 3, text: 'Ready to publish'};
+	// Nothing can be published without the file readers will download
+	const unfiled = (text) => ({rank: 3, text: `${text}: no file for readers yet`, action: 'Open'});
+	if (!p || p.closed_at) {
+		return paper.hasFile ? {rank: 3, text: 'Accepted: send a proof, then publish', action: 'Open'} : unfiled('Accepted');
+	}
 	if (paper.version !== p.paper_version) {
 		return {rank: 2, text: `Changed since proof ${p.number}: send a new one`, action: 'Open'};
 	}
 	if (p.answer === 'corrections') return {rank: 2, text: `Corrections to proof ${p.number}`, action: 'Open'};
-	if (p.answer === 'approved') return {rank: 3, text: `Proof ${p.number} approved: ready to publish`};
+	if (p.answer === 'approved') {
+		return paper.hasFile ? {rank: 3, text: `Proof ${p.number} approved: ready to publish`}
+			: unfiled(`Proof ${p.number} approved`);
+	}
 	if (daysLeft(p.due_date) >= 0) return null;
 	return {rank: 1, text: `Proof ${p.number} unanswered${lateness(p)}`, proofLate: true, action: 'Open'};
 }

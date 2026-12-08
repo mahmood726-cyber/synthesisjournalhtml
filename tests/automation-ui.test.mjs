@@ -234,7 +234,11 @@ test('the checks return it, with the passages, and nothing is rejected', async (
 test('corrected and sent again, it passes and the reviewer is invited', async () => {
 	await author.locator('input[name="manuscript"]').setInputFiles(path.join(folder, 'right.docx'));
 	await author.locator('input[name="anonymised"]').setInputFiles(path.join(folder, 'right-blind.docx'));
-	await author.getByLabel('Your reply to the editor and reviewers').fill('The percentage is corrected.');
+	// After an automatic return only the files are asked for; the rest is folded, the reply optional
+	const reply = author.getByLabel('Your reply to the editor and reviewers (optional)');
+	assert.equal(await reply.isVisible(), false);
+	assert.equal(await author.locator('#revise textarea[name="title"]').isVisible(), false);
+	assert.equal(await author.getByRole('heading', {name: 'Decision and reviewer comments'}).count(), 0);
 	await author.getByRole('button', {name: 'Check and send revision'}).click();
 	await yes(author);
 	await message(author, 'Revised version sent.');
@@ -243,6 +247,8 @@ test('corrected and sent again, it passes and the reviewer is invited', async ()
 	await author.reload();
 	await checks(author).getByText('found nothing that must be put right').waitFor();
 	await shot(author, '4-passed');
+	assert.deepEqual(await rows('select response from public.revisions'),
+		[{response: 'No reply was written. This version was sent to correct points raised by the automated checks.'}]);
 
 	reviewer = await signIn('rui@rui.example');
 	await reviewer.getByRole('link', {name: `Answer: ${TITLE}`}).click();

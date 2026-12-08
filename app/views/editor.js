@@ -57,7 +57,7 @@ const invitesItself = (s, reviews) => s.checks?.state === 'passed' && Boolean(s.
 export async function desk(ctx) {
 	const {store, journal} = ctx;
 	const auto = await automationOn(ctx);
-	const [submissions, authors, assignments, articles, proofs, states, gaps, automatic, decisions] = await Promise.all([
+	const [submissions, authors, assignments, articles, proofs, states, gaps, automatic, decisions, finals] = await Promise.all([
 		store.select('submissions', {journal_id: journal.id}),
 		store.select('submission_authors'),
 		store.select('review_assignments'),
@@ -67,6 +67,7 @@ export async function desk(ctx) {
 		auto ? store.select('invitation_gaps') : [],
 		auto ? store.select('automatic_invitations') : [],
 		auto ? store.select('decisions') : [],
+		store.select('files', {kind: 'published'}),
 	]);
 	const asked = new Set(automatic.map((a) => a.assignment_id));
 	const own = new Set(authors.filter((a) => a.user_id === store.userId).map((a) => a.submission_id));
@@ -86,6 +87,7 @@ export async function desk(ctx) {
 			const gap = checks?.state === 'passed'
 				? ofRound(gaps.filter((x) => x.submission_id === s.id), s.round) : null;
 			const paper = {...s, reviews, shown, names, proof, checks, gap, automatic: asked,
+				hasFile: finals.some((f) => f.submission_id === s.id),
 				inviting: Boolean(auto?.auto_invite),
 				// A person has decided on this version before: who reviews it is theirs
 				decided: decisions.some((d) => d.submission_id === s.id && d.round === s.round
@@ -636,6 +638,24 @@ export async function editorPaper(ctx, id) {
 			min: dayFromNow(0), value: dayFromNow(21)})),
 		h('button', {type: 'submit'}, 'Invite reviewer'));
 
+	// The last version that was reviewed: those who reported on it and may still be asked
+	const reported = canInvite ? earlier.filter((a) => a.status === 'submitted') : [];
+	const lastRound = Math.max(0, ...reported.map((a) => a.round));
+	const again = reported.filter((a) => a.round === lastRound
+		&& choices.some((c) => c.user_id === a.reviewer_id && !c.problem)
+		&& !thisRound.some((b) => b.reviewer_id === a.reviewer_id)
+		&& !namedIn(notes?.opposed, reviewerOf(a.reviewer_id))).map((a) => a.reviewer_id);
+	const inviteAgain = again.length > 0 && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: () => {
+		const due = invite.elements.due;
+		if (!due.reportValidity()) return;
+		ctx.confirm(`Ask ${again.map(nameOf).join(' and ')} to review version ${paper.round}, due ${day(new Date(due.value))}?`,
+			'Send invitations', () => ctx.attempt(async () => {
+				for (const userId of again) {
+					await ctx.store.rpc('invite_reviewer', {p_submission: id, p_reviewer: userId, p_due: due.value});
+				}
+			}, {done: 'Invitations recorded.'}));
+	}}, `Invite the ${again.length === 1 ? 'reviewer' : `${again.length} reviewers`} of version ${lastRound} again`));
+
 	const cleaned = h('input', {type: 'file', accept: ACCEPT});
 	const revisable = ['accepted', 'rejected', 'revisions_requested'].includes(paper.status) && paper.shown !== 'published';
 
@@ -680,6 +700,7 @@ export async function editorPaper(ctx, id) {
 		canInvite && h('section', {id: 'invite'}, heading('Invite a reviewer'),
 			early.preprint && ctx.journal.review_model === 'double_anonymous' && h('p', {class: 'alert'},
 				'A public preprint of this manuscript names its authors. Reviewers undertake not to look for it when they accept; one may still come across it.'),
+			inviteAgain,
 			invite,
 			suggestionList(found, (userId) => {
 				reviewer.value = userId;

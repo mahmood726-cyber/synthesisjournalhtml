@@ -143,8 +143,9 @@ export async function editorPipeline(ctx, paper, {assignments, conflicts, proofs
 			`Nothing has been sent to the authors: an editor reads first. ${outcome.reason}`),
 		outcome?.outcome === 'revisions' && h('p', {class: 'note'},
 			`The reports were sent to the authors on ${day(outcome.at)} with a request for revision. No editor has decided.`),
-		ready && d && h('section', {id: 'ready'}, h('h2', {}, 'Ready to publish'),
-			h('p', {}, 'Every report is content. Nothing is published until you do it.'),
+		ready && d && h('section', {id: 'ready'}, h('h2', {}, d.has_file ? 'Ready to publish' : 'Every report is content'),
+			h('p', {}, d.has_file ? 'Every report is content. Nothing is published until you do it.'
+				: 'Nothing is published until you do it.'),
 			d.notes.length > 0 && h('ul', {class: 'note'}, d.notes.map((n) => h('li', {dir: 'auto'}, n))),
 			d.missing.length > 0 && h('div', {class: 'note'}, h('p', {}, 'Not recorded, and not made up:'),
 				h('ul', {}, d.missing.map((m) => h('li', {}, m)))),

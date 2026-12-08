@@ -127,6 +127,7 @@ test('an author consents on the submission form, off until chosen', async () => 
 	await page.locator('input[name="manuscript"]').setInputFiles(path.join(work, 'full.txt'));
 	await page.locator('input[name="anonymised"]').setInputFiles(path.join(work, 'blind.pdf'));
 	await fillStatements(page);
+	await page.getByText('Preprint (optional)', {exact: true}).click();
 	const address = page.getByLabel('Print the corresponding author’s e-mail address', {exact: false});
 	assert.equal(await address.isChecked(), false);
 	await want.check();
@@ -161,6 +162,7 @@ test('an author consents on the submission form, off until chosen', async () => 
 	await page.locator('input[name="manuscript"]').setInputFiles(path.join(work, 'full.pdf'));
 	await page.locator('input[name="anonymised"]').setInputFiles(path.join(work, 'blind.pdf'));
 	await fillStatements(page);
+	await page.getByText('Preprint (optional)', {exact: true}).click();
 	await page.getByLabel('Also post this version as a preprint').check();
 	await page.getByLabel('Licence of the preprint').selectOption('CC BY 4.0');
 	await page.getByRole('checkbox', {name: 'I agree to all of these'}).check();

@@ -2,6 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {journalLink, handSent} from '../app/letters.js';
+import {proofNeed} from '../app/views/proofs.js';
 
 const at = (url) => new URL(url);
 
@@ -21,4 +22,15 @@ test('a message sent by hand carries the journal’s address', () => {
 	assert.equal(handSent('Please review.', 'Test Journal', 'https://x.example/#/todo'),
 		'Please review.\n\nTest Journal\nhttps://x.example/#/todo\n');
 	assert.equal(handSent('Please review.', 'Test Journal', ''), 'Please review.\n\nTest Journal\n');
+});
+
+test('an accepted paper is called ready to publish only when it is', () => {
+	const approved = {number: 2, paper_version: 3, answer: 'approved', due_date: new Date()};
+	assert.match(proofNeed({version: 3, proof: approved, hasFile: true}).text, /ready to publish/);
+	for (const paper of [{version: 3, proof: approved, hasFile: false}, {version: 1, hasFile: false}, {version: 1, hasFile: true}]) {
+		const need = proofNeed(paper);
+		assert.doesNotMatch(need.text, /ready to publish/i);
+		// The list of things to do then offers to open it, not to publish it
+		assert.equal(need.action, 'Open');
+	}
 });

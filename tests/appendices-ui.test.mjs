@@ -118,6 +118,7 @@ test('an author is asked for it, is refused an unfit file, and sends both', asyn
 	await author.locator('input[name="manuscript"]').setInputFiles(file('full.pdf'));
 	await author.locator('input[name="anonymised"]').setInputFiles(file('blind.pdf'));
 	await author.getByLabel('Completed reporting checklist').setInputFiles(file('checklist.pdf'));
+	await author.getByText('Appendices (optional)', {exact: true}).click();
 	await author.getByRole('button', {name: 'Add an appendix'}).click();
 	await author.getByLabel('Title of appendix 1').fill('All invented results');
 	await author.getByLabel('File of appendix 1').setInputFiles(file('program.exe'));

@@ -65,6 +65,7 @@ test('an author submits a manuscript', async () => {
 	await page.getByLabel('Title').fill(TITLE);
 	await page.getByLabel('Abstract').fill('<img src=x onerror=alert(1)> is only text here.');
 	await page.getByLabel('Competing interests').fill('None');
+	await page.getByLabel('Your affiliation (optional)').fill('Invented Institute');
 	const full = path.join(work, 'full.txt');
 	const blind = path.join(work, 'blind.txt');
 	await writeFile(full, 'by Ada');
@@ -74,6 +75,9 @@ test('an author submits a manuscript', async () => {
 	await fillStatements(page);
 	// Key points: one to a line, five at most, each at most 200 characters; the form says what is wrong
 	const keyPoints = page.getByLabel('Key points (optional)');
+	// The long optional boxes are folded away until asked for
+	assert.equal(await keyPoints.isVisible(), false);
+	await page.getByText('Acknowledgements, key points and plain-language summary (optional)').click();
 	await keyPoints.fill(['1', '2', '3', '4', '5', '6'].map((n) => `KEYPOINT point ${n}`).join('\n'));
 	assert.match(await keyPoints.evaluate((box) => box.validationMessage), /at most 5 key points/);
 	await keyPoints.fill(`KEYPOINT ${'x'.repeat(200)}`);
@@ -358,6 +362,17 @@ test('each author’s roles are chosen from one box, in words, and nothing is ch
 	await page.goto(`${base}#/author`);
 });
 
+test('a second submission starts with the name and affiliation given before', async () => {
+	await viewAs('Ada Author');
+	await page.getByRole('link', {name: 'Your manuscripts'}).first().click();
+	await page.getByRole('link', {name: 'Start a submission'}).click();
+	await heading('New submission').waitFor();
+	assert.equal(await page.getByLabel('Your name as it should appear').inputValue(), 'Ada Author');
+	assert.equal(await page.getByLabel('Given names of yours').inputValue(), 'Made');
+	assert.equal(await page.getByLabel('Family name of yours').inputValue(), 'Up');
+	assert.equal(await page.getByLabel('Your affiliation (optional)').inputValue(), 'Invented Institute');
+});
+
 test('a refused form keeps everything that was typed', async () => {
 	await viewAs('Ben Author');
 	await page.getByRole('link', {name: 'Start a submission'}).click();
@@ -613,6 +628,26 @@ test('a manager downloads the files indexes take, and sees what is missing', asy
 	assert.match(pubmed.bytes.toString(), /<FirstName>Mina<\/FirstName><LastName>Teacher<\/LastName>/);
 });
 
+test('a notice has its own package and delivery date, and is listed as not in the PubMed file', async () => {
+	await viewAs('Omar Editor');
+	await page.goto(`${base}#/editor/stage/published`);
+	await page.getByRole('link', {name: TITLE}).click();
+	await page.getByLabel('What readers should know').fill('A made-up correction of a made-up number.');
+	await page.getByRole('button', {name: 'Publish notice'}).click();
+	await confirmYes();
+	await message('Notice published.');
+	await page.goto(`${base}#/editor/indexing`);
+	await heading('Indexing files').waitFor();
+	await page.locator('#pubmed-apart').getByText('1 notice is not in the PubMed file and needs to be reported to PubMed separately:').waitFor();
+	await page.locator('#pubmed-apart li', {hasText: `Correction of`}).filter({hasText: TITLE}).waitFor();
+	await page.getByLabel(new RegExp(`^Day the files of Correction of .*, ${TITLE} were delivered$`)).waitFor();
+	const download = page.waitForEvent('download');
+	await page.getByRole('button', {name: 'Download all packages (.zip)'}).click();
+	await download;
+	await page.getByText(/packages in the download, 1 of them for corrections/).waitFor();
+	await page.goto(base);
+});
+
 test('an author sends a revision and the reviewer sees the new version', async () => {
 	const SALT = 'Salt substitutes in village kitchens';
 	await viewAs('Ben Author');
@@ -633,9 +668,11 @@ test('an author sends a revision and the reviewer sees the new version', async (
 	assert.equal(await page.getByLabel('Keywords (optional)').inputValue(), 'salt, villages');
 	await page.getByText('Author details and statements').click();
 	await page.getByText('Competing interests: None declared in revision.').waitFor();
-	await page.getByLabel('Reviewer', {exact: true}).selectOption({label: 'Li Reviewer'});
-	await page.getByRole('button', {name: 'Invite reviewer'}).click();
-	await message('Invitation recorded.');
+	// Those who reported on the last version are asked again in one step
+	await page.getByRole('button', {name: /^Invite the reviewer of version 1 again$/}).click();
+	assert.match(await page.locator('#confirm[open]').innerText(), /Ask Li Reviewer to review version 2/);
+	await confirmYes();
+	await message('Invitations recorded.');
 	await viewAs('Li Reviewer');
 	await page.getByRole('button', {name: `Accept: ${SALT} (version 2)`}).click();
 	await message('Accepted.');
