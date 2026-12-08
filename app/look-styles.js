@@ -50,7 +50,7 @@ const JOINED = `
 
 const PRINT = `
 @media print{
-  body.look{background:none!important}
+  body.look{background:#fff!important}
   :root{--paper:#fff;--ink:#000;--soft:#333;--rule:#999;--deep:#000;--mist:#fff;--bright:#555}
   .look :is(.band,.current,.issue-head,.head,.news,.list li,.abstract,.facts,.pager a){background:none!important;color:#000!important;box-shadow:none!important;clip-path:none!important}
   .look :is(.band,.current,.issue-head,.head,.news,.list li,.abstract) *{color:#000!important}

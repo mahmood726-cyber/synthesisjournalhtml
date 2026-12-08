@@ -87,5 +87,5 @@ test('every look keeps the page the reader is on marked in forced-colours mode, 
 });
 
 test('no look prints a page background: the notebook’s squared paper must not run through the text on paper', () => {
-	for (const id of IDS) assert.match(lookCss(id), /@media print\{[^]*body\.look\{background:none!important\}/, id);
+	for (const id of IDS) assert.match(lookCss(id), /@media print\{[^]*body\.look\{background:#fff!important\}/, id);
 });
