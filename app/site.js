@@ -435,7 +435,7 @@ ${place.collection}
 ${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${v.say('noticeHeading', {kind: v.say(n.kind), date: v.date(n.published_at)})}</h2><p class="text"${v.theirs} dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</div>`).join('\n')}
 ${byline(authors, (n) => v.say("andMore", {count: String(n)}))}
 ${terms(journal, article, v)}
-<p class="meta where"><span class="published">${v.say('publishedOn', {date: v.date(article.published_at)})}</span>${where ? ` <span>${where}.</span>` : ''}${article.doi ? ` <a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}${article.full_text ? ` <span class="readtime">${v.say('readingTime', {minutes: String(Math.max(1, Math.round(wordCount(article.full_text) / 230)))})}</span>` : ''}</p>
+<p class="meta where"><span class="published">${v.say('publishedOn', {date: v.date(article.published_at)})}</span>${where ? ` ${where}.` : ''}${article.doi ? ` <a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}${article.full_text ? ` <span class="readtime">${v.say('readingTime', {minutes: String(Math.max(1, Math.round(wordCount(article.full_text) / 230)))})}</span>` : ''}</p>
 ${place.preprint}
 <p class="print-id" dir="auto">${v.wrote(journal.name)}. ${article.doi ? `https://doi.org/${escape(article.doi)}. ` : ''}${escape(base + articlePath(article))}</p>`;
 	const download = file ? `<a class="button" href="${escape(file)}">${v.say('downloadArticle', {type: escape(article.file_extension.toUpperCase())})}</a>` : '';
