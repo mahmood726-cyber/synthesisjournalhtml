@@ -42,3 +42,23 @@ export function deliveryText(result) {
 		open: `Due ${due} (${n(days)} left).`,
 	}[state];
 }
+
+/**
+ * Everything whose files PubMed Central is owed: each article, and each correction,
+ * retraction or expression of concern on it, which goes as a file of its own.
+ * @returns {{key: string, article: object, notice: object|null, published_at: Date}[]}
+ */
+export function toDeliver(articles, notices = []) {
+	return articles.flatMap((article) => [{key: article.submission_id, article, notice: null, published_at: article.published_at},
+		...notices.filter((n) => n.submission_id === article.submission_id)
+			.map((notice) => ({key: `notice.${notice.id}`, article, notice, published_at: notice.published_at}))]);
+}
+
+/** How many are past the deadline with no delivery recorded, in one line */
+export function overdueText(items, sentOn, now = new Date()) {
+	const late = items.filter((item) => delivery(item.published_at, sentOn(item), now)?.state === 'overdue');
+	const count = (list, word) => list.length && `${list.length} ${word}${list.length === 1 ? '' : 's'}`;
+	const parts = [count(late.filter((i) => !i.notice), 'article'), count(late.filter((i) => i.notice), 'notice')].filter(Boolean);
+	return {late: late.length, text: late.length ? `${parts.join(' and ')} past the four-week delivery deadline with no delivery recorded.`
+		: 'No article or notice is past the four-week delivery deadline without a delivery recorded.'};
+}

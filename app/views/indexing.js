@@ -10,7 +10,7 @@ import {toTiff, typeOf} from '../xml/raster.js';
 import {noticeHolder} from '../xml/common.js';
 import {zip} from '../site.js';
 import {pdfText} from '../pdf-text.js';
-import {delivery, deliveryText} from '../xml/delivery.js';
+import {delivery, deliveryText, toDeliver, overdueText} from '../xml/delivery.js';
 
 export {noticeHolder};
 
@@ -179,7 +179,7 @@ export async function indexingPage(ctx) {
 				'Download PubMed Central package (.zip)'))];
 	}
 
-	/** Every article chosen above, each as its own package, in one zip for a person to upload one by one */
+	/** Every article chosen above and every notice on one, each as its own package, in one zip for a person to upload one by one */
 	function bulk() {
 		const result = h('div', {});
 		const run = () => ctx.attempt(async () => {
@@ -189,8 +189,20 @@ export async function indexingPage(ctx) {
 			const failedPdfa = [];
 			const noText = [];
 			let n = 0;
-			for (const article of all) {
-				result.replaceChildren(h('p', {role: 'status'}, `Making package ${++n} of ${all.length}…`));
+			let noticed = 0;
+			const items = toDeliver(all, notices);
+			for (const {article, notice} of items) {
+				result.replaceChildren(h('p', {role: 'status'}, `Making package ${++n} of ${items.length}…`));
+				if (notice) {
+					// A notice has no PDF, figures or appendices of its own
+					const made = noticeFiles(article, notice);
+					const done = pmcPackage({journal, article, notice, xml: made.xml, pdf: null});
+					files.set(done.name, done.bytes);
+					noticed += 1;
+					const must = [...done.problems, ...made.problems].filter((p) => p.level === 'must');
+					if (must.length) unready.push({title: `${KIND[notice.kind]}: ${article.title}`, count: must.length});
+					continue;
+				}
 				const extra = await converted(article);
 				const made = articleFiles(article, extra.images);
 				const {bytes: pdf, notes: pdfNotes} = await pdfFor(article.file_extension === 'pdf' ? article.file_path : null);
@@ -205,19 +217,20 @@ export async function indexingPage(ctx) {
 				if (must.length) unready.push({title: article.title, count: must.length});
 			}
 			if (!files.size) throw new Error('there is no article to make a package of');
-			files.set('README.txt', new TextEncoder().encode(`One package for each article, named as PubMed Central asks. Unzip this file and upload the packages one at a time; each is a zip of its own. ${unready.length ? `${unready.length} of them lack something PubMed Central requires, listed in the program.` : 'None lacks anything required that the checks can find.'}
+			files.set('README.txt', new TextEncoder().encode(`One package for each article, and one for each correction, retraction and expression of concern on them, named as PubMed Central asks. Unzip this file and upload the packages one at a time; each is a zip of its own. ${unready.length ? `${unready.length} of them lack something PubMed Central requires, listed in the program.` : 'None lacks anything required that the checks can find.'}
 `));
 			save(zip(files), 'application/zip', `${String(journal.slug || "journal").replace(/[^a-z0-9-]/gi, "")}-packages.zip`);
-			result.replaceChildren(h('p', {}, `${plural(files.size - 1, 'package')} in the download.`),
+			result.replaceChildren(h('p', {}, `${plural(files.size - 1, 'package')} in the download${
+				noticed ? `, ${noticed} of them for corrections, retractions or expressions of concern` : ''}.`),
 				failedPdfa.length > 0 && [h('p', {class: 'late'}, `${plural(failedPdfa.length, 'PDF')} could not be made into PDF/A; the original is in its package:`),
 					h('ul', {class: 'indexing'}, failedPdfa.map((say) => h('li', {dir: 'auto'}, say)))],
 				noText.length > 0 && [h('p', {class: 'late'}, `${plural(noText.length, 'PDF')} hold${noText.length === 1 ? 's' : ''} only pictures of pages, which cannot be searched or read by a screen reader. PubMed Central does not require text, but readers and Google Scholar do:`),
 					h('ul', {class: 'indexing'}, noText.map((title) => h('li', {dir: 'auto'}, title)))],
-				unready.length > 0 && [h('p', {class: 'late'}, `${plural(unready.length, 'article')} lack${unready.length === 1 ? 's' : ''} something required:`),
+				unready.length > 0 && [h('p', {class: 'late'}, `${plural(unready.length, 'package')} lack${unready.length === 1 ? 's' : ''} something required:`),
 					h('ul', {class: 'indexing'}, unready.map((u) => h('li', {dir: 'auto'}, `${u.title}: ${plural(u.count, 'required item')}`)))]);
 		}, {stay: true, done: 'Packages created. Nothing has been sent.'});
 		return [h('h3', {}, 'All packages at once'),
-			h('p', {class: 'muted'}, 'One download holding a package for each article chosen above, such as the 25 an application needs. Each package inside is the same as the one made article by article below.'),
+			h('p', {class: 'muted'}, 'One download holding a package for each article chosen above, such as the 25 an application needs, and for each correction, retraction or expression of concern on them. Each package inside is the same as the one made one by one below.'),
 			h('p', {}, h('button', {type: 'button', onclick: run}, 'Download all packages (.zip)')), result];
 	}
 
@@ -282,22 +295,21 @@ export async function indexingPage(ctx) {
 			h('button', {type: 'submit', class: 'quiet'}, 'Record holder'));
 	}
 
-	// When each article's files went to PubMed Central. The journal's records do not hold it,
+	// When each article's or notice's files went to PubMed Central. The journal's records do not hold it,
 	// so it is remembered in this browser only; the deadline itself comes from the publication date.
-	const sentKey = (article) => key(`sent.${article.submission_id}`);
-	const sentOn = (article) => kept(`sent.${article.submission_id}`);
-	function deliveryRow(article) {
+	const sentOn = (item) => kept(`sent.${item.key}`);
+	function deliveryRow(item, name) {
 		const text = h('span', {role: 'status'});
-		const box = h('input', {type: 'date', value: sentOn(article), 'aria-label': `Day the files of ${article.title} were delivered`,
+		const box = h('input', {type: 'date', value: sentOn(item), 'aria-label': `Day the files of ${name} were delivered`,
 			onchange: () => {
 				try {
-					localStorage.setItem(sentKey(article), box.value);
+					localStorage.setItem(key(`sent.${item.key}`), box.value);
 				} catch { /* the page works without it */ }
 				show();
 				summary();
 			}});
 		const show = () => {
-			const result = delivery(article.published_at, box.value);
+			const result = delivery(item.published_at, box.value);
 			text.textContent = deliveryText(result);
 			text.className = result?.state === 'overdue' || result?.state === 'sent-late' ? 'late' : 'muted';
 		};
@@ -306,11 +318,9 @@ export async function indexingPage(ctx) {
 	}
 	const behind = h('p', {role: 'status'});
 	function summary() {
-		const late = articles.filter((a) => delivery(a.published_at, sentOn(a))?.state === 'overdue');
-		behind.className = late.length ? 'late' : 'muted';
-		behind.textContent = late.length
-			? `${plural(late.length, 'article')} past the four-week delivery deadline with no delivery recorded.`
-			: 'No article is past the four-week delivery deadline without a delivery recorded.';
+		const found = overdueText(toDeliver(articles, notices), sentOn);
+		behind.className = found.late ? 'late' : 'muted';
+		behind.textContent = found.text;
 	}
 
 	function row(article) {
@@ -321,7 +331,7 @@ export async function indexingPage(ctx) {
 		return h('li', {},
 			h('h3', {class: 'title', dir: 'auto'}, article.title),
 			h('p', {class: 'muted'}, `${where ? `${where}. ` : ''}Published ${day(article.published_at)}.`),
-			deliveryRow(article),
+			deliveryRow(toDeliver([article])[0], article.title),
 			!article.copyright_holder && ctx.roles.includes('manager') && holderForm(article),
 			figures.length > 0 && figureBox(article, figures),
 			offer(article.title, (more) => articleFiles(article, more),
@@ -330,9 +340,22 @@ export async function indexingPage(ctx) {
 			own.map((notice) => {
 				const name = `${KIND[notice.kind]} of ${day(notice.published_at)}`;
 				return h('div', {class: 'note'}, h('p', {}, `${name}: a file of its own.`),
+					deliveryRow(toDeliver([article], [notice])[1], `${name}, ${article.title}`),
 					offer(`${name}, ${article.title}`, () => noticeFiles(article, notice), {}, null, notice, article));
 			}),
 			ctx.roles.some((role) => role === 'editor' || role === 'manager') && correctForm(article));
+	}
+
+	const apart = h('div', {id: 'pubmed-apart'});
+	/** The PubMed file holds articles only: the notices on those chosen, to be told to PubMed another way */
+	function showApart() {
+		const listed = toDeliver(chosen(), notices).filter((item) => item.notice);
+		apart.replaceChildren(...listed.length ? [h('p', {class: 'late'},
+			`${plural(listed.length, 'notice')} ${listed.length === 1 ? 'is' : 'are'} not in the PubMed file and ${
+				listed.length === 1 ? 'needs' : 'need'} to be reported to PubMed separately:`),
+		h('ul', {class: 'indexing'}, listed.map(({article, notice}) => h('li', {dir: 'auto'},
+			`${KIND[notice.kind]} of ${day(notice.published_at)}: ${article.title}${article.doi ? ` (article DOI ${article.doi})` : ''}${
+				notice.doi ? `, notice DOI ${notice.doi}` : ''}`)))] : []);
 	}
 
 	let limit = AT_ONCE;
@@ -350,6 +373,7 @@ export async function indexingPage(ctx) {
 		more.hidden = all.length <= limit;
 		// An earlier PubMed result may no longer be true
 		left.replaceChildren();
+		showApart();
 	}
 
 	const pubmed = () => ctx.attempt(async () => {
@@ -439,6 +463,7 @@ export async function indexingPage(ctx) {
 		h('p', {class: 'muted'}, 'One file for the articles chosen above. Only journals the US National Library of Medicine has accepted may send it.'),
 		h('p', {}, h('button', {type: 'button', onclick: pubmed}, 'Download PubMed file')),
 		left,
+		apart,
 		h('h2', {}, 'PubMed Central'),
 		h('p', {class: 'muted'}, 'PubMed Central asks for each article’s files within four weeks of its publication. Record the day you delivered an article’s files beside it; the day is kept in this browser only.'),
 		(summary(), behind),
