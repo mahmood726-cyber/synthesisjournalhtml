@@ -105,6 +105,10 @@ ${COVER_CSS}@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
 .every{list-style:none;margin:0;padding:0}
 .every li{padding-block:.7rem;border-block-end:1px solid var(--rule)}
 .every span{display:block;font:.9rem/1.5 var(--sans);color:var(--soft)}
+/* A page of titles is not a page of underlines: they show when pointed at */
+.every li>a{color:var(--ink);text-decoration:none}
+.every li>a:hover{color:var(--deep);text-decoration:underline}
+.every .file{margin-inline-start:.5rem;font-weight:600}
 /* Policies and the editorial board */
 .policy h3{margin-block:1.75rem .5rem;font-size:1.15rem}
 .policy{scroll-margin-top:1rem}
@@ -193,13 +197,12 @@ ${COVER_CSS}@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
   .take:not(:has(.button)){display:none}
   .actions.take-more{display:flex;margin-block:1rem 0;font-weight:400;font-size:.95rem}
 }
-/* At a glance: the first sentences of the aim, the results and the conclusions, set apart from the abstract */
+/* At a glance: sentences of the aim, the results and the conclusions, set apart from the abstract */
 .glance{margin-block:1.75rem 0;padding-inline-start:1.1rem;border-inline-start:3px solid var(--deep)}
 .article .glance h2{font:600 .85rem/1.3 var(--sans);letter-spacing:.02em;color:var(--deep);margin:0 0 .6rem;padding:0;border:0}
 .glance dl{margin:0}.glance dl>div{margin-block:0 .65rem}
 .glance dt{font:650 .8rem/1.4 var(--sans);color:var(--soft)}
 .glance dd{margin:0;font-size:1.05rem;line-height:1.55}
-.glance .meta{margin:.4rem 0 0;font-size:.8rem}
 .glance ul{margin:0;padding-inline-start:1.1rem}.glance li{margin-block:0 .5rem;font-size:1.05rem;line-height:1.55}
 /* Plain-language summary: the authors' own summary for a reader outside the field, ruled like the abstract */
 section.summary{margin-block-start:1.75rem;padding:.25rem clamp(1.1rem,3vw,1.75rem) .6rem;border-block:1px solid var(--rule,currentColor)}

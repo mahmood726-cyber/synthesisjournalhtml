@@ -3,6 +3,7 @@
 // journal's own records. The same issue always gets the same cover, and the
 // pictures decorate and claim nothing about the articles.
 import {PALETTES, random} from './cover-art.js';
+import {issueDate} from './issues.js';
 import {moreCovers, MORE_COVER_CSS} from './cover-looks-more.js';
 import {medicalCovers, medicalCoverCss} from './cover-looks-medical.js';
 import {SPECS} from './look-specs.js';
@@ -58,8 +59,7 @@ const WORDS = {
 	ar: {vol: 'المجلد', no: 'العدد', volume: 'المجلد', issue: 'العدد', Issue: 'العدد', Number: 'العدد', cover: 'غلاف', locale: 'ar-u-nu-latn'},
 };
 const wordsOf = (issue) => WORDS[issue.lang] ?? WORDS.en;
-const monthOf = (issue) => new Date(Math.max(...issue.articles.map((a) => new Date(a.published_at).getTime())))
-	.toLocaleDateString(wordsOf(issue).locale, {month: 'long', year: 'numeric', timeZone: 'UTC'});
+const monthOf = (issue) => issueDate(issue)?.toLocaleDateString(wordsOf(issue).locale, {month: 'long', year: 'numeric', timeZone: 'UTC'}) ?? '';
 const labelOf = (issue) => [issue.volume && `${wordsOf(issue).volume} ${issue.volume}`, issue.number && `${wordsOf(issue).issue} ${issue.number}`]
 	.filter(Boolean).join(', ') || issue.title;
 const numbersOf = (issue) => [issue.volume && `${wordsOf(issue).vol} ${issue.volume}`, issue.number && `${wordsOf(issue).no} ${issue.number}`]
@@ -97,7 +97,7 @@ function pen(escape) {
 }
 
 const frame = (kind, issue, escape, parts) => `<svg class="cover art lc-${kind}" viewBox="0 0 300 400" role="img" aria-label="${
-	escape(`${wordsOf(issue).cover}: ${labelOf(issue)}, ${monthOf(issue)}`)}">
+	escape(`${wordsOf(issue).cover}: ${[labelOf(issue), monthOf(issue)].filter(Boolean).join(', ')}`)}">
 ${parts.filter(Boolean).join('\n')}
 <rect width="4" height="400" fill="#000" opacity=".1"/>
 </svg>`;

@@ -47,12 +47,15 @@ function anchors(fullText) {
 	return (name) => (taken.has(name) ? `${name}-own` : name);
 }
 
+// The heading a converter gives loose paragraphs; it says nothing, so it is not printed
+const named = (section) => Boolean(section.title) && section.title !== 'Text';
+
 /** The headings a reader can jump to: [id, words] */
 export function contentsOf(fullText, {prefix = 'ft-', words = WORDS} = {}) {
 	if (!fullText || validateFullText(fullText).length) return [];
 	const anchor = anchors(fullText);
 	return [
-		...fullText.sections.filter((s) => s.level === 1 && s.title).map((s) => [`${prefix}${s.id}`, s.title]),
+		...fullText.sections.filter((s) => s.level === 1 && named(s)).map((s) => [`${prefix}${s.id}`, s.title]),
 		...(fullText.acknowledgements ? [[`${prefix}${anchor('acknowledgements')}`, words.acknowledgements]] : []),
 		...(fullText.references.length ? [[`${prefix}${anchor('references')}`, words.references]] : []),
 	];
@@ -175,7 +178,7 @@ ${full}${caption(b)}
 		/** A section: its heading, if it has one, and its blocks */
 		section(section) {
 			const level = section.level + 1;
-			const heading = section.title
+			const heading = named(section)
 				? `<h${level} id="${at(section.id)}" dir="auto">${escape(section.title)}</h${level}>\n` : '';
 			return `${heading}${section.blocks.map((b) => blocks[b.type](b)).join('\n')}`;
 		},

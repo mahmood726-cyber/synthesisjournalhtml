@@ -54,7 +54,8 @@ export function moreCovers({pen, sized, frame, monthOf, numbersOf, turnOf, inkOn
 		const ink = '#13222a';
 		const parts = [box(0, 0, 300, 400, '#fbfcfc'), box(0, 0, 84, 400, deep)];
 		const name = sized(journal.name, 340, [27, 24, 21, 18, 15], 0.58, 1);
-		parts.push(`<text class="c-name" transform="rotate(-90 52 372)" x="52" y="372" font-size="${name.size}" fill="#ffffff">${escape(name.lines[0] ?? '')}</text>`);
+		// Turned to run up the spine; a name of wide letters is narrowed to the height there is
+		parts.push(`<g transform="rotate(-90 52 372)">${text('c-name', 52, 372, name.size, '#ffffff', name.lines[0] ?? '', {width: 340, wide: 0.58})}</g>`);
 		const number = String(issue.number || issue.volume || '').slice(0, 3);
 		if (number) parts.push(text('c-num', 104, 190, number.length > 1 ? 120 : 160, deep, number, {width: 176, wide: 0.6}));
 		parts.push(box(104, 214, 172, 3, ink));

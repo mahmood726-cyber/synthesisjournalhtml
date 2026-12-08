@@ -102,7 +102,8 @@ ${actions ? `<p class="hero-actions">${actions}</p>` : ''}
 			s.abstract_words ? say('asksWords', {words: String(s.abstract_words)}) : '',
 			checklistOf(s.checklist) ? say('asksChecklist', {name: checklistOf(s.checklist)[1]}) : '',
 		].filter(Boolean);
-		return open.length ? `<section class="part"><div class="wrap"><h2>${say('whatWePublish')}</h2>
+		// A list of bare names tells an author nothing
+		return open.some((s) => String(s.policy ?? '').trim()) ? `<section class="part"><div class="wrap"><h2>${say('whatWePublish')}</h2>
 <ul class="types">${open.map((s) => `<li><h3${written}>${escape(s.name)}</h3><p${written}>${escape(s.policy)}</p><ul>${asks(s).map((a) => `<li>${a}</li>`).join('')}</ul></li>`).join('\n')}</ul></div></section>` : '';
 	}
 

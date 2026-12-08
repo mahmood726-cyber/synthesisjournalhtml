@@ -2,6 +2,7 @@
 // public website and by the screen where a manager chooses the colour.
 
 /** Each colour: the band, an accent and a tint; then the same for dark screens */
+import {issueDate, onlyDate} from './issues.js';
 import {PALETTES, STYLES, random} from './cover-art.js';
 import {LOOKS, lookOf} from './looks.js';
 import {lookCover} from './cover-looks.js';
@@ -95,8 +96,7 @@ export function cover(journal, issue, escape) {
 	return (kind === 'classic' ? classic : illustrated)(journal, issue, escape);
 }
 
-const monthOf = (issue) => new Date(Math.max(...issue.articles.map((a) => new Date(a.published_at).getTime())))
-	.toLocaleDateString('en-GB', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+const monthOf = (issue) => issueDate(issue)?.toLocaleDateString('en-GB', {month: 'long', year: 'numeric', timeZone: 'UTC'}) ?? '';
 const labelOf = (issue) => [issue.volume && `Volume ${issue.volume}`, issue.number && `issue ${issue.number}`]
 	.filter(Boolean).join(', ') || issue.title;
 
@@ -121,9 +121,10 @@ function illustrated(journal, issue, escape) {
 	const numbers = [issue.volume && `Vol. ${issue.volume}`, issue.number && `No. ${issue.number}`]
 		.filter(Boolean).join('  ');
 	// The issue's own title where it has one, otherwise its first article
-	const about = fit(issue.title || issue.articles[0]?.title || '', 36, 2);
+	// A title that is only the date is already at the head of the cover
+	const about = fit((issue.title && !onlyDate(issue.title) ? issue.title : issue.articles[0]?.title) || '', 36, 2);
 	const rule = (y) => `<rect x="16" y="${y}" width="268" height=".8" fill="${ink}" opacity=".7"/>`;
-	return `<svg class="cover art" viewBox="0 0 300 400" role="img" aria-label="${escape(`Cover: ${label}, ${month}`)}">
+	return `<svg class="cover art" viewBox="0 0 300 400" role="img" aria-label="${escape(`Cover: ${[label, month].filter(Boolean).join(', ')}`)}">
 <rect width="300" height="400" fill="${ground}"/>
 <svg x="0" y="0" width="300" height="400" viewBox="0 0 300 400">${art}</svg>
 <rect width="300" height="${40 + title.length * size * 1.02}" fill="${ground}" opacity=".9"/>
@@ -143,8 +144,7 @@ ${about.map((line, i) => text('coverline', 16, (about.length > 1 ? 367 : 383) + 
  * @param {(value: string) => string} escape  makes text safe to place in the page
  */
 function classic(journal, issue, escape) {
-	const newest = new Date(Math.max(...issue.articles.map((a) => new Date(a.published_at).getTime())));
-	const month = newest.toLocaleDateString('en-GB', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+	const month = monthOf(issue);
 	const label = [issue.volume && `Volume ${issue.volume}`, issue.number && `issue ${issue.number}`]
 		.filter(Boolean).join(', ') || issue.title;
 	const text = (kind, x, y, size, words, anchor = 'middle') =>
@@ -220,7 +220,7 @@ function classic(journal, issue, escape) {
 	const freckles = Array.from({length: 26}, () =>
 		`<circle cx="${next(300)}" cy="${next(400)}" r="${0.3 + next(1.1)}"/>`).join('');
 
-	return `<svg class="cover" viewBox="0 0 300 400" role="img" aria-label="${escape(`Cover: ${label}, ${month}`)}">
+	return `<svg class="cover" viewBox="0 0 300 400" role="img" aria-label="${escape(`Cover: ${[label, month].filter(Boolean).join(', ')}`)}">
 <rect class="paper" width="300" height="400"/>
 <g class="age">${freckles}<rect width="300" height="400" fill="none" stroke-width="22"/><rect width="300" height="400" fill="none" stroke-width="9"/></g>
 <rect class="frame" x="14" y="12" width="274" height="376" stroke-width="1.8"/><rect class="frame" x="18.5" y="16.5" width="265" height="367" stroke-width=".6"/>

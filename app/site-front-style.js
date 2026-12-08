@@ -69,6 +69,10 @@ main.narrow{max-width:76rem}main.narrow>*{max-width:46rem}main.narrow>.part{max-
 .home aside .issue-name{font-size:1.2rem}
 .home aside.beside .facts{background:var(--mist)}
 .home .shelf-part{padding-block-end:2.5rem}
+/* The row of covers holds a whole number of them: none is cut in half at the edge */
+.home .shelf-part .shelf{grid-auto-columns:calc((100% - 5 * 1.75rem) / 6);scroll-snap-type:x mandatory;padding-inline:0}
+@media (max-width:62rem){.home .shelf-part .shelf{grid-auto-columns:calc((100% - 3 * 1.75rem) / 4)}}
+@media (max-width:40rem){.home .shelf-part .shelf{grid-auto-columns:calc((100% - 1.75rem) / 2)}}
 .part{border-block-start:1px solid var(--rule);padding-block:3.5rem}
 .part h2{margin:0 0 1.75rem;color:var(--ink);font-size:1.9rem}
 .types{list-style:none;margin:0;padding:0;border-block-start:2px solid var(--ink)}

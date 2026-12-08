@@ -249,7 +249,13 @@ describe('the public website in each look', () => {
 				['style.css', `body{display:grid;grid-template-columns:repeat(4,300px)}${COVER_CSS}${LOOK_COVER_CSS}`]]);
 			await open(page, 'index.html');
 			const outside = await page.evaluate(() => [...document.querySelectorAll('svg.cover')].flatMap((svg, i) =>
-				[...svg.querySelectorAll('text')].map((text) => ({text, box: text.getBBox()}))
+				// Where each line really lies on the cover (which is 300 wide here): a turned line's own box says where it
+				// would lie unturned
+				[...svg.querySelectorAll('text')].map((text) => {
+					const at = text.getBoundingClientRect();
+					const from = svg.getBoundingClientRect();
+					return {text, box: {x: at.x - from.x, y: at.y - from.y, width: at.width, height: at.height}};
+				})
 					.filter(({box}) => box.x < -1 || box.x + box.width > 301.5 || box.y < -2 || box.y + box.height > 402)
 					.map(({text, box}) => `cover ${i}: "${text.textContent.slice(0, 30)}" ${Math.round(box.x)}..${Math.round(box.x + box.width)}, ${Math.round(box.y + box.height)}`)));
 			if (shots) await page.screenshot({path: path.join(shots, `looks-covers-${id}.png`), fullPage: true});

@@ -14,27 +14,45 @@ const SHOWN = [/^(Objectives?|Aims?|Purpose)[.:]\s*/i, /^(Results?|Findings)[.:]
 // Full stops that do not end a sentence
 const SHORT = /\b(vs|e\.g|i\.e|cf|approx|ca|al|Fig|Dr|Prof|St|No)\.$/;
 
-function firstSentence(text) {
+export function sentences(text) {
+	const found = [];
+	let from = 0;
 	for (const end of text.matchAll(/[.!?؟](?=\s+\p{Lu}|\s*$)/gu)) {
-		const sentence = text.slice(0, end.index + 1);
-		if (!SHORT.test(sentence)) return sentence;
+		const sentence = text.slice(from, end.index + 1);
+		if (SHORT.test(sentence)) continue;
+		found.push(sentence.trim());
+		from = end.index + 1;
 	}
-	return text;
+	if (text.slice(from).trim()) found.push(text.slice(from).trim());
+	return found;
 }
+const firstSentence = (text) => sentences(text)[0] ?? '';
+
+// A result worth setting apart: a number of its own (not the one in "COVID-19") with an effect or an interval
+const NUMBER = /(?<![\p{L}\p{N}-])\d/u;
+const EFFECT = /%|\b(?:confidence interval|credible interval|prediction interval|interquartile|(?:risk|odds|hazard|rate|prevalence) ratios?|(?:risk|mean) differences?|prevalence|proportion|pooled|sensitivity|specificity|increas\w*|decreas\w*|reduc\w*)\b|\d-fold\b/i;
+const SHORT_EFFECT = /\b(?:CI|CrI|IQR|a?[ORH]R|IRR|SMD|WMD|MD|AUC)\b/;
+const measured = (sentence) => NUMBER.test(sentence) && (EFFECT.test(sentence) || SHORT_EFFECT.test(sentence));
 
 /**
  * The first sentence of the aim, the results and the conclusions of an abstract
  * whose authors labelled them. Their own words and labels; nothing is written for
  * them, and an abstract without these labels gives nothing.
+ * @param {object} [options]
+ * @param {boolean} [options.measured]  give nothing unless a sentence of the results
+ *   carries a number with an effect or an interval, and show that sentence
  * @returns {{label: string, text: string}[]}
  */
-export function digest(abstract) {
+export function digest(abstract, options = {}) {
 	const parts = String(abstract ?? '').split(/\n\s*\n/).map((part) => part.trim().replace(/\s+/g, ' '));
+	const result = parts.find((p) => SHOWN[1].test(p));
+	const figure = result && sentences(result.replace(SHOWN[1], '')).find(measured);
+	if (options.measured && !figure) return [];
 	return SHOWN.flatMap((kind) => {
 		const part = parts.find((p) => kind.test(p));
 		if (!part) return [];
 		const [found] = kind.exec(part);
-		const text = firstSentence(part.slice(found.length));
+		const text = options.measured && kind === SHOWN[1] ? figure : firstSentence(part.slice(found.length));
 		return text ? [{label: found.trim(),
 			text: text.length > 240 ? `${text.slice(0, 240).replace(/\s+\S*$/, '')}…` : text}] : [];
 	});
@@ -53,7 +71,7 @@ export function siteLook(journal, {escape, voice: v, folio}) {
 
 	/** The nameplate and navigation; the front page also says which issue is out */
 	function masthead({name, nav, front, issn}) {
-		const issue = front && folio ? `<p class="folio"><a href="${folio[0]}">${folio[1]}</a> <span>${folio[2]}</span>${
+		const issue = front && folio ? `<p class="folio"><a href="${folio[0]}">${folio[1]}</a>${folio[2] ? ` <span>${folio[2]}</span>` : ''}${
 			issn ? ` <span>ISSN ${escape(issn)}</span>` : ''}</p>` : '';
 		return `<div class="band"><header class="top${front ? ' front' : ''}">${name}${issue ? `\n${issue}\n` : ''}<nav aria-label="${say('journalNav')}">${nav}</nav></header></div>`;
 	}

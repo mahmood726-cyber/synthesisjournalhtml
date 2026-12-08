@@ -1,7 +1,7 @@
 // Builds the public journal as plain files: one page per article with the citation
 // tags Google Scholar reads, its download in the same folder, policy page,
 // sitemap. The result works on any static web host.
-import {issuesOf, issueSlug} from './issues.js';
+import {issuesOf, issueSlug, saysWhen} from './issues.js';
 import {languageOf, translationsOf, autonym} from './languages.js';
 import {siteLabels} from './site-labels.js';
 import {ris} from './cite.js';
@@ -12,11 +12,12 @@ import {preprintSite, PREPRINT_CSS} from './site-preprints.js';
 import {coverFor} from './presence.js';
 import {POLICIES, policiesOf, adoptedOn, boardOf} from './policies.js';
 import {articleBody, contentsOf, figuresOf, wordCount, ARTICLE_CSS} from './fulltext/html.js';
+import {validateFullText, plainText} from './fulltext/model.js';
 import {faviconOf, ORCID_MARK, DETAIL_CSS} from './site-details.js';
 import {fontFiles} from './fonts-data.js';
 import {headLinks, structuredData, bibtex, cslJson} from './discover.js';
 import {declarationsHtml} from './statements.js';
-import {siteLook, digest} from './site-looks.js';
+import {siteLook, digest, sentences} from './site-looks.js';
 import {epubFiles, hasEpub, bookDate} from './epub.js';
 import {numbered, sizeOf} from './appendices.js';
 import {frontDesign} from './site-front.js';
@@ -189,6 +190,66 @@ const paragraphs = (text, labels = true, marks = ' dir="auto"') => escape(labels
 	.map((part) => `<p${typeof marks === 'function' ? marks(part.trim()) : marks} class="text">${
 		labels ? part.trim().replace(LABEL, '<strong>$1$2</strong>') : part.trim()}</p>`).join('\n');
 
+const CONCLUSION = /^(?:Conclusions?|Interpretation)\s*[.:]\s*/i;
+// A sentence that opens an abstract by speaking of its own earlier version, not of the work
+const ABOUT_VERSION = /\b(?:corrected version|this version|original (?:article|version|draft|finding)|supersedes)\b|\b(?:are|is|were|was|have been|has been) (?:now )?(?:corrected|withdrawn)\b|^(?:corrections?|erratum|editorial note)\b/i;
+// How authors mark the closing sentence where they gave no labels
+const CLOSING = /^(?:in conclusion|conclusions?\b|we conclude|overall,|taken together|these (?:findings|results) (?:suggest|show|indicate)|(?:(?:corrected|main|principal|key) )?findings?\s*:|(?:the )?(?:central|main|principal) (?:result|finding)\b)/i;
+
+/**
+ * What a list says of an article: its conclusion where the abstract has one that can
+ * be told apart, otherwise its opening, past any note about an earlier version.
+ */
+function saying(abstract) {
+	const parts = abstract.replace(CAPS_LABEL, '\n').split(/\n+/).map((part) => part.trim()).filter(Boolean);
+	const labelled = parts.find((part) => CONCLUSION.test(part))?.replace(CONCLUSION, '')
+		// A label can also stand in the middle of a line, written as a word with a colon
+		?? /(?:^|[.!?]\s+)(?:Conclusions?|CONCLUSIONS?|Interpretation|INTERPRETATION)\s*:\s*([^]*)$/.exec(parts.join(' '))?.[1];
+	if (labelled?.trim()) return labelled;
+	const all = sentences(parts.join(' '));
+	const closing = all.findIndex((sentence) => CLOSING.test(sentence));
+	if (closing >= 0) {
+		// "Findings:" and the like say nothing more in a list
+		return all.slice(closing).join(' ').replace(/^(?:(?:corrected|main|principal|key) )?findings?\s*:\s*(.)/iu,
+			(whole, first) => first.toUpperCase());
+	}
+	const first = all.findIndex((sentence) => !ABOUT_VERSION.test(sentence));
+	return first > 0 ? all.slice(first).join(' ') : abstract;
+}
+
+/** Words alone: no title copied at the head, no labels, no punctuation */
+const bare = (text, title) => abstractShown(text, title).replace(CAPS_LABEL, '\n').split(/\n+/)
+	.map((part) => part.trim().replace(LABEL, '')).join('').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/**
+ * A body that holds the abstract once more, word for word, as converted files often
+ * do. Where the body is nothing else, it is the article and the abstract is not set
+ * above it; where there is more, the repeated paragraphs are left out of the body.
+ * Only the web page is arranged so: the record and its files are not touched.
+ */
+function onceOnly(article) {
+	const whole = {fullText: article.full_text, abstractInBody: false};
+	const wanted = bare(String(article.abstract ?? ''), article.title);
+	if (wanted.length < 120 || !article.full_text || validateFullText(article.full_text).length) return whole;
+	const prose = article.full_text.sections.flatMap((s) => s.blocks).filter((b) => b.type === 'paragraph' || b.type === 'list');
+	const words = prose.map((b) => (b.type === 'paragraph' ? bare(plainText(b.content, article.full_text), article.title) : null));
+	for (let from = 0; from < prose.length; from++) {
+		let sofar = '';
+		for (let to = from; to < prose.length && words[to] !== null && wanted.startsWith(sofar + words[to]); to++) {
+			sofar += words[to];
+			if (sofar !== wanted) continue;
+			if (to - from + 1 === prose.length) return {fullText: article.full_text, abstractInBody: true};
+			const gone = new Set(prose.slice(from, to + 1));
+			const sections = article.full_text.sections.map((s) => ({...s, blocks: s.blocks.filter((b) => !gone.has(b))}))
+				// A heading left with nothing under it, not even a smaller heading, goes too
+				.filter((s, i, all) => s.blocks.length || !article.full_text.sections[i].blocks.length || all[i + 1]?.level > s.level);
+			const fullText = {...article.full_text, sections};
+			return validateFullText(fullText).length ? whole : {fullText, abstractInBody: false};
+		}
+	}
+	return whole;
+}
+
 /** The authors, each place of work listed once and numbered */
 function byline(authors, more = (n) => `+${n}`) {
 	const places = [...new Set(authors.map((a) => a.affiliation).filter(Boolean))];
@@ -288,10 +349,13 @@ function glance(article, v) {
 			`<li${v.record(article)}>${escape(point)}</li>`).join('')}</ul></aside>\n`;
 	}
 	// Each labelled part on its own, however the abstract was broken into lines
-	const parts = digest(abstractShown(article.abstract, article.title).replace(CAPS_LABEL, '\n\n').replace(/\n+/g, '\n\n'));
+	const parts = digest(abstractShown(article.abstract, article.title).replace(CAPS_LABEL, '\n\n').replace(/\n+/g, '\n\n'),
+		{measured: true});
 	if (parts.length < 2) return '';
+	// One case for the labels, however the authors typed them
+	const named = (label) => label.replace(/[.:]$/, '').toLowerCase().replace(/^\p{L}/u, (c) => c.toUpperCase());
 	return `<aside class="glance" aria-labelledby="glance"><h2 id="glance">${v.say('atAGlance')}</h2><dl>${parts.map((p) =>
-		`<div><dt>${escape(p.label.replace(/[.:]$/, ''))}</dt><dd${v.record(article)}>${escape(p.text)}</dd></div>`).join('')}</dl><p class="meta">${v.say('atAGlanceNote')}</p></aside>\n`;
+		`<div><dt>${escape(named(p.label))}</dt><dd${v.record(article)}>${escape(p.text)}</dd></div>`).join('')}</dl></aside>\n`;
 }
 
 /** The authors' own plain-language summary under the abstract, in their paragraphs; nothing where they wrote none */
@@ -341,16 +405,17 @@ function articlePage(journal, article, notices, base, links, place, v) {
 		back: v.words.t('backToText'), missing: v.words.t('pictureMissing'), described: v.words.t('pictureDescribed'),
 		fullSize: v.words.t('fullSizeImage'),
 		attributes: own ? ` lang="${v.words.code}" dir="${v.words.dir}"` : ''};
+	const {fullText, abstractInBody} = onceOnly(article);
 	// Asked only about headings of a full text that has been found sound
-	const isSection = (id) => article.full_text.sections.some((s) => `ft-${s.id}` === id);
-	const plates = figuresOf(article.full_text);
+	const isSection = (id) => fullText.sections.some((s) => `ft-${s.id}` === id);
+	const plates = figuresOf(fullText);
 	/** One entry of the list of contents: [id, safe words, attributes] */
-	const contents = [...(article.abstract ? [['abstract', v.say('abstract')]] : []),
+	const contents = [...(article.abstract && !abstractInBody ? [['abstract', v.say('abstract')]] : []),
 		...(String(article.plain_language_summary ?? '').trim() ? [['plain-language-summary', v.say('plainLanguageSummary')]] : []),
 		...added.map((t) => [`lang-${t.language.code}`, escape(autonym(t.language)),
 			` lang="${t.language.code}" dir="${t.language.dir}"`]),
 		...(article.keywords?.length ? [['keywords', v.say('keywords')]] : []),
-		...contentsOf(article.full_text, {words: fullWords}).map(([id, label]) =>
+		...contentsOf(fullText, {words: fullWords}).map(([id, label]) =>
 			// A section's heading is the author's; the others are the page's own words
 			[id, escape(label), isSection(id) ? own : '']),
 		// Straight to the first figure and the first table, where the paper has them
@@ -382,10 +447,10 @@ ${place.preprint}
 <nav class="contents" aria-label="${v.say('inThisArticle')}"><ol>${contents.map(([id, label, marks]) => `<li><a href="#${escape(id)}">${isolated(label, marks)}</a></li>`).join('')}</ol></nav>
 <article>
 ${v.look ? v.look.head(top, actions, {article, retracted}) : `${top}\n${actions}`}
-${glance(article, v)}${article.abstract ? `<section class="abstract"><h2 id="abstract">${v.say('abstract')}</h2>\n${paragraphs(abstractShown(article.abstract, article.title), true, v.record(article))}</section>` : ''}${after}${plainSummary(article, v)}
+${glance(article, v)}${article.abstract && !abstractInBody ? `<section class="abstract"><h2 id="abstract">${v.say('abstract')}</h2>\n${paragraphs(abstractShown(article.abstract, article.title), true, v.record(article))}</section>` : ''}${after}${plainSummary(article, v)}
 ${added.map((t) => `${translated(t)}\n`).join('')}${route(article, v)}
 ${article.keywords?.length ? `<h2 id="keywords">${v.say('keywords')}</h2><ul class="keywords">${article.keywords.map((word) => `<li${v.record(article)}>${escape(word)}</li>`).join('')}</ul>` : ''}
-${articleBody(article.full_text, {escape, words: fullWords, own,
+${articleBody(fullText, {escape, words: fullWords, own,
 	fileAddress: (name) => (article.figure_places?.[name] ? name : null)})}
 ${appendicesHtml(article, v)}
 <h2 id="declarations">${v.say('declarations')}</h2>
@@ -519,7 +584,7 @@ function buildOne({journal, articles, notices, issues: notes = [], files, figure
 	/** The opening of an abstract, ending between words */
 	const summary = (text, title = '') => {
 		// Without the labels of a structured abstract, which read oddly run together
-		let whole = abstractShown(text, title).split(/\n+/).map((part) => part.trim().replace(LABEL, '').trim())
+		let whole = (title ? saying(abstractShown(text, title)) : String(text)).split(/\n+/).map((part) => part.trim().replace(LABEL, '').trim())
 			.join(' ').replace(/\s+/g, ' ').trim();
 		// A label can also stand in the middle of a line that was run together. Only a capitalised one:
 		// "the main results:" inside a sentence is not a label
@@ -568,8 +633,9 @@ ${p.meta}${thumb}</li>`;
 		}).join('\n')}</ul>`);
 
 	const addressOf = (issue) => `issues/${issueSlug(issue)}.html`;
-	const monthOf = (issue) => escape(v.words.date(
-		Math.max(...issue.articles.map((a) => new Date(a.published_at).getTime())), {month: 'long', year: 'numeric'}));
+	// Nothing where the issue's name says when: the month of its last article could contradict it
+	const monthOf = (issue) => (saysWhen(issue) ? '' : escape(v.words.date(
+		Math.max(...issue.articles.map((a) => new Date(a.published_at).getTime())), {month: 'long', year: 'numeric'})));
 	const [current, previous] = issues;
 	// The nameplate of a chosen look names the issue that is out
 	v.look = siteLook(journal, {escape, voice: v,
@@ -624,9 +690,9 @@ ${p.meta}${thumb}</li>`;
 	].filter(Boolean).join('\n');
 	/** When an issue came out and how much it holds */
 	const issueFacts = (issue) => [monthOf(issue), v.number('articleCount', issue.articles.length)]
-		.join(escape(v.words.t('listSeparator')));
+		.filter(Boolean).join(escape(v.words.t('listSeparator')));
 	/** A row of covers that can be swiped or scrolled through */
-	const shelf = (chosen, up, all = false, here) => `<ul class="shelf${all ? ' all' : ''}">${chosen.map((issue) => `<li><a href="${up}${addressOf(issue)}"${issue === here ? ' aria-current="page"' : ''}>${shown.face(issue, up, {lazy: true})}<strong dir="auto">${issueHtml(issue, v)}</strong><span>${monthOf(issue)}</span>${shown.credit(issue) ? `<span class="credit" dir="auto">${shown.credit(issue)}</span>` : ''}</a></li>`).join('\n')}</ul>`;
+	const shelf = (chosen, up, all = false, here) => `<ul class="shelf${all ? ' all' : ''}">${chosen.map((issue) => `<li><a href="${up}${addressOf(issue)}"${issue === here ? ' aria-current="page"' : ''}>${shown.face(issue, up, {lazy: true})}<strong dir="auto">${issueHtml(issue, v)}</strong>${monthOf(issue) ? `<span>${monthOf(issue)}</span>` : ''}${shown.credit(issue) ? `<span class="credit" dir="auto">${shown.credit(issue)}</span>` : ''}</a></li>`).join('\n')}</ul>`;
 	/** The pieces of the panel about the current issue */
 	const panel = current && {
 		cover: coverFor(current, more.covers) ? `<div class="current-cover">${shown.framed(current, '')}</div>`
@@ -732,7 +798,6 @@ ${articlesOf}</div>`;
 		out.set(address, page({title: `${issueText(issue, v)} | ${journal.name}`, up: '../', journal, links, here: 'archive.html', v,
 			body: `<main id="content">
 <p class="trail"><a href="../archive.html">${say('allIssues')}</a></p>
-${turn}
 ${arrangement}
 ${turn}${v.look && issues.length > 1 ? `\n${v.look.more(shelf(issues, '../', false, issue))}` : ''}
 </main>`}));
@@ -753,7 +818,9 @@ ${shown.collectionList()}
 ${years.map((year) => `<section class="year"><h2>${year}</h2>\n<ul class="every">${ordered.filter((a) => iso(a.published_at).startsWith(year))
 		.map((a) => {
 			const marks = v.record(a, false);
-			return `<li dir="auto"><a href="${articlePath(a)}index.html"${marks}>${retracted.has(a.submission_id) ? v.label(say('retractedPrefix'), marks) : ''}${escape(a.title)}</a><span>${escape(a.authors.join(', '))}. ${v.date(a.published_at)}</span></li>`;
+			const kind = a.section ? `${v.wrote(a.section)}. ` : '';
+			const file = a.file_extension ? ` <a class="file" href="${articlePath(a)}article.${escape(a.file_extension)}" aria-label="${say('fileOf', {type: escape(a.file_extension.toUpperCase()), title: escape(a.title)})}">${escape(a.file_extension.toUpperCase())}</a>` : '';
+			return `<li dir="auto"><a href="${articlePath(a)}index.html"${marks}>${retracted.has(a.submission_id) ? v.label(say('retractedPrefix'), marks) : ''}${escape(a.title)}</a><span>${escape(shortList(a.authors))}</span><span>${kind}${v.date(a.published_at)}.${file}</span></li>`;
 		}).join('\n')}</ul></section>`).join('\n') || `<p>${say('nothingYet')}</p>`}
 </main>`}));
 	// The About page keeps the layout of an article: its sections listed on one side, one column to read

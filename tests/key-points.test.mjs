@@ -267,7 +267,7 @@ describe('on the website', () => {
 		const html = page(record({key_points: []}));
 		assert.match(html, /<aside class="glance" aria-labelledby="glance"><h2 id="glance">At a glance<\/h2><dl>/);
 		assert.match(html, /<dt>Objective<\/dt><dd[^>]*>To test x in y\.<\/dd>/);
-		assert.match(html, /first sentences/);
+		assert.doesNotMatch(html, /first sentences/);
 		assert.doesNotMatch(html, /keypoints/);
 		// A record from before the column existed
 		const old = record();
