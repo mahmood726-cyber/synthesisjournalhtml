@@ -225,7 +225,8 @@ export function packageName(journal, article, notice) {
 	const unique = part(notice ? notice.id : article.submission_id);
 	if (!unique) throw new Error('the article has no identifier to name its files');
 	// As PubMed Central names packages: journal, volume, issue where there is one, then the identifier
-	const held = notice ?? article;
+	// A corrected volume or issue does not rename the files an article has already gone out under
+	const held = notice ?? article.named_as ?? article;
 	return [part(journal.slug) || 'journal', part(held.volume), part(held.issue), unique].filter(Boolean).join('-');
 }
 

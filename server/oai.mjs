@@ -65,7 +65,7 @@ export function oai({data, base}) {
 		const address = `${home}oai`;
 		const identifier = (article) => `oai:${host}:article/${article.submission_id}`;
 		const notices = await select('article_notices');
-		const changed = (article) => Math.max(+article.published_at,
+		const changed = (article) => Math.max(+article.published_at, +new Date(article.corrected_at ?? 0),
 			...notices.filter((n) => n.submission_id === article.submission_id).map((n) => +n.published_at));
 		const articles = async () => (await select('articles', {journal_id: journal.id}))
 			.sort((a, b) => changed(a) - changed(b) || a.submission_id.localeCompare(b.submission_id));

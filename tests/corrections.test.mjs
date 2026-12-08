@@ -3,6 +3,7 @@
 import {test, describe} from 'node:test';
 import assert from 'node:assert/strict';
 import {freshSite, submitted, decide, publishPaper, versionOf, denied} from './harness.mjs';
+import {packageName} from '../app/xml/common.js';
 
 const withSite = (fn) => async () => {
 	const site = await freshSite();
@@ -83,5 +84,30 @@ describe('technical corrections', () => {
 		assert.equal(await site.count('author', 'technical_corrections'), 0);
 		assert.equal(await site.count('stranger', 'technical_corrections'), 0);
 		assert.equal(await site.count('editor', 'technical_corrections'), 1);
+	}));
+});
+
+describe('corrections of numbers and names', () => {
+	test('an article has pages or an article number, and either can be put right', withSite(async (site) => {
+		const id = await published(site);
+		const correct = (changes) => site.call('editor', 'correct_published', id, 'Put right.', JSON.stringify(changes));
+		await correct({elocation_id: 'e0106'});
+		await assert.rejects(correct({first_page: '15', last_page: '20'}), /not both/);
+		await correct({elocation_id: '', first_page: '15', last_page: '20'});
+		const article = await row(site, 'select * from public.articles');
+		assert.equal(article.elocation_id, null);
+		assert.equal(article.first_page, '15');
+	}));
+
+	test('a corrected volume keeps the first file name, and the change is dated', withSite(async (site) => {
+		const id = await published(site);
+		const before = await row(site, 'select * from public.articles');
+		assert.equal(before.corrected_at, null);
+		await site.call('editor', 'correct_published', id, 'Volume.', JSON.stringify({volume: '7'}));
+		await site.call('editor', 'correct_published', id, 'Again.', JSON.stringify({volume: '8'}));
+		const after = await row(site, 'select * from public.articles');
+		assert.ok(after.corrected_at);
+		const journal = {slug: 'testj'};
+		assert.equal(packageName(journal, after), packageName(journal, before));
 	}));
 });

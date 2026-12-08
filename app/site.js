@@ -824,8 +824,8 @@ ${groups.filter((group) => policies.some((p) => p.group === group && p.text)).ma
 	out.set('feed.xml', feed(journal, ordered, base, shown.entries(base)));
 	const urls = ['', 'all.html', 'about.html', 'policies.html', ...(notices.length ? ['corrections.html'] : []), ...(board.length ? ['editorial.html'] : []), ...(journal.about?.guidelines ? ['guidelines.html'] : []),
 		...(issues.length ? ['archive.html'] : []), ...addresses.map(([a]) => a), ...ordered.map(articlePath)];
-	// When each article last changed: its publication, or a later notice
-	const changed = new Map(ordered.map((a) => [articlePath(a), iso(Math.max(new Date(a.published_at).getTime(),
+	// When each article last changed: its publication, a technical correction, or a later notice
+	const changed = new Map(ordered.map((a) => [articlePath(a), iso(Math.max(new Date(a.published_at).getTime(), new Date(a.corrected_at ?? 0).getTime(),
 		...notices.filter((n) => n.submission_id === a.submission_id).map((n) => new Date(n.published_at).getTime())))]));
 	for (const [address, when] of [...shown.addresses(), ...early.addresses()]) {
 		urls.push(address);

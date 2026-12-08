@@ -259,7 +259,8 @@ export async function indexingPage(ctx) {
 		}},
 			h('details', {}, h('summary', {}, `Correct the details of ${article.title}`),
 				h('div', {class: 'pair'}, field('Volume', box('volume', article.volume)), field('Issue', box('issue', article.issue)),
-					field('First page', box('first_page', article.first_page)), field('Last page', box('last_page', article.last_page))),
+					field('First page', box('first_page', article.first_page)), field('Last page', box('last_page', article.last_page)),
+					field('Article number', box('elocation_id', article.elocation_id))),
 				field('Licence', h('input', {name: 'licence', value: article.licence ?? '', maxlength: 200})),
 				field('Why is it being corrected?', reason, 'Required. Kept with the old values; a change to the title, authors or abstract is a correction notice.'),
 				h('button', {type: 'submit', class: 'quiet'}, 'Correct details')));
