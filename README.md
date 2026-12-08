@@ -69,3 +69,7 @@ the DOAJ, Crossref and OAI-PMH files against their published formats.
 
 `db/migrations/` holds the rules, applied wherever the journal runs. `server/` is
 the self-contained server. See `docs/spec.md` for design and limits.
+
+## Licence
+
+MIT (see `LICENSE`). The fonts in `app/fonts/` keep their own licences, which sit beside them.
