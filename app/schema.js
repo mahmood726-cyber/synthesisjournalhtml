@@ -8,11 +8,13 @@ export const TABLES = {
 	article_collections: ['submission_id'],
 	article_notices: ['id'],
 	articles: ['submission_id'],
+	assessments: ['id'],
 	audit_log: ['id'],
 	author_reports: ['submission_id', 'round'],
 	automatic_invitations: ['assignment_id'],
 	automation: ['journal_id'],
 	check_reports: ['id'],
+	clocks: ['submission_id'],
 	conflicts: ['submission_id', 'user_id'],
 	copy_checks: ['submission_id', 'round', 'sha256'],
 	crossref_deposits: ['id'],
@@ -34,18 +36,22 @@ export const TABLES = {
 	manuscript_languages: ['submission_id', 'round'],
 	message_templates: ['journal_id', 'kind'],
 	messages: ['id'],
+	nominations: ['id'],
 	preprint_appeals: ['decision_id'],
 	preprint_decisions: ['id'],
 	preprint_links: ['submission_id'],
 	preprint_requests: ['id'],
 	preprint_versions: ['preprint_id', 'number'],
 	preprints: ['id'],
+	preparations: ['submission_id', 'round'],
 	proofs: ['id'],
 	reference_dois: ['submission_id', 'reference_id'],
+	report_outcomes: ['submission_id', 'round'],
 	review_assignments: ['id'],
 	review_pledges: ['submission_id', 'user_id'],
 	review_questions: ['id'],
 	review_undertakings: ['assignment_id', 'agreed_at'],
+	reviewer_approvals: ['journal_id', 'user_id'],
 	reviewer_expertise: ['journal_id', 'user_id'],
 	reviewer_standing: ['journal_id', 'user_id'],
 	reviews: ['assignment_id'],
@@ -64,7 +70,7 @@ export const TABLES = {
 
 /** Columns holding a date or a time; the screens expect Date values */
 export const DATE_COLUMNS = new Set([
-	'accepted_at', 'accepted_on', 'added_at', 'agreed_at', 'answered_at', 'appealed_at', 'at', 'cancelled_at', 'changed_at',
+	'accepted_at', 'accepted_on', 'added_at', 'approved_at', 'author_due', 'due_at', 'started_at', 'agreed_at', 'answered_at', 'appealed_at', 'at', 'cancelled_at', 'changed_at',
 	'checked_at', 'closed_at', 'closes_on', 'confirmed_at', 'content_at', 'corrected_at', 'created_at', 'decided_at', 'disputed_at',
 	'due_date', 'expired_at', 'first_posted_at', 'invited_at', 'joined_at', 'made_at', 'reminded_at', 'mail_since',
 	'posted_at', 'published_at', 'received_on', 'recorded_at', 'requested_at', 'saved_at', 'send_after', 'sent_at',
@@ -73,11 +79,11 @@ export const DATE_COLUMNS = new Set([
 
 /** Function arguments the database takes as JSON */
 export const JSON_ARGUMENTS = new Set(['p_changes', 'p_about', 'p_answers', 'p_authors', 'p_coauthors', 'p_consent', 'p_details',
-	'p_full_text', 'p_funders', 'p_settings', 'p_statements', 'p_suggested', 'p_opposed', 'p_translations', 'p_report',
+	'p_full_text', 'p_funders', 'p_nominees', 'p_settings', 'p_statements', 'p_suggested', 'p_opposed', 'p_translations', 'p_report',
 	'p_points']);
 
 /** Functions that return rows; every other function returns one value */
 export const TABLE_FUNCTIONS = new Set([
-	'author_feedback', 'author_names', 'discussion', 'imported_articles', 'journal_people', 'reviewer_choices',
+	'at_risk', 'author_feedback', 'author_names', 'discussion', 'imported_articles', 'journal_people', 'reviewer_choices',
 	'reviewer_commitments', 'withheld_submissions',
 ]);

@@ -127,7 +127,7 @@ export async function journal(site, settings = {}) {
 	await person(site, 'rhea', {knows: ['sleep']});
 	await person(site, 'sol', {knows: ['sleep']});
 	await save(site, {...ALL, standing_reviewer: people.manager, ...settings});
-	await site.db.query(`update public.reviewer_expertise set keywords = '{sleep,apnoea}' where user_id = $1`,
+	await site.db.query(`update public.reviewer_expertise set keywords = '{sleep,invented}' where user_id = $1`,
 		[people.rhea]);
 }
 /** Sent, passed and given its reviewers */

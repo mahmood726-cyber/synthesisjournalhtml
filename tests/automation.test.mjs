@@ -223,6 +223,16 @@ const SYSTEM = [
 	`app.system_screening_result('${id(1)}', 1, 1, false, 'PASS', '{}', '{}', '{}')`,
 	`app.system_copy_check('${id(1)}', 1, 'x', '[]')`, 'app.system_invitable()', `app.system_invite('${id(1)}')`,
 	'app.system_expire()',
+	'app.system_clock()',
+	'app.system_nominations()',
+	"app.system_nomination_sent('a@example.org', false)",
+	'app.system_to_prepare()',
+	"app.system_prepared_file('00000000-0000-4000-8000-000000000000', 1, '00000000-0000-4000-8000-000000000000', 1, 'a')",
+	"app.system_prepared_text('00000000-0000-4000-8000-000000000000', 1, '{}', '[]')",
+	"app.system_prepared_proof('00000000-0000-4000-8000-000000000000', 1)",
+	"app.system_prepared('00000000-0000-4000-8000-000000000000', 1, '[]')",
+	'app.system_proof_reminders()',
+	'app.system_means(false, false)',
 ];
 
 describe('the program’s own steps', () => {
