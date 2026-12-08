@@ -55,6 +55,7 @@ export const TABLES = {
 	screening_states: ['submission_id', 'round'],
 	screenings: ['id'],
 	sections: ['id'],
+	standing_reviewers: ['journal_id'],
 	statements: ['submission_id'],
 	submission_authors: ['submission_id', 'position'],
 	submissions: ['id'],

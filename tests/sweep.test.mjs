@@ -66,6 +66,7 @@ test('signed-in users can run exactly the listed functions', async () => {
 		'app.can_edit',
 		'app.current_round',
 		'app.email',
+		'app.every_editor_kind',
 		'app.has_request',
 		'app.has_role',
 		'app.in_proof',

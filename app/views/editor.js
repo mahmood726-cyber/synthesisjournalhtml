@@ -350,9 +350,9 @@ function publishForm(ctx, paper, files, fullText, rules, proofStatus, preview = 
 	const missing = () => {
 		if (!preview) return [];
 		const typed = Object.fromEntries([...new FormData(form)].map(([name, value]) => [name, String(value).trim() || null]));
-		const {volume, issue, first_page: firstPage, last_page: lastPage, doi, licence} = typed;
+		const {volume, issue, first_page: firstPage, last_page: lastPage, elocation_id: number, doi, licence} = typed;
 		return publishingGaps({journal: ctx.journal, hasPdf: ready?.extension === 'pdf',
-			article: {...preview, volume, issue, first_page: firstPage, last_page: lastPage, doi, licence}});
+			article: {...preview, volume, issue, first_page: firstPage, last_page: lastPage, elocation_id: number, doi, licence}});
 	};
 	const gaps = h('div', {class: 'gaps', role: 'status', 'aria-live': 'polite'});
 	const showGaps = () => {
@@ -380,7 +380,8 @@ function publishForm(ctx, paper, files, fullText, rules, proofStatus, preview = 
 		const lacking = missing();
 		const summary = [`Publish \u201c${paper.title}\u201d?`,
 			`File: the uploaded ${ready.extension.toUpperCase()}${ready.extension === 'pdf' ? '' : ' (Google Scholar reads PDF only)'}.`,
-			`Volume ${details.volume || 'none'}, issue ${details.issue || 'none'}, pages ${details.first_page || '?'} to ${details.last_page || '?'}.`,
+			`Volume ${details.volume || 'none'}, issue ${details.issue || 'none'}, ${details.elocation_id
+				? `article number ${details.elocation_id}` : `pages ${details.first_page || '?'} to ${details.last_page || '?'}`}.`,
 			`DOI: ${details.doi || (automatic ? 'given by the journal’s pattern' : 'none')}. Licence: ${details.licence}.`,
 			saved ? 'The saved full text is published with it.' : 'No full text is saved.',
 			proofStatus.approved ? `The authors approved proof ${proofStatus.number}.`
@@ -395,7 +396,9 @@ function publishForm(ctx, paper, files, fullText, rules, proofStatus, preview = 
 			field('Volume (optional)', h('input', {name: 'volume', maxlength: 20})),
 			field('Issue (optional)', h('input', {name: 'issue', maxlength: 20})),
 			field('First page (optional)', h('input', {name: 'first_page', maxlength: 20})),
-			field('Last page (optional)', h('input', {name: 'last_page', maxlength: 20}))),
+			field('Last page (optional)', h('input', {name: 'last_page', maxlength: 20})),
+			field('Article number (optional)', h('input', {name: 'elocation_id', maxlength: 20}),
+				'Instead of page numbers, for example e12.')),
 		field('DOI (optional)', h('input', {name: 'doi', placeholder: '10.1234/abcd'}),
 			automatic ? `Left empty, the journal gives one under ${rules.prefix}. A DOI is never changed.`
 				: 'A DOI is never changed. It is registered only when it is sent to Crossref.'),
