@@ -110,7 +110,7 @@ test('received and accepted are said once, in the history below the abstract, an
 	assert.equal(html.split('datetime="2025-11-03"').length - 1, 1);
 	assert.equal(html.split('datetime="2026-01-20"').length - 1, 1);
 	assert.ok(html.indexOf('class="abstract"') < html.indexOf('datetime="2025-11-03"'));
-	assert.match(html, /<p class="meta where"><span class="published">Published <time[^>]*>1 March 2026<\/time>\.<\/span> <span>Volume 1, issue 1, article e0001\.<\/span> <a href="https:\/\/doi\.org\/10\.5555\/x">/);
+	assert.match(html, /<p class="meta where"><span class="published">Published <time[^>]*>1 March 2026<\/time>\.<\/span> Volume 1, issue 1, article e0001\. <a href="https:\/\/doi\.org\/10\.5555\/x">/);
 });
 
 test('the other ways to take an article stand a second time after the abstract, for a phone', () => {
