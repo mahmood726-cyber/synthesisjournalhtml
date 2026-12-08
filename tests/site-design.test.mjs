@@ -30,10 +30,12 @@ test('the head of an article states its licence and how it was reviewed', () => 
 
 test('a long list of authors folds, with every name still in the page', () => {
 	const html = page(article({authors: people(12)}));
-	assert.match(html, /<details><summary>and 6 more<\/summary>/);
+	// Six before the fold on a wide screen, three on a phone
+	assert.match(html, /<li class="more"><details><summary><span class="wide">and 6 more<\/span><span class="phone">and 9 more<\/span><\/summary>/);
 	for (const name of people(12)) assert.ok(html.includes(name), name);
-	const short = page(article({authors: people(5)}));
-	assert.doesNotMatch(short, /<details><summary>and \d+ more/);
+	// A middling list folds on a phone only, and a short one nowhere
+	assert.match(page(article({authors: people(6)})), /<li class="more phone"><details><summary><span class="phone">and 3 more<\/span><\/summary>/);
+	assert.doesNotMatch(page(article({authors: people(4)})), /<details><summary>/);
 });
 
 test('a list shows three authors and how many more, and no copy of the title or label glued on', () => {
@@ -103,13 +105,21 @@ test('Arabic pages get the Arabic face after the design sets its own, and the fo
 	assert.ok(site(article()).has('fonts/NotoNaskhArabic.woff2'));
 });
 
-test('the head states when the paper was received and accepted, before the published line, and nothing where it holds none', () => {
-	const html = page(article({received_on: new Date('2025-11-03'), accepted_on: new Date('2026-01-20')}));
-	const strip = /<p class="strip">[\s\S]*?<\/p>/.exec(html)[0];
-	assert.match(strip, /<span>Received <time datetime="2025-11-03">3 November 2025<\/time><\/span><span>Accepted <time datetime="2026-01-20">20 January 2026<\/time><\/span>/);
-	assert.ok(html.indexOf('Accepted <time') < html.indexOf('class="meta published"'));
-	assert.doesNotMatch(page(article()), /<p class="strip">[^]*?Received/);
-	assert.doesNotMatch(/<p class="strip">[\s\S]*?<\/p>/.exec(page(article({received_on: new Date('2025-11-03')})))[0], /Accepted/);
+test('received and accepted are said once, in the history below the abstract, and the head keeps one line of publication', () => {
+	const html = page(article({received_on: new Date('2025-11-03'), accepted_on: new Date('2026-01-20'), doi: '10.5555/x'}));
+	assert.equal(html.split('datetime="2025-11-03"').length - 1, 1);
+	assert.equal(html.split('datetime="2026-01-20"').length - 1, 1);
+	assert.ok(html.indexOf('class="abstract"') < html.indexOf('datetime="2025-11-03"'));
+	assert.match(html, /<p class="meta where"><span class="published">Published <time[^>]*>1 March 2026<\/time>\.<\/span> <span>Volume 1, issue 1, article e0001\.<\/span> <a href="https:\/\/doi\.org\/10\.5555\/x">/);
+});
+
+test('the other ways to take an article stand a second time after the abstract, for a phone', () => {
+	const html = page(article());
+	assert.match(html, /<p class="actions take"><a class="button" href="article\.pdf">/);
+	const after = html.indexOf('class="actions take-more"');
+	assert.ok(after > html.indexOf('class="abstract"'));
+	assert.match(html.slice(after, after + 300), /href="citation\.ris"/);
+	assert.doesNotMatch(html.slice(after, after + 300), /article\.pdf/);
 });
 
 const withFullText = (blocks) => article({full_text: {version: 1, sections: [{id: 's1', title: 'Methods', level: 1, blocks}], references: [], acknowledgements: 'Thanks.'}});
@@ -174,4 +184,21 @@ test('an abstract whose first sentence begins with the words of the title keeps 
 		assert.ok(page(a).includes(`>${abstract}</p>`), title);
 		assert.ok(front(a).includes(abstract), title);
 	}
+});
+
+test('a cell of figures is kept on one line, and a wide picture can be swiped on a phone', () => {
+	const cell = (text) => ({content: [{text}], colspan: 1, rowspan: 1});
+	const html = page(withFullText([
+		{type: 'table', id: 't1', label: 'Table 1', caption: [{text: 'Numbers.'}], head: [[cell('Arm'), cell('Estimate')]],
+			body: [[cell('Usual care'), cell('0.82 (95% CI 0.71 to 0.95)')], [cell('12 weeks of care'), cell('325/500')]], notes: []},
+		{type: 'figure', id: 'f1', label: 'Figure 1', caption: [{text: 'A plot.'}], alt: 'A plot', file: 'g001.png', width: 1600, height: 900},
+	]));
+	assert.match(html, /<td class="ft-num" dir="auto">0\.82 \(95% CI 0\.71 to 0\.95\)<\/td>/);
+	assert.match(html, /<td class="ft-num" dir="auto">325\/500<\/td>/);
+	assert.match(html, /<td dir="auto">12 weeks of care<\/td>/);
+	const pictured = String(buildSite({journal, articles: [{...withFullText([{type: 'figure', id: 'f1', label: 'Figure 1', caption: [{text: 'A plot.'}],
+		alt: 'A plot', file: 'g001.png', width: 1600, height: 900}]), figure_places: {'g001.png': 'p'}}], notices: [],
+	files: new Map([[ID, new Uint8Array(1)]]), figures: new Map([[ID, new Map([['g001.png', new Uint8Array(1)]])]])}, 'https://example.org/')
+		.get(`articles/${ID}/index.html`));
+	assert.match(pictured, /<div class="ft-picture" role="region" aria-label="Figure 1" tabindex="0"><img src="g001\.png"/);
 });

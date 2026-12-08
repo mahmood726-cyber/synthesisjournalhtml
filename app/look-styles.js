@@ -23,6 +23,8 @@ const SHARED = `
 }
 /* A journal name of a hundred letters is held to a few lines on a phone */
 @media (max-width:40rem){.look :is(.top.front,.top) .name{font-size:clamp(1.15rem,5.2vw,1.7rem)!important;line-height:1.12!important;max-width:none!important;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}}
+/* On a phone every look's menu is one row to swipe, so the page starts near the top */
+@media (max-width:40rem){.look .top nav{display:flex;flex-direction:row;flex-wrap:nowrap;justify-content:flex-start;align-self:stretch;width:auto;min-width:0;max-width:100%;overflow-x:auto;gap:0 1.1rem;scrollbar-width:thin}.look .top nav::before{content:none}.look .top nav a{flex:none;white-space:nowrap;margin-inline:0}}
 /* What every chosen look shares */
 .folio{display:flex;flex-wrap:wrap;margin:0}
 .folio span{unicode-bidi:isolate}

@@ -23,7 +23,6 @@ main.home{max-width:none;padding:0}
 html{scroll-padding-top:4.5rem}
 .navbar a:focus-visible{outline-offset:-3px}
 .home .in-issue li:only-child{display:none}
-.published{margin-block:.6rem 0}
 /* One date is no journey: it is already said under the names */
 .route:has(li:only-child){display:none}
 .article>article>h1:first-child{margin-block-start:2.25rem}
@@ -93,7 +92,7 @@ main.narrow{max-width:76rem}main.narrow>*{max-width:46rem}main.narrow>.part{max-
   .types>li{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr);gap:2rem}
   .standards .wrap,.footer .wrap{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:40rem){.mast .wrap{flex-direction:column;align-items:flex-start}.mast .button{margin-inline-start:0}
-  .navbar{position:static}.navbar nav{flex-wrap:wrap;gap:0 1.25rem}.navbar a{padding-block:.6rem .45rem}
+  .navbar{position:static}.navbar nav{flex-wrap:nowrap;overflow-x:auto;gap:0 1.25rem;scrollbar-width:thin}.navbar a{flex:none;padding-block:.6rem .45rem}
   html{scroll-padding-top:0}.hero-cover{max-width:10rem}.mast.inner .button{display:none}
   .standards .wrap,.footer .wrap{grid-template-columns:minmax(0,1fr)}}
 [dir=rtl] :is(h1,h2,h3,.name,.foot-name){letter-spacing:0!important}
@@ -143,6 +142,12 @@ sub,sup{line-height:0}
   .article>article>*{grid-column:1;min-width:0}
   .article>article>.actions{grid-column:2;grid-row:1/span 30;align-self:start;position:sticky;inset-block-start:4.5rem;flex-direction:column;align-items:stretch;gap:.2rem;margin-block-start:4.2rem;font-size:.92rem;border-block-start:1px solid var(--rule);padding-block-start:1rem}
   .article>article>.actions .button{text-align:center}
+  /* Tables and figures take the text's column and the one beside it. The ways to take the article then
+     stay at the top rather than follow the reader down over them */
+  .article>article{container-type:inline-size}
+  .article>article:has(.fulltext figure)>.actions{position:static}
+  .article .fulltext :is(.ft-figure,.ft-tablefig){width:min(100cqw,54.5rem)}
+  .article .fulltext figure figcaption,.article .fulltext .ft-notes{max-width:44rem}
 }
 /* A small screen: the contents become one line to swipe, so the abstract is near the top */
 @media (max-width:65.99rem){

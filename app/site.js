@@ -193,14 +193,20 @@ const paragraphs = (text, labels = true, marks = ' dir="auto"') => escape(labels
 function byline(authors, more = (n) => `+${n}`) {
 	const places = [...new Set(authors.map((a) => a.affiliation).filter(Boolean))];
 	const numbered = places.length > 1;
-	const one = (a) => `<li dir="auto">${escape(a.name)}${
+	const one = (a, only = '') => `<li${only ? ` class="${only}"` : ''} dir="auto">${escape(a.name)}${
 		numbered && a.affiliation ? `<sup>${places.indexOf(a.affiliation) + 1}</sup>` : ''}${
 		a.orcid ? `<a class="orcid" href="https://orcid.org/${escape(a.orcid)}" aria-label="ORCID iD ${escape(a.orcid)}" title="ORCID iD ${escape(a.orcid)}">${ORCID_MARK}</a>` : ''}</li>`;
-	// A long list stays a line or two; the rest is one step away, with no script
-	const SHOWN = 6;
-	const people = authors.length > SHOWN + 2
-		? `${authors.slice(0, SHOWN).map(one).join('')}<li class="more"><details><summary>${escape(more(authors.length - SHOWN))}</summary><ul>${authors.slice(SHOWN).map(one).join('')}</ul></details></li>`
-		: authors.map(one).join('');
+	// A long list stays a line or two; the rest is one step away, with no script.
+	// A wide screen shows six names before folding and a phone three: the names
+	// between are written twice, and the style sheet shows one copy of each.
+	const wide = authors.length > 8 ? 6 : authors.length;
+	const phone = authors.length > 4 ? 3 : authors.length;
+	const fold = phone < authors.length
+		? `<li class="more${wide < authors.length ? '' : ' phone'}"><details><summary>${
+			wide < authors.length ? `<span class="wide">${escape(more(authors.length - wide))}</span>` : ''}<span class="phone">${escape(more(authors.length - phone))}</span></summary><ul>${
+			authors.slice(phone).map((a, i) => one(a, phone + i < wide ? 'phone' : '')).join('')}</ul></details></li>`
+		: '';
+	const people = `${authors.slice(0, wide).map((a, i) => one(a, i < phone ? '' : 'wide')).join('')}${fold}`;
 	return `<ul class="authors">${people}</ul>
 ${places.length ? `<ol class="affiliations${numbered ? '' : ' one'}">${places.map((place) => `<li dir="auto">${escape(place)}</li>`).join('')}</ol>` : ''}`;
 }
@@ -302,9 +308,6 @@ function terms(journal, article, v) {
 	const parts = [
 		licence && (/^https?:\/\//.test(licence) ? `<a href="${escape(licence)}">${escape(licenceName(licence))}</a>` : v.wrote(licence)),
 		review && v.say(review),
-		// The route the paper took, where the journal holds it: said again in full below
-		article.received_on && `${v.say('received')} ${v.date(article.received_on)}`,
-		article.accepted_on && `${v.say('accepted')} ${v.date(article.accepted_on)}`,
 	].filter(Boolean);
 	return parts.length ? `<p class="strip">${parts.map((p) => `<span>${p}</span>`).join('')}</p>` : '';
 }
@@ -367,16 +370,19 @@ ${place.collection}
 ${notices.map((n) => `<div class="notice${n.kind === 'retraction' ? ' retracted' : ''}"><h2>${v.say('noticeHeading', {kind: v.say(n.kind), date: v.date(n.published_at)})}</h2><p class="text"${v.theirs} dir="auto">${escape(n.body)}</p>${n.doi ? `<p class="meta"><a href="https://doi.org/${escape(n.doi)}">https://doi.org/${escape(n.doi)}</a></p>` : ''}</div>`).join('\n')}
 ${byline(authors, (n) => v.say("andMore", {count: String(n)}))}
 ${terms(journal, article, v)}
-<p class="meta published">${v.say('publishedOn', {date: v.date(article.published_at)})}${article.full_text ? ` <span class="readtime">${v.say('readingTime', {minutes: String(Math.max(1, Math.round(wordCount(article.full_text) / 230)))})}</span>` : ''}</p>
+<p class="meta where"><span class="published">${v.say('publishedOn', {date: v.date(article.published_at)})}</span>${where ? ` <span>${where}.</span>` : ''}${article.doi ? ` <a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}${article.full_text ? ` <span class="readtime">${v.say('readingTime', {minutes: String(Math.max(1, Math.round(wordCount(article.full_text) / 230)))})}</span>` : ''}</p>
 ${place.preprint}
-${where || article.doi ? `<p class="meta where">${where ? `${where}. ` : ''}${article.doi ? `<a href="https://doi.org/${escape(article.doi)}">https://doi.org/${escape(article.doi)}</a>` : ''}</p>` : ''}
 <p class="print-id" dir="auto">${v.wrote(journal.name)}. ${article.doi ? `https://doi.org/${escape(article.doi)}. ` : ''}${escape(base + articlePath(article))}</p>`;
-	const actions = `<p class="actions">${file ? `<a class="button" href="${escape(file)}">${v.say('downloadArticle', {type: escape(article.file_extension.toUpperCase())})}</a>` : ''}${hasEpub(article) ? `<a href="article.epub">${v.say('downloadEpub')}</a>` : ''}<a href="#cite">${v.say('citeThis')}</a><a href="citation.ris">${v.say('downloadCitation')}</a><a href="citation.bib">BibTeX</a></p>`;
+	const download = file ? `<a class="button" href="${escape(file)}">${v.say('downloadArticle', {type: escape(article.file_extension.toUpperCase())})}</a>` : '';
+	const otherWays = `${hasEpub(article) ? `<a href="article.epub">${v.say('downloadEpub')}</a>` : ''}<a href="#cite">${v.say('citeThis')}</a><a href="citation.ris">${v.say('downloadCitation')}</a><a href="citation.bib">BibTeX</a>`;
+	const actions = `<p class="actions take">${download}${otherWays}</p>`;
+	// On a phone only the file stands above the abstract; the other ways follow it
+	const after = `<p class="actions take-more">${otherWays}</p>`;
 	const body = `<main id="content" class="article">
 <nav class="contents" aria-label="${v.say('inThisArticle')}"><ol>${contents.map(([id, label, marks]) => `<li><a href="#${escape(id)}">${isolated(label, marks)}</a></li>`).join('')}</ol></nav>
 <article>
 ${v.look ? v.look.head(top, actions, {article, retracted}) : `${top}\n${actions}`}
-${glance(article, v)}${article.abstract ? `<section class="abstract"><h2 id="abstract">${v.say('abstract')}</h2>\n${paragraphs(abstractShown(article.abstract, article.title), true, v.record(article))}</section>` : ''}${plainSummary(article, v)}
+${glance(article, v)}${article.abstract ? `<section class="abstract"><h2 id="abstract">${v.say('abstract')}</h2>\n${paragraphs(abstractShown(article.abstract, article.title), true, v.record(article))}</section>` : ''}${after}${plainSummary(article, v)}
 ${added.map((t) => `${translated(t)}\n`).join('')}${route(article, v)}
 ${article.keywords?.length ? `<h2 id="keywords">${v.say('keywords')}</h2><ul class="keywords">${article.keywords.map((word) => `<li${v.record(article)}>${escape(word)}</li>`).join('')}</ul>` : ''}
 ${articleBody(article.full_text, {escape, words: fullWords, own,

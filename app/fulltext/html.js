@@ -22,6 +22,10 @@ export const escapeText = (value) => String(value ?? '')
 
 export const doiAddress = (doi) => `https://doi.org/${encodeURIComponent(String(doi).toWellFormed()).replaceAll('%2F', '/')}`;
 
+// A cell that holds only figures, with the few words that go with them, is kept on one line
+const NUMERIC = /^(?:[\d\s.,:;()[\]%<>=≤≥±+−–—\-/×·*†‡§~]|\b(?:to|vs|CI|CrI|IQR|SD|P|p|N|n)\b)+$/u;
+const isNumeric = (text) => text.length <= 40 && /\d/.test(text) && NUMERIC.test(text);
+
 const stopped = (label) => (/[.:!?]$/.test(label) ? label : `${label}.`);
 
 /**
@@ -121,7 +125,8 @@ export function renderer(fullText, {escape = escapeText, fileAddress = () => nul
 			const spans = `${cell.colspan > 1 ? ` colspan="${Number(cell.colspan)}"` : ''}${
 				cell.rowspan > 1 ? ` rowspan="${Number(cell.rowspan)}"` : ''}`;
 			// A very long word may be broken anywhere, so that it cannot push a table off the page
-			const long = /\S{19}/.test(plainText(cell.content)) ? ` class="${prefix}long"` : '';
+			const words = plainText(cell.content).trim();
+			const long = isNumeric(words) ? ` class="${prefix}num"` : /\S{19}/.test(words) ? ` class="${prefix}long"` : '';
 			return `<${tag}${heading}${spans}${long} dir="auto">${inline(cell.content)}</${tag}>`;
 		}).join('')}</tr>`).join('\n');
 	}
@@ -153,8 +158,12 @@ ${b.notes.length ? `<p class="${prefix}notes" dir="auto">${inline(b.notes)}</p>`
 			// Where the page offers it, the picture at its own size, in a window of its own
 			const full = address && words.fullSize && !xml
 				? `<p class="ft-full"><a href="${escape(address)}" target="_blank" rel="noopener">${escape(words.fullSize)}</a></p>\n` : '';
+			// On the web page a wide picture can be swiped across on a phone, where fitted to the screen it cannot be read
+			const wide = b.width >= 800 && b.width >= b.height;
+			const shown = full && wide
+				? `<div class="${prefix}picture" role="region" aria-label="${escape(b.label)}" tabindex="0">${image}</div>` : image;
 			return `<figure class="${prefix}figure${classOf(b)}" id="${at(b.id)}">
-${image}
+${shown}
 ${full}${caption(b)}
 </figure>`;
 		},
@@ -235,7 +244,10 @@ export const ARTICLE_CSS = `
 .ft-figure img{display:block;max-width:100%;height:auto;margin-inline:auto;background:#fff}
 .fulltext figcaption{font:.93rem/1.5 var(--sans);margin-block:.75rem}
 .ft-tablefig figcaption{margin-block:0 .6rem}
-.ft-scroll{overflow-x:auto}
+/* A shadow at an edge says there is more to that side; it goes when the end is reached */
+.ft-scroll{overflow-x:auto;background:linear-gradient(to right,var(--paper,#fff) 40%,transparent) left center/3rem 100% no-repeat local,linear-gradient(to left,var(--paper,#fff) 40%,transparent) right center/3rem 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--ink,#000) 35%,transparent),transparent) left center/1.1rem 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--ink,#000) 35%,transparent),transparent) right center/1.1rem 100% no-repeat scroll}
+.fulltext .ft-num{white-space:nowrap}
+.ft-picture{overflow-x:auto}
 .fulltext table{width:100%;border-collapse:collapse;font:.88rem/1.4 var(--sans);font-variant-numeric:tabular-nums lining-nums;border-block-end:2px solid var(--ink)}
 .fulltext th,.fulltext td{text-align:start;vertical-align:top;padding-block:.45rem;padding-inline:0 .9rem;border:0;border-block-end:1px solid var(--rule)}
 .fulltext thead th{font-weight:650;vertical-align:bottom;border-block-end:1px solid var(--ink)}
@@ -249,6 +261,6 @@ export const ARTICLE_CSS = `
 .ft-links,.ft-back{font:.82rem/1.5 var(--sans);margin-inline-start:.25rem}
 .ft-links{white-space:nowrap}
 .ft-links a,.ft-back a{margin-inline-end:.35rem}
-@media (max-width:40rem){.fulltext table{font-size:.82rem}.ft-references{padding-inline-start:1.6rem}}
-@media print{.ft-back{display:none}.ft-scroll{overflow:visible}.fulltext figure{break-inside:avoid}}
+@media (max-width:40rem){.fulltext table{font-size:.82rem}.ft-references{padding-inline-start:1.6rem}.ft-picture img{max-width:none;width:42rem;margin-inline:0}}
+@media print{.ft-back{display:none}.ft-scroll{overflow:visible;background:none}.ft-picture{overflow:visible}.ft-picture img{max-width:100%;width:auto}.fulltext figure{break-inside:avoid}}
 `;

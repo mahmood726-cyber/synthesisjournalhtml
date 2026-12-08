@@ -126,7 +126,13 @@ ${COVER_CSS}@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
 .article .trail{margin-block:2.25rem 0}.article .trail+.kind{margin-block-start:1rem}
 .article h1{text-wrap:pretty;margin:0 0 1.1rem;font-size:clamp(1.75rem,3.3vw,2.5rem);font-weight:600;line-height:1.15;letter-spacing:-.015em}
 .authors,.affiliations{list-style:none;margin:0;padding:0;font-family:var(--sans)}
-.authors{display:flex;flex-wrap:wrap;gap:.25rem 1.5rem;font-size:1.02rem;font-weight:600}
+/* The names run on, separated by commas */
+.authors{font-size:1.02rem;font-weight:600;line-height:1.6}
+.authors li{display:inline}
+.authors>li:not(:last-child)::after,.authors .more li:not(:last-child)::after{content:", "}
+[dir=rtl] .authors li:not(:last-child)::after{content:"\\060c  "}
+.authors>li:has(+.more.phone)::after{content:none}
+.authors .phone,.actions.take-more{display:none}
 .authors a{font-weight:400;font-size:.85rem;margin-inline-start:.45rem}
 .authors sup{font-weight:400;margin-inline-start:.1rem;line-height:0}
 .affiliations{margin-block-start:.4rem;font-size:.9rem;color:var(--soft);counter-reset:place}
@@ -172,10 +178,21 @@ ${COVER_CSS}@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
 .strip{margin:.9rem 0 0;font:.88rem/1.5 var(--sans);color:inherit;display:flex;flex-wrap:wrap}
 .strip span+span::before{content:"\\00b7";margin-inline:.6rem}
 .strip a{color:inherit}
-.authors .more{flex-basis:100%}
-.authors .more summary{cursor:pointer;font-weight:400;font-size:.9rem;color:inherit;text-decoration:underline;padding-block:.25rem}
-.authors .more ul{list-style:none;margin:.3rem 0 0;padding:0;display:flex;flex-wrap:wrap;gap:.25rem 1.5rem;font-weight:600}
+.authors .more::after{content:none}
+.authors details{display:inline}
+.authors .more summary{display:inline-block;list-style-position:inside}
+.authors .more summary{cursor:pointer;font-weight:400;font-size:.9rem;color:inherit;text-decoration:underline;padding-block:.1rem;min-height:24px}
+.authors .more ul{list-style:none;margin:.3rem 0 0;padding:0;font-weight:600}
 
+/* A phone: three names, and above the abstract only the file itself */
+@media (max-width:40rem){
+  .authors>.wide,.authors summary .wide{display:none}
+  .authors .phone,.authors li.phone{display:inline}
+  .authors>li:has(+.more.phone)::after{content:", "}
+  .take a:not(.button){display:none}
+  .take:not(:has(.button)){display:none}
+  .actions.take-more{display:flex;margin-block:1rem 0;font-weight:400;font-size:.95rem}
+}
 /* At a glance: the first sentences of the aim, the results and the conclusions, set apart from the abstract */
 .glance{margin-block:1.75rem 0;padding-inline-start:1.1rem;border-inline-start:3px solid var(--deep)}
 .article .glance h2{font:600 .85rem/1.3 var(--sans);letter-spacing:.02em;color:var(--deep);margin:0 0 .6rem;padding:0;border:0}
@@ -233,7 +250,7 @@ html[dir=rtl] :is(.declarations dd,.affiliations li,.facts p,.collections li,.jo
   :root{--paper:#fff;--ink:#000;--soft:#333;--deep:#000;--mist:#fff;--rule:#999;--bright:#555}
   html,body{background:#fff;color:#000}
   body{font:10.5pt/1.4 var(--serif)}
-  .top nav,.contents,.actions,.skip,.foot nav,.pager,.shelf,.mast,.utility,.navbar,.languages,.footer,.top-row,.trail,.ft-full,.issue-side,.rail{display:none}
+  .top nav,.contents,.actions,.actions.take-more,.skip,.foot nav,.pager,.shelf,.mast,.utility,.navbar,.languages,.footer,.top-row,.trail,.ft-full,.issue-side,.rail{display:none}
   .band{background:none;color:#000}.band a{color:#000}
   main{max-width:none;padding:0;min-height:0}
   .article,.article>article{display:block}
