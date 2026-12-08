@@ -113,7 +113,8 @@ export function epubFiles({journal, article, notices = [], files = new Map()}) {
 	const places = [...new Set(authors.map((a) => a.affiliation).filter(Boolean))];
 	const numbered = places.length > 1;
 	const where = [article.volume && `Volume ${article.volume}`, article.issue && `issue ${article.issue}`,
-		article.first_page && `pages ${article.first_page}${article.last_page ? `–${article.last_page}` : ''}`,
+		article.first_page ? `pages ${article.first_page}${article.last_page ? `–${article.last_page}` : ''}`
+			: article.elocation_id && `article ${article.elocation_id}`,
 		journal.issn && `ISSN ${journal.issn}`].filter(Boolean).join(', ');
 	const dates = [['Received', article.received_on], ['Accepted', article.accepted_on],
 		['Published', article.published_at]].filter(([, value]) => when(value));

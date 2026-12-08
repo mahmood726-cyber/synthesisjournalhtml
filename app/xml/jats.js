@@ -623,7 +623,8 @@ export function jatsNotice({journal, article, notice, licence = null}) {
 	if (!doiOf(notice.doi)) say(SAY.noDoi);
 	const doi = doiOf(article.doi);
 	const first = tidy(article.first_page);
-	if (!doi && !(tidy(article.volume) && first)) {
+	const number = first ? '' : tidy(article.elocation_id);
+	if (!doi && !(tidy(article.volume) && (first || number))) {
 		say('The article it is about has no DOI and no volume and page, so the link to it may not be followed.');
 	}
 	const title = `${heading}: ${tidy(article.title)}`;
@@ -641,13 +642,13 @@ export function jatsNotice({journal, article, notice, licence = null}) {
 			date: notice.published_at}, say),
 		element('related-article', '', {id: 'ra-1', 'related-article-type': relation,
 			'ext-link-type': doi ? 'doi' : null, 'xlink:href': doi,
-			vol: tidy(article.volume), issue: tidy(article.issue), page: first}),
+			vol: tidy(article.volume), issue: tidy(article.issue), page: first, 'elocation-id': number}),
 	]);
 
 	// The article it is about, written out for a reader
 	const year = dateParts(article.published_at)?.year;
 	const where = [year, [tidy(article.volume), tidy(article.issue) && `(${tidy(article.issue)})`].filter(Boolean).join('')]
-		.filter(Boolean).join(';') + (first ? `:${first}${tidy(article.last_page) ? `–${tidy(article.last_page)}` : ''}` : '');
+		.filter(Boolean).join(';') + (first ? `:${first}${tidy(article.last_page) ? `–${tidy(article.last_page)}` : ''}` : number ? `:${number}` : '');
 	const stop = (value) => (/[.?!]$/.test(value) ? value : `${value}.`);
 	const cited = [authorsOf(article).map((a) => tidy(a.name)).join(', '), tidy(article.title), tidy(journal.name), where]
 		.filter(Boolean).map(stop).join(' ');

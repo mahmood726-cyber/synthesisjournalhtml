@@ -254,7 +254,8 @@ function translated({language, title, abstract, keywords}) {
 function citation(journal, article, title, address, numbered = (safe) => safe) {
 	const stop = (text) => (/[.?!]$/.test(text) ? text : `${text}.`);
 	const pages = article.first_page
-		? `:${article.first_page}${article.last_page ? `–${article.last_page}` : ''}` : '';
+		? `:${article.first_page}${article.last_page ? `–${article.last_page}` : ''}`
+		: article.elocation_id ? `:${article.elocation_id}` : '';
 	const numbers = `${iso(article.published_at).slice(0, 4)}${article.volume || article.issue ? ';' : ''}${
 		article.volume ?? ''}${article.issue ? `(${article.issue})` : ''}${pages}`;
 	return [escape(stop(names(article).map((a) => a.name).join(', '))), escape(stop(title)), escape(stop(journal.name)),

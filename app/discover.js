@@ -53,7 +53,7 @@ export function structuredData(journal, article, title, address) {
 		...(titles.length ? {alternativeHeadline: titles} : {}),
 		...(abstracts.length ? {abstract: either(abstracts)} : {}),
 		...(words.length ? {keywords: either(words)} : {}),
-		...(article.first_page ? {pageStart: article.first_page} : {}),
+		...(article.first_page ? {pageStart: article.first_page} : article.elocation_id ? {pagination: article.elocation_id} : {}),
 		...(article.last_page ? {pageEnd: article.last_page} : {}),
 		...(article.doi ? {sameAs: doiAddress(article), identifier: doiAddress(article)} : {}),
 		...(licenceAddress(article.licence) ? {license: licenceAddress(article.licence)} : {}),
@@ -115,7 +115,7 @@ export function bibtex(journal, article, address) {
 	const year = day(article.published_at).slice(0, 4);
 	const rows = [['title', `{${safe(article.title)}}`], ['author', authors], ['journal', safe(journal.name)],
 		['year', year], ['volume', safe(article.volume)], ['number', safe(article.issue)],
-		['pages', article.first_page ? `${safe(article.first_page)}${article.last_page ? `--${safe(article.last_page)}` : ''}` : ''],
+		['pages', article.first_page ? `${safe(article.first_page)}${article.last_page ? `--${safe(article.last_page)}` : ''}` : safe(article.elocation_id)],
 		['doi', one(article.doi)], ['issn', safe(journal.issn)], ['url', address],
 		['language', languageOf(article.language)?.code ?? '']]
 		.filter(([, value]) => value);
@@ -136,7 +136,8 @@ export function cslJson(journal, article, address) {
 		...(date ? {issued: {'date-parts': [date.split('-').map(Number)]}} : {}),
 		...(journal.issn ? {ISSN: journal.issn} : {}),
 		...(article.volume ? {volume: article.volume} : {}), ...(article.issue ? {issue: article.issue} : {}),
-		...(article.first_page ? {page: `${article.first_page}${article.last_page ? `-${article.last_page}` : ''}`} : {}),
+		...(article.first_page ? {page: `${article.first_page}${article.last_page ? `-${article.last_page}` : ''}`}
+			: article.elocation_id ? {page: article.elocation_id} : {}),
 		...(article.doi ? {DOI: article.doi} : {}),
 		...(article.abstract ? {abstract: one(article.abstract)} : {}),
 		...(languageOf(article.language) ? {language: article.language} : {}),

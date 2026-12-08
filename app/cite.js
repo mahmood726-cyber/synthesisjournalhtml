@@ -20,7 +20,7 @@ export function ris(journal, article, address) {
 		['JO', journal.name],
 		['VL', article.volume],
 		['IS', article.issue],
-		['SP', article.first_page],
+		['SP', article.first_page || article.elocation_id],
 		['EP', article.last_page],
 		['PY', date.slice(0, 4)],
 		['DA', date.replaceAll('-', '/')],

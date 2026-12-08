@@ -62,7 +62,7 @@ ${element('journalTitle', journal.name)}
 ${element('issn', journal.issn)}
 ${element('publicationDate', iso(a.published_at))}
 ${element('volume', a.volume)}${element('issue', a.issue)}
-${element('startPage', a.first_page)}${element('endPage', a.last_page)}
+${element('startPage', a.first_page || a.elocation_id)}${element('endPage', a.last_page)}
 ${element('doi', a.doi)}
 ${element('publisherRecordId', a.submission_id)}
 ${each((s) => element('title', s.title, ` language="${s.code}"`))}

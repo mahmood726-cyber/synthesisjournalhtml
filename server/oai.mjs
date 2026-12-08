@@ -75,7 +75,7 @@ export function oai({data, base}) {
 		const record = (article) => {
 			const retracted = notices.some((n) => n.submission_id === article.submission_id && n.kind === 'retraction');
 			const where = [journal.name, article.volume && `vol. ${article.volume}`, article.issue && `no. ${article.issue}`,
-				article.first_page && `pp. ${article.first_page}${article.last_page ? `-${article.last_page}` : ''}`]
+				article.first_page ? `pp. ${article.first_page}${article.last_page ? `-${article.last_page}` : ''}` : article.elocation_id]
 				.filter(Boolean).join(', ');
 			const main = languageOf(article.language)?.code;
 			const added = translationsOf(article);
