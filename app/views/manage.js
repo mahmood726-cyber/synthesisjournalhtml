@@ -1,4 +1,5 @@
 // Journal settings and people, messages waiting to be sent, and the public site.
+import {journalLink, handSent} from '../letters.js';
 import {h, field, day, empty} from '../ui.js';
 import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
 import {readPresence} from '../presence.js';
@@ -65,7 +66,10 @@ export async function messagesPage(ctx) {
 	const waiting = messages.filter((m) => !m.sent_at);
 	const sent = messages.filter((m) => m.sent_at);
 	const about = (m) => papers.find((p) => p.id === m.submission_id)?.title ?? '';
-	const mail = (m) => `mailto:${encodeURIComponent(m.to_email)}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
+	const link = journalLink({address: ctx.address, served: Boolean(ctx.accounts) || ctx.mail, here: location,
+		site: remember(`pj.site.${ctx.journal.id}`)});
+	const words = (m) => handSent(m.body, ctx.journal.name, link);
+	const mail = (m) => `mailto:${encodeURIComponent(m.to_email)}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(words(m))}`;
 	const since = ctx.mail ? ctx.journal.mail_since : null;
 	// The same test the mail function uses; the rest are for a person to send
 	const automatic = (m) => Boolean(since) && m.created_at >= since && !m.failed;
@@ -76,7 +80,7 @@ export async function messagesPage(ctx) {
 		// Some mail programs cut long links short, so those are copied instead
 		mail(m).length < 1900 && h('a', {class: 'button', href: mail(m)}, 'Open in e-mail'),
 		h('button', {type: 'button', class: 'quiet', onclick: () => ctx.attempt(
-			() => navigator.clipboard.writeText(`To: ${m.to_email}\nSubject: ${m.subject}\n\n${m.body}`),
+			() => navigator.clipboard.writeText(`To: ${m.to_email}\nSubject: ${m.subject}\n\n${words(m)}`),
 			{stay: true, done: 'Copied.'})}, 'Copy text'),
 		h('button', {type: 'button', class: 'quiet', 'aria-label': `Mark sent: ${m.subject} to ${m.to_email}`,
 			onclick: () => ctx.attempt(() => ctx.store.rpc('mark_sent', {p_message: m.id}), {done: 'Marked as sent.'})},

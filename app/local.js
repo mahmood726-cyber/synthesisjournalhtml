@@ -55,6 +55,8 @@ async function start() {
 		journalKey: {slug: about.journal.slug},
 		name: about.journal.name,
 		mail: about.mail,
+		// The address people use, where the server was told one
+		address: about.address,
 		// This edition runs the checks that the automatic steps need
 		automation: true,
 		accounts: auth,

@@ -66,7 +66,7 @@ export function say(message, kind = 'ok', extra) {
  *   these screens
  */
 export function createShell({viewer, journalKey, name, page = () => null, links: ownLinks = () => [],
-	halted = () => false, mail = false, accounts, usage, automation = false, website = null}) {
+	halted = () => false, mail = false, accounts, usage, automation = false, website = null, address = null}) {
 	// The link must move to the content, not change the address the pages are read from
 	$('.skip').addEventListener('click', (event) => {
 		event.preventDefault();
@@ -100,7 +100,7 @@ export function createShell({viewer, journalKey, name, page = () => null, links:
 				? (await store.select('journal_roles', {user_id: person.id, journal_id: journal.id})).map((r) => r.role)
 				: [];
 			const key = (name) => `${person?.id}.${name}`;
-			const ctx = {store, journal, person, roles, confirm, attempt, memory, mail, accounts, usage, automation,
+			const ctx = {store, journal, person, roles, confirm, attempt, memory, mail, accounts, usage, automation, address,
 				keepDraft: (form, name) => keepDraft(form, key(name)),
 				savedDraft: (name) => savedDraft(key(name))};
 			const [, area = '', part, extra] = location.hash.split('/');

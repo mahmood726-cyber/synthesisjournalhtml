@@ -258,7 +258,7 @@ export async function serve({data, port = 8321, publicAddress, post, log = conso
 			const found = await journal();
 			return {setup: !found, code: Boolean(!found && publicAddress),
 				journal: found && {slug: found.slug, name: found.name}, mail: Boolean(post),
-				public: found ? '/journal/' : null};
+				public: found ? '/journal/' : null, ...(publicAddress && {address: publicAddress})};
 		},
 
 		// Only once: afterwards a journal exists and this is refused

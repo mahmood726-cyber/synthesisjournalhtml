@@ -50,4 +50,22 @@ export function fillLetter(template, {number, journal}) {
 }
 
 /** Words left in square brackets for the editor to replace */
+/**
+ * Where the reader of a message sent by hand can act on it: the address the server
+ * was set up with, the address this app is served from where others can reach it,
+ * or the website address typed on the settings page. '' where none is known.
+ */
+export function journalLink({address, served, here, site}) {
+	const app = (base) => `${base.replace(/\/?$/, '/')}#/todo`;
+	if (address) return app(address);
+	// A service others sign in to, reached by a name that is not this computer's own
+	if (served && /^https?:$/.test(here.protocol) && !/^(localhost|127\.|\[::1\])/.test(here.hostname)) {
+		return `${here.origin}${here.pathname}#/todo`;
+	}
+	return site ?? '';
+}
+
+/** A message as a person sends it, signed off as the automatic sending signs it */
+export const handSent = (body, journal, link) => `${body}\n\n${journal}${link ? `\n${link}` : ''}\n`;
+
 export const unfinished = (letter) => String(letter ?? '').match(/\[(Editor’s points|Main reasons)\]/)?.[0] ?? null;
