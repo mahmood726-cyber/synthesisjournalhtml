@@ -1,7 +1,9 @@
 // The self-contained server's part in the near-automatic journal
 // (docs/automation.md). It asks the screening engine about each version waiting
 // to be read, hands the reports to the database, checks the copy for reviewers
-// for names and asks the database to invite and replace reviewers.
+// for names and asks the database to invite and replace reviewers. Where the
+// journal chose it, it also asks for the reminders, sends the invitations to
+// named reviewers and prepares a manuscript for publication.
 //
 // It decides nothing. What follows from a report, and who may be asked, are
 // rules in the database (db/migrations/0033), each of which can be run again
@@ -11,6 +13,8 @@ import {access} from 'node:fs/promises';
 import path from 'node:path';
 import {rulesRunner} from './screening-rules.mjs';
 import {packed} from './screening-store.mjs';
+import {preparation} from './prepare.mjs';
+import {converters} from './pdfa.mjs';
 
 /** How often to look when nothing has said there is something to do */
 const EVERY_MS = 5_000;
@@ -48,9 +52,14 @@ function marksUsed(text, others = {}) {
  * @param {{own: Function, dataDir: string}} options.data  from openDatabase
  * @param {object} options.engine  from screeningEngine
  * @param {number} [options.every]  in milliseconds
+ * @param {(named: {email: string, full_name: string, journal: string, reminder: boolean, has_account: boolean})
+ *   => Promise<unknown>} [options.nominate]  e-mails a named reviewer; left out where no e-mail is set up
+ * @param {Function} [options.convert]  makes a PDF from a manuscript
  */
 export function automation({data, engine, log = console.log, every = EVERY_MS, probeEvery = PROBE_MS,
-	runner = rulesRunner({minutes: 15})}) {
+	runner = rulesRunner({minutes: 15}), nominate = null, convert, found = converters}) {
+	const prepare = preparation({data, ...(convert && {convert})});
+	let converter = null;
 	let running = null;
 	let again = false;
 	let timer = null;
@@ -90,6 +99,9 @@ export function automation({data, engine, log = console.log, every = EVERY_MS, p
 		const now = JSON.stringify([model, listed, reachable, why]);
 		if (now === said && Date.now() - beaten < (working ? BEAT_MS.working : BEAT_MS.idle)) return;
 		await data.own('select app.system_service($1, $2, $3, $4, $5)', [Boolean(model), model, listed, reachable, why]);
+		// Looked for once: installing a converter takes effect at the next start
+		converter ??= await found().then((c) => Boolean(c.ghostscript && c.libreoffice), () => false);
+		await data.own('select app.system_means($1, $2)', [Boolean(nominate), converter]);
 		said = now;
 		beaten = Date.now();
 	}
@@ -173,6 +185,24 @@ export function automation({data, engine, log = console.log, every = EVERY_MS, p
 			if (stopped) return;
 			await attempt(`invite reviewers for ${row.id}`, () => inviteOne(row.id));
 		}
+		if (stopped) return;
+		await attempt('keep the dates', () => data.own('select app.system_clock()'));
+		await attempt('remind about proofs', () => data.own('select app.system_proof_reminders()'));
+		for (const wanted of await data.own('select * from app.system_to_prepare()')) {
+			if (stopped) return;
+			await attempt(`prepare ${wanted.submission_id}`, () => prepare.one(wanted));
+		}
+		await attempt('invite named reviewers', async () => {
+			// Asked even without e-mail: this is also where unanswered names are deleted
+			const named = await data.own('select * from app.system_nominations()');
+			if (!nominate) return;
+			for (const one of named.slice(0, 20)) {
+				if (stopped) return;
+				// Recorded first, so that a fault can never send it again
+				await data.own('select app.system_nomination_sent($1, $2)', [one.email, one.reminder]);
+				await nominate(one);
+			}
+		});
 	}
 
 	/** Looks now, or once more after the look in progress; resolves when done */

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {denied, tomorrow, people, JOURNAL} from './harness.mjs';
 import {rows, one, save, withSite, journal, drafted, sent, check, invite, underReview, assigned, person}
 	from './pipeline-helpers.mjs';
+import {automation} from '../server/automation.mjs';
 
 const PRESET = {reviewers: 1, nominees: true};
 const FOUR = [1, 2, 3, 4].map((n) => ({name: `Dr Named ${n}`, email: `named${n}@place${n}.example`}));
@@ -127,5 +128,33 @@ describe('an editor’s look at new reviewers', () => {
 		}
 		await site.call('editor', 'approve_reviewer', JOURNAL, people.rhea);
 		assert.deepEqual(await candidates(site, paper), [people.rhea]);
+	}));
+});
+
+describe('the server’s part', () => {
+	test('asks each named person once, and records it before sending', withSite(async (site) => {
+		await journal(site, PRESET);
+		await mailOn(site);
+		await sentNaming(site);
+		const sentTo = [];
+		const faults = [];
+		const program = automation({
+			data: {dataDir: '.', own: async (sql, params) => (await site.db.query(sql, params)).rows},
+			engine: {service: () => ({model: null, retraction: null, unanswered: false}), unfinished: () => [],
+				request: async () => ({state: 'none'}), drop: async () => {}},
+			found: async () => ({}),
+			log: (line) => faults.push(line),
+			nominate: async (named) => {
+				sentTo.push(named.email);
+				if (sentTo.length === 1) throw new Error('the mail server did not answer');
+			},
+		});
+		await program.kick();
+		await program.kick();
+		await program.kick();
+		await program.close();
+		assert.deepEqual([...sentTo].sort(), [...new Set(sentTo)].sort(), 'nobody twice');
+		assert.equal((await rows(site, 'select 1 from public.nominations where invited_at is not null')).length, sentTo.length);
+		assert.equal(sentTo.length, 4, faults.join(' '));
 	}));
 });

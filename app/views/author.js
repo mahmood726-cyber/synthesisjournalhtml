@@ -13,6 +13,7 @@ import {authorProof, newest, waiting} from './proofs.js';
 import {consentFields, preprintRecords, authorPreprint, preparedChoice} from './preprints.js';
 import {automationOn, authorChecks, pledgeFields, ofRound, stateMark, readableOnly, checkReadable, READABLE_ACCEPT,
 	READABLE_HINT} from './automation.js';
+import {nominationFields} from './pipeline.js';
 
 async function myPapers({store, journal}) {
 	const mine = await store.select('submission_authors', {user_id: store.userId});
@@ -161,6 +162,7 @@ export async function newPaper(ctx) {
 	// Where reviewers are invited automatically, the sender promises to review
 	const pledge = auto?.auto_invite ? pledgeFields() : null;
 	const checklist = checklistFields(ctx.journal.review_model, [], {pledge: Boolean(pledge), subjects: pledge?.view});
+	const nominees = auto?.nominees ? nominationFields() : null;
 	const notes = noteFields(null, '', ctx.savedDraft('new-submission'));
 	// Off until ticked, and never kept with the draft. A preprint is a PDF: the
 	// manuscript itself, or one sent for it where the checks need a Word file
@@ -188,6 +190,7 @@ export async function newPaper(ctx) {
 			}
 			const appendices = await attached.read();
 			const promise = pledge?.read();
+			const named = nominees?.read();
 			const boxes = [me, ...rows.children];
 			const people = boxes.map((box, i) => ({
 				email: i ? coauthors[i - 1].email : ctx.person.email,
@@ -240,6 +243,7 @@ export async function newPaper(ctx) {
 					if (preprint) await early.upload(ctx.store, id);
 					for (const one of appendices) await addAppendix(ctx.store, id, one);
 					if (promise) await ctx.store.rpc('pledge_review', {p_submission: id, ...promise});
+					if (named) await ctx.store.rpc('save_nominations', {p_submission: id, p_nominees: named});
 					await ctx.store.rpc('submit_submission', {p_submission: id});
 				} catch (error) {
 					// The draft exists with all its authors, so take the person to it
@@ -269,6 +273,7 @@ export async function newPaper(ctx) {
 		part('Appendices', attached.view),
 		part('For the editor (optional)', notes.view),
 		early && part('Preprint (optional)', early.view),
+		nominees && part('Reviewers you name', nominees.view),
 		part('Before you send', checklist.view),
 		h('button', {type: 'submit'}, 'Check and submit'));
 	const earlier = ctx.savedDraft('new-submission').coName?.length ?? 0;
@@ -379,7 +384,7 @@ function detailsForm(ctx, paper, authors, statement, current, kept, promise = {}
 }
 
 function draftEditor(ctx, paper, authors, files, statement, sections, current, kept, said, records,
-	{auto, promised, appendices = []} = {}) {
+	{auto, promised, appendices = [], nominations = []} = {}) {
 	const id = paper.id;
 	const early = preparedChoice(ctx, paper, records, paper.round);
 	const upload = (kind, hint) => {
@@ -406,6 +411,7 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 	const details = detailsForm(ctx, paper, authors, statement, current, kept,
 		{pledge: Boolean(pledge), promised, subjects: pledge?.view});
 	if (pledge && ctx.savedDraft(detailsKey('details', paper, authors)).subjects?.[0]) pledge.keep();
+	const nominees = auto?.nominees ? nominationFields(nominations) : null;
 	const kind = classFields(sections.filter((x) => x.open || x.id === paper.section_id), paper);
 	const classForm = h('form', {onsubmit: (event) => {
 		event.preventDefault();
@@ -476,6 +482,7 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 					if (!details.ticked()) throw new Error('confirm the list before sending');
 					await ctx.store.rpc('pledge_review', {p_submission: id, ...pledge.read()});
 				}
+				if (nominees) await ctx.store.rpc('save_nominations', {p_submission: id, p_nominees: nominees.read()});
 				await ctx.store.rpc('submit_submission', {p_submission: id});
 			}, {done: 'Submitted.', draft: details.draft()}));
 	};
@@ -502,6 +509,7 @@ function draftEditor(ctx, paper, authors, files, statement, sections, current, k
 			sections.find((x) => x.id === paper.section_id)?.checklist),
 		assistantSection(ctx, {paper, authors, files, stated: current}),
 		early && [h('h2', {}, 'Preprint (optional)'), early.view],
+		nominees?.view,
 		h('h2', {}, 'Send it'),
 		h('button', {type: 'button', id: 'send', onclick: send}, 'Submit manuscript'));
 }
@@ -627,6 +635,11 @@ export async function authorPaper(ctx, id) {
 		state = ofRound(states, paper.round);
 		checks = authorChecks(ctx, paper, {state, report: ofRound(reports, paper.round), disputes});
 	}
+	// Reports can be sent on before any editor has decided
+	const released = revising && feedback.some((f) => f.source.startsWith('Reports:'))
+		&& !feedback.some((f) => f.source.startsWith('Decision: '));
+	const [clock] = revising && ctx.journal.pipeline?.checks ? await ctx.store.select('clocks', {submission_id: id}) : [];
+	const due = clock?.author_due && clock.author_round === paper.round ? ` Please send it by ${day(clock.author_due)}.` : '';
 	const top = [
 		h('p', {}, h('a', {href: '#/author'}, 'Your manuscripts')),
 		h('h1', {class: 'title', dir: 'auto'}, paper.title),
@@ -635,9 +648,10 @@ export async function authorPaper(ctx, id) {
 		asked ? step(`Check the proof of your article and answer by ${day(proof.due_date)}.`,
 			{action: h('a', {class: 'button', href: `#/author/${id}/proof`}, 'Open the proof')})
 			: step(checks?.answering
-				? 'Returned for correction by automated checks. Read the points below, then send a corrected version.'
-				: revising ? 'The editor asked for changes. Read the comments below, then send your revised version.'
-					: nextFor(paper.shown, state), {
+				? `Returned for correction by automated checks. Read the points below, then send a corrected version.${due}`
+				: released ? `The reports are in; no editor has decided yet. Read them below, then send your revised version.${due}`
+					: revising ? `The editor asked for changes. Read the comments below, then send your revised version.${due}`
+						: nextFor(paper.shown, state), {
 				waiting: !revising && !draft,
 				action: revising ? h('button', {type: 'button', onclick: () => goTo('revise')}, 'Go to the revision form')
 					: draft && h('button', {type: 'button', onclick: () => goTo('send')}, 'Go to the end'),
@@ -649,7 +663,8 @@ export async function authorPaper(ctx, id) {
 		return [top, reference, h('p', {class: 'prose', dir: 'auto'}, paper.abstract || 'No abstract yet.'),
 			draftEditor(ctx, paper, authors, files, statement, sections,
 				statementsFor(declared, paper.round), kept, languagesFor(languages, paper.round), records,
-				{auto, appendices, promised: auto?.auto_invite
+				{auto, appendices, nominations: auto?.nominees
+					? await ctx.store.select('nominations', {submission_id: id}) : [], promised: auto?.auto_invite
 					&& (await ctx.store.select('review_pledges', {submission_id: id, user_id: ctx.person.id})).length > 0})];
 	}
 	// The report is shown once, with the checks, and not again as a letter

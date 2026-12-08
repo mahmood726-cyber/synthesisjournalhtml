@@ -6,6 +6,7 @@ import {newest, waiting} from './proofs.js';
 import {preprintTasks} from './preprints.js';
 import {standing} from '../preprints.js';
 import {missingForIndexing} from '../site.js';
+import {nominationAsk} from './pipeline.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -47,7 +48,8 @@ async function authorTasks({store, journal}) {
 		if (s.status === 'revisions_requested') {
 			const returned = checked.some((c) => c.submission_id === s.id && c.round === s.round && c.state === 'returned');
 			return [task({rank: 1, href: `#/author/${s.id}`, title: s.title, action: 'Revise',
-				why: returned ? 'The automated checks returned it for correction.' : 'The editor asked for changes.'})];
+				why: returned ? 'The automated checks returned it for correction.'
+					: journal.pipeline?.release ? 'Changes were asked for.' : 'The editor asked for changes.'})];
 		}
 		return s.status === 'draft' ? [task({rank: 5, href: `#/author/${s.id}`, title: s.title, action: 'Finish',
 			why: 'Your draft has not been sent.'})] : [];
@@ -112,9 +114,11 @@ export async function todoPage(ctx) {
 	const found = (await Promise.all([authorTasks(ctx), reviewerTasks(ctx), editing ? editorTasks(ctx) : []]))
 		.flat().sort((a, b) => a.rank - b.rank);
 	const checklist = ctx.roles.includes('manager') ? await setUp(ctx) : null;
+	const named = ctx.journal.pipeline?.nominations ? await nominationAsk(ctx) : null;
 	return [
 		h('div', {class: 'heading'}, h('h1', {}, 'To do'),
 			h('a', {class: 'button quiet', href: '#/author/new'}, 'Start a submission')),
+		named,
 		found.length
 			? h('ul', {class: 'tasks', 'aria-label': 'Waiting on you'}, found.map((t) => t.node))
 			: empty('Nothing is waiting on you.'),

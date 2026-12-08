@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import {inspect} from 'node:util';
 import path from 'node:path';
-import {start, readSettings, dataFolder} from '../server/main.mjs';
+import {start, readSettings, dataFolder, inviteNamed} from '../server/main.mjs';
 import {openDatabase, restore, listBackups} from '../server/database.mjs';
 import {serve} from '../server/http.mjs';
 import * as signing from '../server/accounts.mjs';
@@ -531,6 +531,21 @@ describe('with a mail account', () => {
 		box.server.close();
 	});
 	const linkIn = (letter) => /#\/link\/([\w-]+)/.exec(letter.text)?.[1];
+
+	test('a person an author named gets a link to make their own account, which gives no role', async () => {
+		const before_ = box.letters.length;
+		await inviteNamed(data, post, site.address, {email: 'named@example.org', full_name: 'Dr Named Person',
+			journal: 'Journal of Inventions', reminder: false, has_account: false});
+		await until(() => box.letters.length === before_ + 1);
+		const letter = box.letters.at(-1);
+		assert.deepEqual(letter.to, ['named@example.org']);
+		assert.match(letter.text, /Nothing happens unless you/);
+		const named = visitor(site.address);
+		await named.auth.accept(linkIn(letter), PASSWORD);
+		assert.deepEqual(await named.store.select('journal_roles', {user_id: named.auth.user().id}), []);
+		assert.deepEqual(await data.own('select 1 from public.reviewer_pool where user_id = $1', [named.auth.user().id]), []);
+		box.letters.length = before_;
+	});
 
 	test('invitations are only e-mailed, never shown', async () => {
 		const answer = await manager.auth.invite('new@example.org');

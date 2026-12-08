@@ -17,8 +17,11 @@ const NOT_PART = 'Volume, issue, page numbers, DOI and publication date are adde
 export const newest = (proofs) => [...proofs].sort((a, b) => b.number - a.number)[0];
 
 /** Whether an answer is still being waited for, as far as lists can tell */
-export const waiting = (paper, proof) => Boolean(proof) && paper.status === 'accepted'
-	&& !proof.closed_at && !proof.answer && paper.version === proof.paper_version;
+export const waiting = (paper, proof) => Boolean(proof) && !proof.closed_at && !proof.answer
+	&& (paper.status === 'accepted' ? paper.version === proof.paper_version
+		// Prepared and sent while the paper waits for the editor's click
+		: Boolean(proof.before_acceptance) && ['submitted', 'under_review'].includes(paper.status)
+			&& proof.round === paper.round);
 
 const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 const lateness = (proof) => (daysLeft(proof.due_date) < 0 ? `, ${days(-daysLeft(proof.due_date))} late` : '');

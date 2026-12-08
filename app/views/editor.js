@@ -17,6 +17,7 @@ import {newest, proofNeed, proofStep, proofSection, waiting as proofWaiting} fro
 import {preprintRecords, editorPreprint, appealStanding} from './preprints.js';
 import {publishingGaps} from '../xml/check.js';
 import {automationOn, editorChecks, ofRound, stateMark, serviceProblems, GAP_SHORT} from './automation.js';
+import {editorPipeline, riskList} from './pipeline.js';
 
 const PAGE = 50;
 
@@ -113,6 +114,7 @@ export async function editorHome(ctx, filter) {
 	};
 
 	const handled = new Map((await ctx.store.select('handling')).map((x) => [x.submission_id, x.editor_id]));
+	const atRisk = ctx.journal.pipeline?.checks ? await riskList(ctx, papers) : null;
 	const list = h('ul', {class: 'rows'}, shown.map((p, index) => {
 		const round = p.reviews.filter((a) => a.round === p.round);
 		const sent = round.filter((a) => a.status === 'submitted').length;
@@ -160,6 +162,7 @@ export async function editorHome(ctx, filter) {
 		h('h1', {}, 'Editorial desk'),
 		tabs('#/editor'),
 		h('ul', {class: 'stops', 'aria-label': 'Manuscripts by stage. Choose one to filter the list.'}, STOPS.map(stop)),
+		atRisk,
 		late > 0 && h('p', {class: 'alert'}, h('span', {'aria-hidden': 'true'}, '⚠ '),
 			h('a', {href: '#/editor/stage/late'}, `${late} ${late === 1 ? 'review is' : 'reviews are'} late`)),
 		serviceProblems(service).map((text) => h('p', {class: 'alert'}, text, ' ',
@@ -237,7 +240,9 @@ function reviewerRow(ctx, paper, a, review, name, declared, given, automatic) {
 	const date = h('input', {type: 'date', required: true, min: dayFromNow(0), value: isoDay(a.due_date)});
 	return h('li', {},
 		h('strong', {}, name),
-		h('p', {}, a.status === 'submitted' ? `Review received. Recommends: ${RECOMMENDATION[review.recommendation]}`
+		// An editor-in-chief who has not assessed yet is not shown what was sent
+		h('p', {}, a.status === 'submitted' ? (review ? `Review received. Recommends: ${RECOMMENDATION[review.recommendation]}`
+			: 'Review received. Not shown to you yet.')
 			: live ? [a.status === 'invited' ? 'Invited, no answer yet. ' : 'Reviewing. ', due(a.due_date)]
 				: `${WORDS[a.status] ?? 'Closed'}. Due date was ${day(a.due_date)}.`),
 		automatic && h('p', {class: 'muted'}, automatic.expired_at && a.status === 'cancelled'
@@ -635,6 +640,8 @@ export async function editorPaper(ctx, id) {
 	const revisable = ['accepted', 'rejected', 'revisions_requested'].includes(paper.status) && paper.shown !== 'published';
 
 	const proofs = await ctx.store.select('proofs', {submission_id: id});
+	const pipeline = await editorPipeline(ctx, paper, {assignments: paper.reviews, conflicts, proofs,
+		published: paper.shown === 'published'});
 	const early = await preprintRecords(ctx, id);
 	const answering = await appealStanding(ctx, early);
 	// Whether the newest proof still shows the article, which the database works out
@@ -655,6 +662,7 @@ export async function editorPaper(ctx, id) {
 			heading(`The authors\u2019 reply with version ${r.round}`),
 			h('p', {class: 'prose', dir: 'auto'}, r.response)]),
 		checks?.view,
+		pipeline?.view,
 		assistantSection(ctx, {paper, authors, files, stated, fullText, reports}),
 		screeningSection(ctx, paper, authors, stated, screenings),
 		editorPreprint(ctx, paper, early, {reports, answering, authors, rules: doiRules}),
@@ -680,7 +688,9 @@ export async function editorPaper(ctx, id) {
 		current && [heading(`${current.automatic ? 'Returned automatically'
 			: current.from_report ? 'Returned with the report of the checks' : 'Decision letter'}, ${day(current.decided_at)}`),
 			h('p', {class: 'prose', dir: 'auto'}, current.letter_to_author)],
-		canInvite && h('section', {id: 'decide'}, heading('Decide'), decisionForm(ctx, paper, received, templates)),
+		canInvite && h('section', {id: 'decide'}, heading('Decide'), pipeline?.reportsHidden
+			? h('p', {class: 'note'}, 'Save your assessment first; the reports and the decision then open to you.')
+			: decisionForm(ctx, paper, received, templates)),
 		paper.status === 'revisions_requested'
 			&& [heading('Close this manuscript'), decisionForm(ctx, paper, received, templates)],
 		paper.shown === 'accepted' && proofSection(ctx, paper, proofs, proofStatus, authors),

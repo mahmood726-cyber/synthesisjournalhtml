@@ -62,7 +62,25 @@ export async function readSettings(dataDir) {
 		...(checks && {screening: checks})};
 }
 
-export async function start({dataDir, log = console.log, port, fetch, wait, automationEvery}) {
+/**
+ * A link to someone an author named as a possible reviewer. Making an account and
+ * joining are theirs to do: nothing here adds anybody to the journal.
+ */
+export async function inviteNamed(data, post, home, {email, full_name: name, journal, reminder, has_account: known}) {
+	const link = known ? `${home}#/todo`
+		: `${home}#/link/${await accounts(data).link(email, 'join', {name, keep: true})}`;
+	await post.send({to: email,
+		subject: `${reminder ? 'Reminder: would' : 'Would'} you review for ${journal}?`,
+		text: [`Dear ${name},`,
+			`An author named you as someone who could review manuscripts for ${journal}. Nothing happens unless you `
+				+ `choose to join. ${known ? 'Sign in to answer' : 'To make an account and answer, open'}:`,
+			link,
+			`${known ? '' : 'The link works for seven days. '}${reminder ? 'This is the only reminder. ' : ''}`
+				+ 'If you do nothing, your name is deleted after 30 days.',
+			''].join(String.fromCharCode(10, 10))});
+}
+
+export async function start({dataDir, log = console.log, port, fetch, wait, automationEvery, converting}) {
 	const settings = await readSettings(dataDir);
 	const data = await openDatabase(dataDir, {log});
 	let screening = null;
@@ -74,10 +92,16 @@ export async function start({dataDir, log = console.log, port, fetch, wait, auto
 			changed: () => automatic?.kick()});
 		// Takes up screening left unfinished
 		screening.open();
-		automatic = automation({data, engine: screening, log, ...(automationEvery && {every: automationEvery})});
+		const post = settings.mail ? mailer(settings.mail) : undefined;
+		let home = settings.address;
+		automatic = automation({data, engine: screening, log, ...(automationEvery && {every: automationEvery}),
+			nominate: post && ((named) => inviteNamed(data, post, home, named)),
+			// {convert, found}: tests stand in for LibreOffice and Ghostscript
+			...converting});
 		const site = await serve({data, port: port ?? settings.port, publicAddress: settings.address ?? undefined,
-			post: settings.mail ? mailer(settings.mail) : undefined, changed: () => automatic.kick(),
+			post, changed: () => automatic.kick(),
 			registry: {settings: settings.crossref ?? null, log, ...(fetch && {fetch}), ...(wait && {wait})}});
+		home ??= site.address;
 		automatic.start();
 		// A backup a day, if the journal has anything in it
 		const daily = async () => {

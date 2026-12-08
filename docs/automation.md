@@ -1,34 +1,138 @@
 # The near-automatic journal: agreed design, and what is built
 
-Agreed with the owner on 29 November 2026. **Steps 1 to 3 are built** (30
-November 2026), in the self-contained server edition only. **Steps 4 to 6 are not
-built.** Editors should have little to do. Every automation is a switch the
-journal turns on, all off at first: a journal that switches nothing on works as
-before. No real model has been run with this program and no accuracy has been
-measured.
+Agreed with the owner on 29 November 2026 and extended in December 2026. The
+checks, the reviewers' promise and automatic invitations came first; the
+editorial pipeline described below followed (`db/migrations/0049` to `0054`).
+All of it is in the self-contained server edition only. Every automation is a
+switch the journal turns on, all off at first: a journal that switches nothing on
+works as before. No real model has been run with this program and no accuracy has
+been measured. The pipeline has been tried only by its tests, on invented people
+and manuscripts, never on a real submission, a real mail server or a real
+LibreOffice and Ghostscript conversion.
 
 ## The path of a manuscript
 
-1. **Submission** (built). The rules (`app/screen/`) and a language model on the
+1. **Submission.** The rules (`app/screen/`) and a language model on the
    journal's own server read it. If a check fails, it goes back to the author with
    the passages and what to correct. A new version is checked again. The author
    may say a point does not apply; that goes to an editor.
-2. **Reviewer pledge** (built). The submitting author agrees to review at least
-   four other papers. Their name and subjects join the journal's reviewer list.
-3. **Invitations** (built). A manuscript that passes the desk checks is sent at
-   once to matching reviewers from that list. Unanswered or declined invitations
-   are replaced. Under anonymous review an invited reviewer agrees, where the
-   journal has preprints, not to look for one.
-4. **Review** (not built). The model drafts points. The reviewer agrees, removes
-   or changes them, may add a comment of their own, and sends. What came from the
-   model and what the reviewer wrote is recorded.
-5. **Revision** (not built). The model checks each point against the new version.
-   Reviewers are not asked again. A point counts as addressed only with a passage
-   in the new text that can be shown.
-6. **Publication** (not built). When two reviewers agree and every point is
-   addressed, the editor publishes with one click, or, where the journal has
-   switched it on, it is published automatically after the author approves the
-   proof, into that month's issue.
+2. **Reviewers.** The sending author promises to review, joins the reviewer list
+   and, where switched on, names four other people.
+3. **Review.** A manuscript that passes is sent to matching reviewers. Where an
+   editor-in-chief is named, they assess it too.
+4. **Reports back.** Where switched on and nothing needs a person, the reports go
+   to the authors with a request for revision.
+5. **Second look.** A revision that passes the checks goes back to the reviewers
+   who had not recommended acceptance.
+6. **Publication.** When every report is content, the server prepares what it can
+   and an editor publishes with one click.
+
+The program records no acceptance and no rejection, and publishes nothing.
+
+**Not built:** a model drafting review points for reviewers to keep or change;
+a model judging whether each point was addressed in a revision; publication with
+no click; checking for copied text against publications outside this journal.
+
+## The editorial pipeline
+
+"Switch the whole pipeline on" (a manager, under "Automatic steps") turns on the
+checks, automatic return and invitations, one reviewer besides the
+editor-in-chief, three days to answer, thirty to review, and every switch below
+except approval of new reviewers; and automatic e-mail where the server has mail
+set up. The page lists what is still missing: mail, model, Retraction Watch file,
+editor-in-chief, licence, year of the first volume, the PDF converters.
+
+| Switch | What it does |
+|---|---|
+| Send reports back to authors | See "Reports" |
+| Keep dates | See "Dates" |
+| Ask anyone free when no subject matches | Noted on the invitation |
+| Authors name four reviewers | See "Named reviewers" |
+| An editor approves a new reviewer | Before their first automatic invitation, under "People". Not part of the one-click preset |
+| Prepare manuscripts that are ready | See "Publishing" |
+| Send notices | Received and published to the authors; review received and all reviews in to the handling editor, or to every editor who may handle the paper |
+
+There is also an editor-in-chief, a licence for articles and the year of the
+first volume.
+
+### The editor-in-chief's assessment
+
+One member of staff can be named to assess every manuscript. This is a record of
+its own, not a review: they are not entered as a reviewer, and no conflict or
+anonymity rule is loosened for anyone.
+
+- They know the authors' names, and the record says so. A decision records
+  whether the person deciding had also assessed.
+- They cannot read the other reports until their assessment is saved. This is a
+  rule of the database; it does not stop somebody with the server's data folder.
+- A saved assessment cannot be changed. Authors receive it as the
+  editor-in-chief's, never as an anonymous reviewer's.
+- Never on a paper they wrote or declared a conflict on: another editor assesses.
+- With an editor-in-chief named, no paper can be accepted or published without
+  the assessment and as many reviewers' reports as the journal invites.
+
+The public peer-review policy is written from these settings, and what the system
+does is added to a journal's own wording too.
+
+### Reports
+
+When the assessment (where there is one) and every wanted report are in:
+
+- Nothing is sent, and an editor reads first, if any report recommends rejection,
+  one recommends acceptance and another major revision, any report is empty, any
+  reviewer wrote **anything** to the editor, or the editor-in-chief has a
+  conflict and nobody has assessed in their place.
+- Otherwise, if anybody asks for changes, the reports go to the authors, saying
+  that no editor has decided, and the paper waits for a revision.
+- Otherwise the paper is ready to publish.
+
+Releasing reports is its own record, not a decision, so it does not count as an
+automatic return by the checks and the authors cannot dispute it that way. A
+reviewer who recommended acceptance has signed off and is not asked again.
+
+### Dates
+
+The clock starts when a manuscript first passes the checks: days 0 to 30 for
+review, 31 to 40 to correct and publish. **These are targets that the program
+works towards, not a guarantee.** Nothing is ever rejected, accepted or published
+because it is late.
+
+- Review due dates are capped at day 30; somebody asked late still has three
+  days. A second look has three days.
+- Authors have a month for what the checks send back before review, and a week
+  for a revision after it. They are reminded.
+- Reviewers are reminded where automatic e-mail is on.
+- An accepted review that looks like being late gets a backup reviewer; the
+  overdue one is closed only once enough reports are in.
+- Papers at risk are listed on the editorial desk and mailed to the editors and
+  the editor-in-chief.
+
+### Named reviewers
+
+At first submission the sending author gives four names and addresses. Each gets
+one invitation and at most one reminder after seven days (only where mail is set
+up; otherwise an editor invites them under "People"), and is deleted after 30
+days unless they answer. They count only after making their own account and
+choosing to join; the paper's keywords become their subjects. They never review
+the person who named them or that person's co-authors, and reciprocal links are
+blocked. Who named whom is kept for those who joined.
+
+### Publishing
+
+When a paper is ready, the server reads the full text from the Word file, makes a
+PDF where LibreOffice and Ghostscript are both installed, and sends the authors a
+proof with 48 hours to answer and one reminder. One screen shows volume (counted
+from the year of the first volume), issue (the month), article number (`e1`,
+`e2`, ...), licence and DOI (from the journal's pattern, if set). One button
+records the acceptance under the editor who clicks and publishes. Without an
+approved proof the editor must type a reason. Nothing such as an ISSN, DOI prefix
+or publisher is made up; what is missing is listed.
+
+- **The PDF is the manuscript as the authors sent it**, converted. It is not typeset.
+  Read it before publishing.
+- The converters then run on files that authors supplied. Keep them up to date.
+- Without the converters, record the acceptance, upload the PDF and publish as
+  usual.
 
 ## Authors, copying and AI writing
 
@@ -55,7 +159,7 @@ A disputed point; ethics, consent, registration, retraction, copied-text or
 hidden-instruction concerns; no suitable reviewer; reviewers who disagree; a
 model that is unavailable or unsure. Nothing is rejected automatically.
 
-## The switches
+## The switches of the checks and invitations
 
 A manager sets them under "Automatic steps". A manager with a conflicting paper
 open cannot change them. They can be switched on only where the self-contained
@@ -149,12 +253,14 @@ editors see promised, sent and open counts (of manuscripts they may open).
 
 ## Who is invited
 
-Only for the first peer review: once any review has come in, who looks at a later
-version is the editor's, and so it is for a version a person has already decided
-on. Candidates are on the reviewer list, with a confirmed
+For the first peer review. A version a person has already decided on stays with
+the editor, and so do later versions, except that where reports are sent back
+automatically, a revision (asked for by the program or by an editor) goes to the
+reviewers who had not signed off. Candidates are on the reviewer list, with a confirmed
 address, and need at least one subject that is a keyword of the manuscript or
 appears in its title or abstract. Best match first, then fewest open requests,
-then fewest requests ever.
+then fewest requests ever. Where "ask anyone free" is on and nobody matches,
+somebody without a matching subject is asked and this is noted.
 
 Left out: the authors and listed co-authors; anyone with an author's name or
 address; journal staff; declared conflicts; anyone listed together with an author
@@ -211,21 +317,12 @@ asks and reports; the database decides.
   for revisions.
 - App users change nothing directly; every table has row-level security.
 
-## Next phase: what it needs
+## Next: model-assisted review
 
-- A table of review points, each saying whether the model or the reviewer wrote it
-  and what the reviewer did with it; the engine's `review` jobs (already kept in
-  `app.screening_jobs`) taken to it for accepted invitations only, from the copy
-  without names, never from a manuscript flagged for hidden instructions.
-- A reviewer's screen for those points; `submit_review` recording them.
-- `revision` jobs for versions that follow reviews (they are left to the editor
-  now: see `app.system_invitable`), results kept with the quoted passage, and a
-  rule for reviewers who disagree.
-- A rule for "two reviewers agree and every point is addressed", one-click
-  publication, then the switch for automatic publication after proof approval and
-  the monthly issue.
-- Trials on real papers with a person judging every point, before any of it is
-  switched on.
+Not built. It needs a table of review points saying who wrote each and what the
+reviewer did with it, a reviewer's screen for them, revision checks that quote
+the passage that answers each point, and trials on real papers with a person
+judging every point before any of it is switched on.
 
 ## The model
 

@@ -384,3 +384,31 @@ revoke all on function app.system_to_prepare(), app.system_prepared_file(uuid, i
   app.system_prepared_text(uuid, integer, jsonb, jsonb), app.system_prepared_proof(uuid, integer),
   app.system_prepared(uuid, integer, jsonb), app.system_proof_reminders()
   from public, anon, authenticated, service_role;
+
+-- A proof sent before the acceptance can be current too, or its authors could
+-- not approve it
+create or replace function public.proof_status(p_submission uuid) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  s public.submissions;
+  p public.proofs;
+  same boolean := false;
+begin
+  if (app.is_author(p_submission) or app.can_edit(p_submission)) is not true then
+    perform app.deny();
+  end if;
+  s := app.lock_submission(p_submission);
+  select * into p from public.proofs x where x.submission_id = s.id order by x.number desc limit 1;
+  if p.id is not null and p.closed_at is null and p.round = s.round
+     and (s.status = 'accepted' or app.is_ready(s.id)) and not app.is_published(s.id) then
+    begin
+      same := app.proof_fingerprint(app.preview_article(s.id, p.content ->> 'licence'))
+        = p.fingerprint;
+    -- Such as a picture of a newer full text that has not arrived
+    exception when raise_exception then
+      same := false;
+    end;
+  end if;
+  return jsonb_build_object('number', p.number, 'current', same is true,
+    'approved', same is true and p.answer is not distinct from 'approved');
+end $$;

@@ -23,6 +23,7 @@ function facts(journal) {
 		preservation: String(about.preservation ?? '').trim(),
 		scope: String(about.scope ?? '').trim(),
 		model: journal.review_model,
+		pipeline: journal.pipeline ?? {},
 		auto: Boolean(journal.preprints_auto),
 	};
 }
@@ -34,6 +35,36 @@ const REVIEW = {
 };
 
 const writeTo = (f, about) => (f.contact ? `${about} ${f.contact}.` : '');
+
+const WITHHELD = {
+	double_anonymous: 'Those other reviewers are not told who the authors are, and authors are not told who they are.',
+	single_anonymous: 'Those other reviewers know who the authors are, and authors are not told who they are.',
+	open: '',
+};
+
+/**
+ * What the journal's system does by itself, from the settings now in force, so
+ * that the published words cannot drift from what happens
+ */
+function pipelineWords(f) {
+	const p = f.pipeline;
+	if (!p.checks) return [];
+	const n = p.external;
+	const many = n === 1 ? 'one further reviewer' : `${n} further reviewers`;
+	return [
+		`Each manuscript and revision is first read by automated checks.${p.returns
+			? ' Where they find something to correct, it is sent back to the authors by itself. That is not a rejection, and authors can ask for an editor to look instead.'
+			: ' An editor sees what they find.'}`,
+		p.assessment && `Each manuscript is assessed by the editor-in-chief and by ${many}. The editor-in-chief knows who the authors are, sees the other reports only after saving their own assessment, and may also decide on the same manuscript. Their assessment is not anonymous: authors receive it as the editor-in-chief’s. They take no part in a manuscript they wrote or have declared an interest in; another editor then assesses it.`,
+		p.assessment && WITHHELD[f.model],
+		!p.assessment && n && `Manuscripts are assessed by at least ${n === 1 ? 'one reviewer' : `${n} reviewers`}.`,
+		p.invites && 'Reviewers are invited automatically, leaving out anyone the system can see to be connected with the authors.',
+		p.release && 'When every report is in, the reports are sent to the authors automatically, saying that no editor has decided yet. Nothing is sent, and an editor reads first, when a report recommends rejection, when one is content and another asks for major revision, when a report is empty, or when a reviewer has written to the editor.',
+		p.nominations && 'Authors name four people who could review other manuscripts. A person named joins only by their own choice, and does not review the work of whoever named them or of that person’s co-authors, nor the other way round.',
+		p.approval && 'An editor approves each new reviewer before the system first invites them.',
+		'No manuscript is accepted or rejected by an automated system: an editor decides.',
+	].filter(Boolean);
+}
 
 /** [id, title, group, what must be filled in first, the paragraphs] */
 const LIST = [
@@ -50,8 +81,11 @@ const LIST = [
 		'The journal never promises acceptance. No editor or reviewer is paid, or otherwise rewarded, according to the number of articles accepted. Paying a charge, where there is one, has no bearing on the decision.']],
 	['peer-review', 'Peer review', 'Review and decisions', [], (f) => [
 		REVIEW[f.model] ?? '',
-		'An editor first checks that a manuscript is within scope, complete and ethically reportable. A manuscript may be declined at this stage without review, and the authors are told so. Manuscripts that proceed are normally assessed by at least two reviewers with relevant knowledge who have no competing interest, after which an editor decides: accept, ask for revisions, or decline.',
-		'Reviewers treat manuscripts as confidential, judge the work and not the people, support their criticisms with reasons, and say if part of the work is outside their competence. They do not use anything they read before it is published. Reviewers’ comments are passed to authors with the decision. Reports are not published.',
+		...(f.pipeline.checks ? [
+			...pipelineWords(f),
+			'An editor may decline a manuscript that is outside the journal’s scope, incomplete or not ethically reportable, and the authors are told so. Reviewers are chosen for relevant knowledge and must have no competing interest.',
+		] : ['An editor first checks that a manuscript is within scope, complete and ethically reportable. A manuscript may be declined at this stage without review, and the authors are told so. Manuscripts that proceed are normally assessed by at least two reviewers with relevant knowledge who have no competing interest, after which an editor decides: accept, ask for revisions, or decline.']),
+		'Reviewers treat manuscripts as confidential, judge the work and not the people, support their criticisms with reasons, and say if part of the work is outside their competence. They do not use anything they read before it is published. Reviewers’ comments are passed to authors ' + (f.pipeline.release ? 'as described above, or with the decision' : 'with the decision') + '. Reports are not published.',
 		'Research articles, reviews, case reports and protocols are peer reviewed. Editorials, news, letters and notices may not be, and are labelled by their section.',
 		'The journal records who was invited, what each review recommended and every decision, with its date.']],
 	['editors-own', 'Submissions from editors and board members', 'Review and decisions', [], () => [
@@ -138,7 +172,9 @@ export function policiesOf(journal) {
 	return LIST.map(([id, title, group, needs, write]) => {
 		const own = String(journal.about?.[ownKey(id)] ?? '').trim();
 		return {id, title, group, own: Boolean(own),
-			text: own || write(f).filter(Boolean).join('\n\n'),
+			// A journal's own words never hide what the system does by itself
+			text: own ? [own, ...(id === 'peer-review' ? pipelineWords(f) : [])].join('\n\n')
+				: write(f).filter(Boolean).join('\n\n'),
 			missing: own ? [] : needs.filter((key) => !f[key]),
 			// Adopted by itself: a publisher that adopted the set earlier never saw it
 			...(id === 'preprints' && !preprintPolicyAdoptedOn(journal) ? {draft: true} : {})};

@@ -52,6 +52,19 @@ const SWITCHES = [
 		'Works with automatic return.'],
 	['require_readable', 'Require a Word (.docx) or plain text manuscript',
 		'The checks cannot read the text of a PDF, so a PDF can never pass by itself.'],
+	['release_reviews', 'Send reports back to authors automatically',
+		'With a request for revision, when every report is in and none needs a person. A rejection, a disagreement, an empty report or anything written to the editor is held. The program never accepts or rejects.'],
+	['clock', 'Keep dates',
+		'Thirty days to review from the first pass, and ten more to publish. Reminders, a backup reviewer when a review looks late, a week for authors to revise (a month for what the checks send back), three days for a second look.'],
+	['subject_fallback', 'Ask anyone free when no subject matches', 'Noted in the manuscript’s record.'],
+	['nominees', 'Ask authors to name four possible reviewers',
+		'Each is e-mailed a link, joins only if they choose to, and never reviews the person who named them or that person’s co-authors.'],
+	['approve_reviewers', 'An editor approves a new reviewer before their first automatic invitation',
+		'Approve them under People.'],
+	['prepare', 'Prepare manuscripts that are ready to publish',
+		'The full text from the Word file, a PDF where LibreOffice and Ghostscript are installed, and a proof to the authors with two days to answer. An editor publishes.'],
+	['notices', 'Send notices along the way',
+		'Manuscript received and published to authors; reviews received to the handling editor, or to every editor who may handle it.'],
 ];
 const NUMBERS = [
 	['reviewers', 'Reviewers invited for each manuscript', 1, 6],
@@ -68,14 +81,17 @@ const POINTS = [
 ];
 const pointsChoice = (settings) => (settings.model_advice ? 'advice' : settings.model_returns ? 'return' : 'hold');
 
-function switchForm(ctx, settings) {
+function switchForm(ctx, settings, {staff, chief}) {
 	const form = h('form', {onsubmit: (event) => {
 		event.preventDefault();
 		const points = form.elements.model_points.value;
 		const given = Object.fromEntries([
 			['model_advice', points === 'advice'], ['model_returns', points === 'return'],
 			...SWITCHES.map(([key]) => [key, form.elements[key].checked]),
-			...NUMBERS.map(([key]) => [key, Number(form.elements[key].value)])]);
+			...NUMBERS.map(([key]) => [key, Number(form.elements[key].value)]),
+			['standing_reviewer', form.elements.standing_reviewer.value],
+			['licence', form.elements.licence.value],
+			['first_year', form.elements.first_year.value ? Number(form.elements.first_year.value) : null]]);
 		ctx.attempt(() => ctx.store.rpc('save_automation',
 			{p_journal: ctx.journal.id, p_settings: JSON.stringify(given)}), {done: 'Automatic steps saved.'});
 	}},
@@ -92,6 +108,15 @@ function switchForm(ctx, settings) {
 		'No accuracy has been measured for any model. As advice, a paper can pass by itself although the model raised points; one it marks for editors alone still holds the paper.'),
 		h('div', {class: 'pair'}, NUMBERS.map(([key, label, least, most]) => field(label,
 			h('input', {type: 'number', name: key, required: true, min: least, max: most, value: String(settings[key])})))),
+		field('Editor-in-chief who assesses every manuscript', h('select', {name: 'standing_reviewer'},
+			h('option', {value: ''}, 'Nobody'),
+			staff.map((p) => h('option', {value: p.user_id, selected: p.user_id === chief}, p.name ?? p.email))),
+		'Their assessment is kept apart from the reviews and shown to authors under its own name. They see the authors’ names, and other reports only after saving theirs. Never on a manuscript they wrote or declared an interest in. With this set, nothing is accepted without their assessment and as many reviewers’ reports as are invited above.'),
+		h('div', {class: 'pair'},
+			field('Licence for published articles', h('input', {name: 'licence', maxlength: 60, value: settings.licence ?? ''}),
+				'For example CC BY 4.0.'),
+			field('Year of the first volume', h('input', {name: 'first_year', type: 'number', min: 1600, max: 2200,
+				value: settings.first_year ? String(settings.first_year) : ''}), 'Used to number volumes.')),
 		h('button', {type: 'submit'}, 'Save automatic steps'));
 	return form;
 }
@@ -113,7 +138,18 @@ export async function automationPage(ctx) {
 	on ? 'Switch off' : 'Switch on', () => ctx.attempt(() => ctx.store.rpc('save_automation',
 		{p_journal: ctx.journal.id, p_settings: JSON.stringify({active: !on})}),
 	{done: on ? 'Automatic steps are off.' : 'Automatic steps are on.'}));
+	const [missing, people, chiefs] = await Promise.all([
+		ctx.store.rpc('pipeline_missing', {p_journal: ctx.journal.id}),
+		ctx.store.rpc('journal_people', {p_journal: ctx.journal.id}),
+		ctx.store.select('standing_reviewers', {journal_id: ctx.journal.id})]);
+	const staff = [...new Map(people.filter((p) => p.role !== 'reviewer').map((p) => [p.user_id, p])).values()];
+	const preset = () => ctx.confirm('Switch the whole pipeline on? Checks, automatic returns and invitations, one reviewer besides the editor-in-chief, three days to answer an invitation, thirty to review, reports back to authors, dates, named reviewers, preparation for publication and notices; automatic e-mail where the server can send it. Nothing is ever accepted, rejected or published by the program.',
+		'Switch everything on', () => ctx.attempt(() => ctx.store.rpc('apply_preset', {p_journal: ctx.journal.id}),
+			{done: 'Switched on. Check what is still missing.'}));
 	return [...head,
+		manager && h('p', {}, h('button', {type: 'button', class: 'quiet', onclick: preset}, 'Switch the whole pipeline on')),
+		missing.length > 0 && h('div', {class: 'note'}, h('p', {}, 'Still missing:'),
+			h('ul', {}, missing.map((text) => h('li', {}, text)))),
 		h('p', {}, on ? 'On. Manuscripts sent from now on are read by the checks on this server.'
 			: 'Off. The journal works as it always has.'),
 		h('h2', {}, 'The checking service'),
@@ -127,7 +163,8 @@ export async function automationPage(ctx) {
 		on && !ctx.journal.mail_since && h('p', {class: 'alert'},
 			'Automatic e-mail is off, so notices of returns and invitations wait to be sent by hand. Authors and reviewers still see them when they sign in. ',
 			h('a', {href: '#/editor/messages'}, 'Messages')),
-		on && manager && [h('h2', {}, 'What happens by itself'), switchForm(ctx, settings)],
+		on && manager && [h('h2', {}, 'What happens by itself'),
+			switchForm(ctx, settings, {staff, chief: chiefs[0]?.user_id})],
 		h('p', {class: 'muted prose'}, 'The checks read Word (.docx) and plain text, judge English only and make mistakes; how accurate they or any model are has not been measured. Nothing is rejected automatically, and an editor can overrule any automatic outcome on the manuscript’s page. Papers already with the journal are not read until a new version is sent.'),
 	];
 }
@@ -362,14 +399,20 @@ export async function reviewingSection(ctx) {
 
 /** For the people page: what each listed reviewer promised, sent and has open */
 export async function commitments(ctx) {
-	if (!await automationOn(ctx)) return null;
+	const auto = await automationOn(ctx);
+	if (!auto) return null;
 	const rows = await ctx.store.rpc('reviewer_commitments', {p_journal: ctx.journal.id});
+	const approved = new Set(auto.approve_reviewers
+		? (await ctx.store.select('reviewer_approvals', {journal_id: ctx.journal.id})).map((a) => a.user_id) : []);
 	const found = new Map(rows.map((r) => [r.user_id, r]));
 	return (userId) => {
 		const r = found.get(userId);
 		if (!r) return null;
 		return h('p', {class: 'muted'}, r.standing === 'paused' && h('strong', {}, 'Paused. '),
 			r.standing === 'left' && h('strong', {}, 'Has left the list. '),
-			`Promised: ${r.pledged}. Sent: ${r.done}. Open: ${r.open_now}.`);
+			`Promised: ${r.pledged}. Sent: ${r.done}. Open: ${r.open_now}.`,
+			auto.approve_reviewers && !approved.has(userId) && userId !== ctx.person.id && h('button',
+				{type: 'button', class: 'quiet', onclick: () => ctx.attempt(() => ctx.store.rpc('approve_reviewer',
+					{p_journal: ctx.journal.id, p_user: userId}), {done: 'Approved.'})}, 'Approve for automatic invitations'));
 	};
 }
