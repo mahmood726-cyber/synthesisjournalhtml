@@ -1,7 +1,7 @@
 // Sends finished PubMed Central packages (one zip per article) to the SFTP account that PMC gives a
 // journal after approval. It uses the ssh program already on the computer, so no key or password is
 // stored by the journal: "pmcDelivery" in settings.json names only the host, user and key file.
-//   node server/main.mjs pmc-send <folder>        sends every .zip in the folder, one at a time
+//   node server/main.mjs pmc-send <folder>        sends the newest revision of each package in the folder, one at a time
 import {readdir, stat} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import path from 'node:path';
@@ -28,9 +28,24 @@ export function deliverySettings(settings) {
 	return {host: given.host, user: given.user, keyFile: given.keyFile, directory, port: Number(given.port) || 22};
 }
 
+// The "download all" file holds one zip per article inside it, which PMC does not accept
+const BUNDLE = /-packages( \(\d+\))?\.zip$/;
+const REVISION = /^(.*?)(?:\.r(\d+))?\.zip$/;
+
+/** Of each article's files only the newest revision, so an old one never follows its correction */
+function newest(names) {
+	const latest = new Map();
+	for (const name of names) {
+		const [, base, number] = REVISION.exec(name);
+		const revision = Number(number ?? 0);
+		if (!latest.has(base) || latest.get(base).revision < revision) latest.set(base, {name, revision});
+	}
+	return [...latest.values()].map((one) => one.name).sort();
+}
+
 /** Only well-named zips, in a stable order; anything else in the folder is left alone */
 export async function packagesIn(folder) {
-	const names = (await readdir(folder)).filter((n) => PACKAGE.test(n)).sort();
+	const names = newest((await readdir(folder)).filter((n) => PACKAGE.test(n) && !BUNDLE.test(n)));
 	const found = [];
 	for (const name of names) {
 		const info = await stat(path.join(folder, name));

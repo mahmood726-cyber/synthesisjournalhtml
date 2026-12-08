@@ -389,7 +389,7 @@ function publishForm(ctx, paper, files, fullText, rules, proofStatus, preview = 
 			'These cannot be changed afterwards, except by a public correction.'].filter(Boolean).join(' ');
 		ctx.confirm(summary, 'Publish article', () => ctx.attempt(() => ctx.store.rpc('publish',
 			{p_submission: paper.id, p_expected_version: paper.version, p_details: JSON.stringify(details)}),
-		{done: 'Published. Download the website again and upload it to your host.', draft}));
+		{done: ctx.automation ? 'Published. It is now on the journal’s website.' : 'Published. Download the website again and upload it to your host.', draft}));
 	}},
 		h('div', {class: 'pair'},
 			field('Volume (optional)', h('input', {name: 'volume', maxlength: 20})),
@@ -504,7 +504,7 @@ function noticeForm(ctx, paper, notices, article, rules) {
 		ctx.confirm(`Publish this ${words} for \u201c${paper.title}\u201d? It is public and cannot be removed, and its details cannot be changed.`,
 			`Publish ${words}`, () => ctx.attempt(() => ctx.store.rpc('post_notice',
 				{p_submission: paper.id, p_kind: kind, p_body: data.get('body'), p_details: noticeDetails(data)}),
-			{done: 'Notice published. Download the website again and upload it to your host.', draft}));
+			{done: ctx.automation ? 'Notice published. It is now on the journal’s website.' : 'Notice published. Download the website again and upload it to your host.', draft}));
 	}},
 		field('Kind of notice', h('select', {name: 'kind'},
 			h('option', {value: 'correction'}, 'Correction'), h('option', {value: 'retraction'}, 'Retraction'),

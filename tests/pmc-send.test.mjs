@@ -34,6 +34,15 @@ describe('what is sent', () => {
 			await rm(folder, {recursive: true, force: true});
 		}
 	});
+	test('only the newest revision of each package goes, and never the bundle of all of them', async () => {
+		const folder = await mkdtemp(path.join(tmpdir(), 'pmc-send-'));
+		try {
+			for (const name of ['a-1-1-e1.zip', 'a-1-1-e1.r2.zip', 'a-1-1-e1.r10.zip', 'b-1-1-e2.zip', 'medicine-packages.zip']) await writeFile(path.join(folder, name), 'zip');
+			assert.deepEqual((await packagesIn(folder)).map((f) => f.name), ['a-1-1-e1.r10.zip', 'b-1-1-e2.zip']);
+		} finally {
+			await rm(folder, {recursive: true, force: true});
+		}
+	});
 	test('the plan uses a key, refuses unknown hosts and prompts, and puts the file under its own name', () => {
 		const plan = sftpPlan(deliverySettings(good), {name: 'a-1-1-e1.zip', path: '/tmp/x/a-1-1-e1.zip'});
 		assert.equal(plan.command, 'sftp');

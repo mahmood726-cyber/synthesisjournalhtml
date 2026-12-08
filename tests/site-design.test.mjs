@@ -164,3 +164,14 @@ test('an article carries its journal, DOI and address in a line only the printed
 	const html = page(article({doi: '10.5555/x.1'}));
 	assert.match(html, /<p class="print-id" dir="auto">Journal\. https:\/\/doi\.org\/10\.5555\/x\.1\. https:\/\/example\.org\/articles\/[^<]+\/<\/p>/);
 });
+
+test('an abstract whose first sentence begins with the words of the title keeps every word', () => {
+	for (const [title, abstract] of [
+		['Heart failure', 'Heart failure is a major cause of death in older people.'],
+		['Statin use and mortality in older adults: a cohort study', 'Statin use and mortality in older adults remain debated, and we looked again.'],
+	]) {
+		const a = article({title, abstract});
+		assert.ok(page(a).includes(`>${abstract}</p>`), title);
+		assert.ok(front(a).includes(abstract), title);
+	}
+});

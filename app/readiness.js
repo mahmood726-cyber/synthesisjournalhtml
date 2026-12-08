@@ -89,7 +89,7 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	share('Received and accepted dates', 'should', (a) => Boolean(a.received_on && a.accepted_on),
 		'Imported articles may lack them.');
 	share('DOI', 'should', (a) => Boolean(a.doi), 'Register DOIs with Crossref and enter them.');
-	share('Volume and pages or an article number', 'should', (a) => Boolean(a.volume || a.first_page), 'Add them where the journal uses them.');
+	share('Volume and pages or an article number', 'should', (a) => Boolean(a.volume && (a.first_page || a.elocation_id)), 'Add them where the journal uses them.');
 	share('Authors’ family names recorded', 'should',
 		(a) => (a.author_details?.length ? a.author_details : []).every((x) => x.family_name) && a.author_details?.length > 0,
 		'Needed for PubMed XML; the system does not guess which part of a name is which.');

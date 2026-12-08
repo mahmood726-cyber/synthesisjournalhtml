@@ -152,28 +152,37 @@ const PARTS = new RegExp(`\\n\\s*\\n|\\n(?=[ \\t]*(?:${LABEL_WORDS})[.:])`, 'i')
  */
 // A label written in capitals and followed by a colon is a label even where it stands in the middle of a line
 const CAPS_LABEL = new RegExp(`\\s+(?=(?:${LABEL_WORDS.toUpperCase()}):)`, 'g');
-/** An abstract as shown on its own page: without a copy of the title at its head */
+// A label that opens what follows a copied title: "Background:" or "BACKGROUND:"
+const OPENING_LABEL = new RegExp(`^(?:${LABEL_WORDS})\\s*:`, 'i');
+/**
+ * An abstract as shown: without a copy of the title at its head. A copy is only
+ * taken as one where it stands apart: the whole title on a line of its own, or
+ * the title (or most of it) followed by a section label. A sentence that merely
+ * begins with the words of the title is the author's and is left whole.
+ */
 const abstractShown = (abstract, title) => {
 	const text = String(abstract ?? '');
-	const head = String(title ?? '').replace(/s+/g, ' ').trim().toLowerCase();
-	if (!head) return abstract;
+	const head = String(title ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+	if (!head) return text;
 	// Walk both together, whitespace of any kind counting as one space, and stop at the first difference
 	let i = 0;
-	while (/s/.test(text[i] ?? 'x')) i++;
+	while (/\s/.test(text[i] ?? 'x')) i++;
 	let j = 0;
 	while (j < head.length && i < text.length) {
-		if (/s/.test(text[i])) {
+		if (/\s/.test(text[i])) {
 			if (head[j] !== ' ') break;
-			while (/s/.test(text[i] ?? 'x')) i++;
+			while (/\s/.test(text[i] ?? 'x')) i++;
 			j++;
 		} else if (text[i].toLowerCase() === head[j]) {
 			i++;
 			j++;
 		} else break;
 	}
-	// Most of the title, at least, and something left to read
-	if (j < Math.min(head.length, 40) || text.length - i < 20) return abstract;
-	return text.slice(i).replace(/^[s.:;,-]+/, '');
+	if (j < Math.min(head.length, 40)) return text;
+	const after = text.slice(i);
+	const rest = after.replace(/^[\s.:;,-]+/, '');
+	const ownLine = j === head.length && /^[ \t.:;]*\r?\n/.test(after);
+	return rest.length >= 20 && (ownLine || OPENING_LABEL.test(rest)) ? rest : text;
 };
 const paragraphs = (text, labels = true, marks = ' dir="auto"') => escape(labels ? String(text).replace(CAPS_LABEL, '\n') : text).split(labels ? PARTS : /\n\s*\n/)
 	.filter((part) => part.trim())
@@ -503,17 +512,11 @@ function buildOne({journal, articles, notices, issues: notes = [], files, figure
 	/** The opening of an abstract, ending between words */
 	const summary = (text, title = '') => {
 		// Without the labels of a structured abstract, which read oddly run together
-		let whole = String(text ?? '').split(/\n+/).map((part) => part.trim().replace(LABEL, '').trim())
+		let whole = abstractShown(text, title).split(/\n+/).map((part) => part.trim().replace(LABEL, '').trim())
 			.join(' ').replace(/\s+/g, ' ').trim();
-		// A label can also stand in the middle of a line that was run together, and a copy of the title may lead
-		whole = whole.replace(new RegExp(`(?<![\\p{L}])(${LABEL_WORDS})\\s*:\\s*`, 'giu'), '').replace(/\s+/g, ' ').trim();
-		const head = String(title ?? '').replace(/\s+/g, ' ').trim();
-		if (head) {
-			// The abstract may open with the title, or with most of it
-			let same = 0;
-			while (same < head.length && same < whole.length && head[same].toLowerCase() === whole[same].toLowerCase()) same++;
-			if (same >= Math.min(head.length, 40)) whole = whole.slice(same).replace(/^[\s.:;,-]+/, '');
-		}
+		// A label can also stand in the middle of a line that was run together. Only a capitalised one:
+		// "the main results:" inside a sentence is not a label
+		whole = whole.replace(new RegExp(`(?<![\\p{L}])(?:${LABEL_WORDS}|${LABEL_WORDS.toUpperCase()})\\s*:\\s*`, 'gu'), '').replace(/\s+/g, ' ').trim();
 		return whole.length > 220 ? `${whole.slice(0, 220).replace(/\s+\S*$/, '')}…` : whole;
 	};
 	/** The first three authors and how many more, so that a list of articles stays a list */

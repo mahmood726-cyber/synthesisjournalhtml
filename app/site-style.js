@@ -178,7 +178,7 @@ ${COVER_CSS}@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
 
 /* At a glance: the first sentences of the aim, the results and the conclusions, set apart from the abstract */
 .glance{margin-block:1.75rem 0;padding-inline-start:1.1rem;border-inline-start:3px solid var(--deep)}
-.glance h2{font:600 .85rem/1.3 var(--sans);letter-spacing:.02em;color:var(--deep);margin:0 0 .6rem;padding:0;border:0}
+.article .glance h2{font:600 .85rem/1.3 var(--sans);letter-spacing:.02em;color:var(--deep);margin:0 0 .6rem;padding:0;border:0}
 .glance dl{margin:0}.glance dl>div{margin-block:0 .65rem}
 .glance dt{font:650 .8rem/1.4 var(--sans);color:var(--soft)}
 .glance dd{margin:0;font-size:1.05rem;line-height:1.55}
@@ -186,7 +186,7 @@ ${COVER_CSS}@media (prefers-color-scheme:dark){.cover{filter:brightness(.9)}}
 .glance ul{margin:0;padding-inline-start:1.1rem}.glance li{margin-block:0 .5rem;font-size:1.05rem;line-height:1.55}
 /* Plain-language summary: the authors' own summary for a reader outside the field, ruled like the abstract */
 section.summary{margin-block-start:1.75rem;padding:.25rem clamp(1.1rem,3vw,1.75rem) .6rem;border-block:1px solid var(--rule,currentColor)}
-section.summary h2{margin-block:1.1rem .6rem}
+.article section.summary h2{margin-block:1.1rem .6rem}
 section.summary p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.05rem;line-height:1.6}
 
 /* Titles and abstracts in further languages, and right-to-left scripts */
@@ -215,8 +215,8 @@ html[dir=rtl] :is(.declarations dd,.affiliations li,.facts p,.collections li,.jo
 .languages [aria-current]{font-weight:650;color:var(--ink)}
 .foot .languages{flex-basis:100%}
 /* Things a finger has to hit: at least 24 pixels high */
-.trail a,.where a,.foot a,.footer li a,.ft-links a,.ft-back a,.list .meta a,.every a,.board a,.pager a,.top-row a{display:inline-block;min-height:24px;padding-block:.15rem}
-.meta a,.actions a,.all-link a,.news a,.pager a{display:inline-block;min-height:24px;padding-block:.1rem}
+.trail a,.where a,.foot a,.footer li a,.ft-links a,.ft-back a,.list .meta a,.every a,.board a,.top-row a{display:inline-block;min-height:24px;padding-block:.15rem}
+.meta a,.actions a,.all-link a,.news a{display:inline-block;min-height:24px;padding-block:.1rem}
 .ft-links a,.ft-back a{padding-block:.3rem}
 .ft-back a{min-width:24px;text-align:center}
 .issue-title h1{margin:0 0 .5rem;font-size:clamp(1.9rem,4vw,2.7rem)}
