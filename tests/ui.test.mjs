@@ -616,8 +616,8 @@ test('a manager downloads the files indexes take, and sees what is missing', asy
 	await shot('14-indexing');
 	await page.getByRole('link', {name: 'Journal and website'}).click();
 	await page.getByLabel('Publisher name and address').fill('Imagined Press\n1 Made-up Street');
-	await page.getByRole('button', {name: 'Save journal details'}).click();
-	await message('Journal details saved.');
+	await page.getByRole('button', {name: 'Save website statements'}).click();
+	await message('Website statements saved.');
 	await page.getByRole('link', {name: 'Indexing files'}).click();
 	await heading('Indexing files').waitFor();
 	const pubmed = await fetched('Download PubMed file');
@@ -719,8 +719,14 @@ test('a manager adopts the policies, sees what PubMed Central asks, and reads th
 	await page.getByRole('link', {name: 'Journal and website'}).click();
 	await heading('Journal and website').waitFor();
 	await page.getByLabel('Aims and scope', {exact: true}).fill('Invented medicine.');
+	// Each part has its own Save: another part's unsent text is neither saved nor lost
+	await page.getByLabel('Contact e-mail', {exact: true}).fill('desk@journal.test-site.net');
+	await page.getByRole('button', {name: 'Save website statements'}).click();
+	await message('Website statements saved.');
+	assert.equal(await page.getByLabel('Contact e-mail', {exact: true}).inputValue(), 'desk@journal.test-site.net');
 	await page.getByRole('button', {name: 'Save journal details'}).click();
 	await message('Journal details saved.');
+	assert.equal(await page.getByLabel('Aims and scope', {exact: true}).inputValue(), 'Invented medicine.');
 	await page.getByRole('link', {name: 'Policies', exact: true}).click();
 	await page.getByText(/^Adopted on/).waitFor();
 	await page.getByText('Your wording').waitFor();

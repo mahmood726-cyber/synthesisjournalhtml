@@ -1,6 +1,6 @@
 // Journal settings and people, messages waiting to be sent, and the public site.
 import {journalLink, handSent} from '../letters.js';
-import {h, field, day, empty} from '../ui.js';
+import {h, field, day, empty, goTo} from '../ui.js';
 import {buildSite, zip, missingForIndexing, ABOUT} from '../site.js';
 import {readPresence} from '../presence.js';
 import {lookFields} from './looks.js';
@@ -233,57 +233,76 @@ export async function journalPage(ctx) {
 	const {journal} = ctx;
 	const manager = ctx.roles.includes('manager');
 	const missing = missingForIndexing(journal);
-	let draft;
-	const settings = h('form', {onsubmit: (event) => {
-		event.preventDefault();
-		const data = new FormData(settings);
-		ctx.attempt(async () => {
-			await ctx.store.rpc('set_issns', {p_journal: journal.id, p_print: data.get('issn_print'),
-				p_linking: data.get('issn_linking')});
-			await ctx.store.rpc('update_journal', {
-			p_journal: journal.id, p_name: data.get('name'), p_issn: data.get('issn'),
-			p_contact: data.get('contact'),
+	/** Saves what one part of the page holds; everything else stays as it is */
+	const update = (changes, {name = journal.name, issn = journal.issn ?? '', contact = journal.contact_email ?? ''} = {}) =>
+		ctx.store.rpc('update_journal', {p_journal: journal.id, p_name: name, p_issn: issn, p_contact: contact,
 			// What other screens keep here, such as adopted policies, stays
-			p_about: JSON.stringify(Object.fromEntries(Object.entries({...journal.about,
-				...Object.fromEntries([...ABOUT, ['look'], ['colour'], ['cover'], ['copyright_holder'], ['abbreviation'], ['nlm_ta'], ['site_language']]
-					.map(([key]) => [key, data.get(key).trim()])),
-				// The further languages of the website, as a list of codes
-				site_languages: data.getAll('site_languages').join(',')})
+			p_about: JSON.stringify(Object.fromEntries(Object.entries({...journal.about, ...changes})
 				.filter(([, value]) => value)))});
-		}, {done: 'Journal details saved.', draft});
-	}},
-		field('Journal name', h('input', {name: 'name', required: true, maxlength: 200, value: journal.name})),
-		field('ISSN (electronic)', h('input', {name: 'issn', value: journal.issn ?? '', placeholder: '1234-5678'}), 'Leave empty until one is issued. The ISSN of the on-line journal; most journals have only this one.'),
-		field('Print ISSN (if there is a printed edition)', h('input', {name: 'issn_print', value: journal.issn_print ?? '', placeholder: '1234-5678'}), 'Leave empty if the journal is not printed.'),
-		field('Linking ISSN (ISSN-L)', h('input', {name: 'issn_linking', value: journal.issn_linking ?? '', placeholder: '1234-5678'}), 'Usually the same as the first ISSN issued. Leave empty if unsure.'),
-		field('Contact e-mail', h('input', {name: 'contact', type: 'email', value: journal.contact_email ?? ''})),
-		field('NLM title abbreviation (given by the National Library of Medicine once it has accepted the journal; leave empty before)',
-			h('input', {name: 'nlm_ta', maxlength: 80, value: journal.about?.nlm_ta ?? ''})),
-		field('Abbreviation for manuscript numbers', h('input', {name: 'abbreviation', maxlength: 12,
-			value: journal.about?.abbreviation ?? '', placeholder: journal.slug.toUpperCase()}),
-			'Letters and figures. It starts the number given to each manuscript sent in from now on, such as JIM-2026-0007.'),
-		field('Copyright holder', h('input', {name: 'copyright_holder', maxlength: 300, dir: 'auto',
-			value: journal.about?.copyright_holder ?? '', placeholder: '{authors}'}),
-			'Recorded on each article published from now on, as “© year holder”. Write {authors} to name each article’s authors, or the name of the publisher or society. Say the same in your licence terms.'),
-		lookFields(ctx, () => settings),
-		field('Language of the public website’s own labels', h('select', {name: 'site_language'},
-			SITE_LANGUAGES.map(([value, own]) => h('option',
-				{value, selected: value === (journal.about?.site_language || 'en')},
-				value === 'en' ? own : `${languageOf(value)?.name} (${own})`))),
-			'Headings and buttons only. What you and your authors wrote, the built-in policies and the words drawn on covers are not translated. The French, Portuguese and Arabic wording was written by an AI system and no speaker has checked it.'),
-		h('fieldset', {class: 'site-languages'}, h('legend', {}, 'More languages for the public website'),
-			h('small', {class: 'muted'}, 'Each one you tick is the whole website again in that language, in its own folder (for example fr/), with a list of the languages in every page’s footer. The French, Portuguese and Arabic wording was written by an AI system and no speaker has checked it. What you and your authors wrote, the built-in policies and the words drawn on covers are not translated. Articles’ files and pictures are kept once.'),
-			SITE_LANGUAGES.map(([value, own]) => {
-				const box = h('input', {type: 'checkbox', name: 'site_languages', value});
-				box.checked = extraLanguages(journal).includes(value);
-				return h('label', {class: 'check'}, box, value === 'en' ? own : `${languageOf(value)?.name} (${own})`);
-			})),
-		ABOUT.map(([key, label]) => field(label,
-			h('textarea', {name: key, rows: ['board', 'guidelines'].includes(key) ? 6 : 3,
-				maxlength: key === 'guidelines' ? 20000 : 5000, dir: 'auto', value: journal.about?.[key] ?? ''}),
-			key === 'board' ? 'One person per line, for example: Name | Editor-in-chief | University, country | 0000-0002-1825-0097' : null)),
-		h('button', {type: 'submit'}, 'Save journal details'));
-	if (manager) draft = ctx.keepDraft(settings, 'journal');
+	const typed = (data, keys) => Object.fromEntries(keys.map((key) => [key, data.get(key).trim()]));
+	/** One part of the settings, with its own Save and its own unsent text */
+	const part = ({id, title, key, button, done, send}, fields) => {
+		let draft;
+		const form = h('form', {onsubmit: (event) => {
+			event.preventDefault();
+			const data = new FormData(form);
+			ctx.attempt(() => send(data), {done, draft});
+		}}, fields(() => form), h('button', {type: 'submit'}, button));
+		if (manager) draft = ctx.keepDraft(form, key);
+		return {id, title, view: h('section', {id}, h('h2', {}, title), form)};
+	};
+	let identity;
+	const parts = [
+		part({id: 'details', title: 'Journal details', key: 'journal', button: 'Save journal details',
+			done: 'Journal details saved.', send: async (data) => {
+				await ctx.store.rpc('set_issns', {p_journal: journal.id, p_print: data.get('issn_print'),
+					p_linking: data.get('issn_linking')});
+				await update(typed(data, ['copyright_holder', 'abbreviation', 'nlm_ta']),
+					{name: data.get('name'), issn: data.get('issn'), contact: data.get('contact')});
+			}}, () => [
+			field('Journal name', h('input', {name: 'name', required: true, maxlength: 200, value: journal.name})),
+			field('ISSN (electronic)', h('input', {name: 'issn', value: journal.issn ?? '', placeholder: '1234-5678'}), 'Leave empty until one is issued. The ISSN of the on-line journal; most journals have only this one.'),
+			field('Print ISSN (if there is a printed edition)', h('input', {name: 'issn_print', value: journal.issn_print ?? '', placeholder: '1234-5678'}), 'Leave empty if the journal is not printed.'),
+			field('Linking ISSN (ISSN-L)', h('input', {name: 'issn_linking', value: journal.issn_linking ?? '', placeholder: '1234-5678'}), 'Usually the same as the first ISSN issued. Leave empty if unsure.'),
+			field('Contact e-mail', h('input', {name: 'contact', type: 'email', value: journal.contact_email ?? ''})),
+			field('NLM title abbreviation (given by the National Library of Medicine once it has accepted the journal; leave empty before)',
+				h('input', {name: 'nlm_ta', maxlength: 80, value: journal.about?.nlm_ta ?? ''})),
+			field('Abbreviation for manuscript numbers', h('input', {name: 'abbreviation', maxlength: 12,
+				value: journal.about?.abbreviation ?? '', placeholder: journal.slug.toUpperCase()}),
+				'Letters and figures. It starts the number given to each manuscript sent in from now on, such as JIM-2026-0007.'),
+			field('Copyright holder', h('input', {name: 'copyright_holder', maxlength: 300, dir: 'auto',
+				value: journal.about?.copyright_holder ?? '', placeholder: '{authors}'}),
+				'Recorded on each article published from now on, as “© year holder”. Write {authors} to name each article’s authors, or the name of the publisher or society. Say the same in your licence terms.'),
+		]),
+		part({id: 'look', title: 'Look of the website', key: 'journal.look', button: 'Save the look',
+			done: 'Look saved.', send: (data) => update(typed(data, ['look', 'colour', 'cover']))},
+		(form) => lookFields(ctx, form, () => identity)),
+		part({id: 'languages', title: 'Languages of the website', key: 'journal.languages', button: 'Save languages',
+			done: 'Languages saved.', send: (data) => update({...typed(data, ['site_language']),
+				// The further languages of the website, as a list of codes
+				site_languages: data.getAll('site_languages').join(',')})}, () => [
+			field('Language of the public website’s own labels', h('select', {name: 'site_language'},
+				SITE_LANGUAGES.map(([value, own]) => h('option',
+					{value, selected: value === (journal.about?.site_language || 'en')},
+					value === 'en' ? own : `${languageOf(value)?.name} (${own})`))),
+				'Headings and buttons only. What you and your authors wrote, the built-in policies and the words drawn on covers are not translated. The French, Portuguese and Arabic wording was written by an AI system and no speaker has checked it.'),
+			h('fieldset', {class: 'site-languages'}, h('legend', {}, 'More languages for the public website'),
+				h('small', {class: 'muted'}, 'Each one you tick is the whole website again in that language, in its own folder (for example fr/), with a list of the languages in every page’s footer. The French, Portuguese and Arabic wording was written by an AI system and no speaker has checked it. What you and your authors wrote, the built-in policies and the words drawn on covers are not translated. Articles’ files and pictures are kept once.'),
+				SITE_LANGUAGES.map(([value, own]) => {
+					const box = h('input', {type: 'checkbox', name: 'site_languages', value});
+					box.checked = extraLanguages(journal).includes(value);
+					return h('label', {class: 'check'}, box, value === 'en' ? own : `${languageOf(value)?.name} (${own})`);
+				})),
+		]),
+		part({id: 'statements', title: 'What the website says', key: 'journal.statements', button: 'Save website statements',
+			done: 'Website statements saved.', send: (data) => update(typed(data, ABOUT.map(([key]) => key)))}, () => [
+			ABOUT.map(([key, label]) => field(label,
+				h('textarea', {name: key, rows: ['board', 'guidelines'].includes(key) ? 6 : 3,
+					maxlength: key === 'guidelines' ? 20000 : 5000, dir: 'auto', value: journal.about?.[key] ?? ''}),
+				key === 'board' ? 'One person per line, for example: Name | Editor-in-chief | University, country | 0000-0002-1825-0097' : null))
+		]),
+	];
+	identity = parts[0].view.querySelector('form');
 
 	const saved = `pj.site.${journal.id}`;
 	const base = h('input', {type: 'text', value: remember(saved), placeholder: 'https://your-journal.org/'});
@@ -398,6 +417,8 @@ export async function journalPage(ctx) {
 	return [
 		h('h1', {}, 'Journal and website'),
 		tabs('#/editor/journal'),
+		manager && h('p', {class: 'jumps'}, 'Go to: ', parts.map(({id, title}) =>
+			h('button', {type: 'button', class: 'quiet', onclick: () => goTo(id)}, title))),
 		h('h2', {}, 'Public website'),
 		h('p', {}, 'Download the journal as plain web pages, ready for any web host, with the citation tags Google Scholar reads. Scholar reads HTML and PDF files only: a PDF needs searchable text and must be 5 MB or less.'),
 		field('Web address the site will have', base),
@@ -415,7 +436,7 @@ export async function journalPage(ctx) {
 			? h('p', {}, 'The website statements are filled in. DOAJ also sets conditions on publishing history and authorship that this page does not check.')
 			: [h('p', {}, 'Still missing from the website:'), h('ul', {}, missing.map((m) => h('li', {}, m)))],
 		stream,
-		h('h2', {}, 'Journal details'),
-		manager ? settings : empty('Only a manager can change these.'),
+		manager ? parts.map((one) => one.view)
+			: [h('h2', {}, 'Journal details'), empty('Only a manager can change these.')],
 	];
 }

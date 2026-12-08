@@ -174,8 +174,8 @@ test('a manager chooses the language of the website’s labels', async () => {
 	// The caveat is said beside this choice and again beside the extra languages
 	await page.getByText('no speaker has checked it', {exact: false}).first().waitFor();
 	await choice.selectOption('ar');
-	await page.getByRole('button', {name: 'Save journal details'}).click();
-	await message('Journal details saved.');
+	await page.getByRole('button', {name: 'Save languages'}).click();
+	await message('Languages saved.');
 	assert.equal(await choice.inputValue(), 'ar');
 });
 

@@ -397,8 +397,8 @@ describe('a manager chooses a look in the browser demo', () => {
 	test('saved, the downloaded website has the look, and it can be put back', async () => {
 		await radio('Serif weekly').check();
 		await page.getByLabel('Colour of the public website').selectOption('crimson');
-		await page.getByRole('button', {name: 'Save journal details'}).click();
-		await page.locator('#message', {hasText: 'Journal details saved.'}).waitFor();
+		await page.getByRole('button', {name: 'Save the look'}).click();
+		await page.locator('#message', {hasText: 'Look saved.'}).waitFor();
 		assert.ok(await radio('Serif weekly').isChecked());
 		assert.deepEqual([await colour(), await covers()], ['crimson', 'look']);
 		const download = async () => {
@@ -415,8 +415,8 @@ describe('a manager chooses a look in the browser demo', () => {
 		assert.ok((await page.locator('.shelf svg.cover').first().boundingBox()).height > 150);
 		await page.goto(`${base}#/editor/journal`);
 		await radio('Standard').check();
-		await page.getByRole('button', {name: 'Save journal details'}).click();
-		await page.locator('#message', {hasText: 'Journal details saved.'}).waitFor();
+		await page.getByRole('button', {name: 'Save the look'}).click();
+		await page.locator('#message', {hasText: 'Look saved.'}).waitFor();
 		assert.doesNotMatch(await download(), /class="look|lc-weekly/);
 	});
 });
@@ -447,8 +447,8 @@ describe('on the self-contained journal, under its own content rules', () => {
 		await page.getByRole('button', {name: 'An article', exact: true}).click();
 		await drawnAs(page, 'summary', '^articles/');
 		assert.match((await shownIn(page)).heading, /Sample article, shown in the preview only/);
-		await page.getByRole('button', {name: 'Save journal details'}).click();
-		await page.locator('#message', {hasText: 'Journal details saved.'}).waitFor();
+		await page.getByRole('button', {name: 'Save the look'}).click();
+		await page.locator('#message', {hasText: 'Look saved.'}).waitFor();
 		const reading = await context.newPage();
 		watch(reading, () => running.address);
 		await reading.goto(`${running.address}journal/`);

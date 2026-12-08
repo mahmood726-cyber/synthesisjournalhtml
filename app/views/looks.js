@@ -138,7 +138,7 @@ function preview(ctx, journalAsTyped) {
 		else frame.contentWindow.scrollTo(0, 0);
 		note.textContent = address === null ? 'There is no issue yet, so the front page is shown. An issue appears once an article with a volume or issue number is published.'
 			: site.sample ? 'Nothing is published yet, so sample articles stand in. They are not saved and no reader sees them.'
-				: 'This is how the pages would look with the choices above. Nothing is saved until you save the journal details.';
+				: 'This is how the pages would look with the choices above. Nothing is saved until you save the look.';
 		frame.dataset.page = name;
 		frame.dataset.look = lookOf(site.journal) || 'standard';
 		frame.dataset.drawn = String(mine);
@@ -212,11 +212,12 @@ const SPECIMEN = {volume: '1', number: '1', title: '', articles: ['The title of 
 	section: i < 2 ? 'Original research' : 'Review', first_page: String(1 + i * 7), published_at: new Date()}))};
 
 /**
- * The settings of the website's appearance, for the journal details form: the
+ * The settings of the website's appearance, a form of their own: the
  * look, its colour and covers, and the preview.
  * @param {() => HTMLFormElement} form  the form they are part of
+ * @param {() => HTMLFormElement} details  the form with the journal's name, which the preview shows as typed
  */
-export function lookFields(ctx, form) {
+export function lookFields(ctx, form, details) {
 	const {journal} = ctx;
 	const saved = {look: lookOf(journal), colour: colourOf(journal), cover: coverOf(journal)};
 	const colour = h('select', {name: 'colour'},
@@ -244,10 +245,10 @@ export function lookFields(ctx, form) {
 	/** The journal as it would be if the form were saved now */
 	const asTyped = () => {
 		const data = new FormData(form());
-		const typed = Object.fromEntries([...data].filter(([key]) => !['name', 'issn', 'contact'].includes(key))
-			.map(([key, value]) => [key, String(value).trim()]));
-		return {...journal, name: String(data.get('name')).trim() || journal.name,
-			issn: String(data.get('issn')).trim() || null, contact_email: String(data.get('contact')).trim() || null,
+		const identity = new FormData(details());
+		const typed = Object.fromEntries([...data].map(([key, value]) => [key, String(value).trim()]));
+		return {...journal, name: String(identity.get('name')).trim() || journal.name,
+			issn: String(identity.get('issn')).trim() || null, contact_email: String(identity.get('contact')).trim() || null,
 			about: Object.fromEntries(Object.entries({...journal.about, ...typed}).filter(([, value]) => value))};
 	};
 	const shown = preview(ctx, asTyped);
@@ -269,7 +270,7 @@ export function lookFields(ctx, form) {
 		covers.querySelector('option[value="look"]').disabled = !look;
 		if (!look && covers.value === 'look') covers.value = 'art';
 		// Any change to the form shows in an open preview
-		form().addEventListener('change', () => shown.open() && shown.refresh());
+		for (const one of [form(), details()]) one.addEventListener('change', () => shown.open() && shown.refresh());
 	});
 
 	return [group,
