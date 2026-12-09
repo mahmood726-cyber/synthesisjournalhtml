@@ -125,7 +125,13 @@ describe('JATS', () => {
 		assert.deepEqual(figuresOf(fullText).map((f) => f.id), ['g001']);
 	});
 
-	test('the full text on the record is used when none is passed', () => {
+	test('a reference naming its DOI and its PMID has each marked once, where it stands', () => {
+		const {xml} = jatsArticle({journal, article, fullText: {sections: [], references: [
+			{id: 'r1', text: 'Writer A. A paper. doi:10.5555/ref.1. PMID: 123456.', doi: '10.5555/ref.1', pmid: '123456'}]}});
+		assert.ok(xml.includes('doi:<pub-id pub-id-type="doi">10.5555/ref.1</pub-id>. PMID: <pub-id pub-id-type="pmid">123456</pub-id>.</mixed-citation>'));
+	});
+
+	test('the full text on the record is used when none is passed',() => {
 		const {xml} = jatsArticle({journal, article: {...article, full_text: fullText}});
 		assert.match(xml, /<body>/);
 	});

@@ -420,10 +420,12 @@ function fullTextXml(fullText, {base, graphics, say}) {
 		const mark = (type, value) => {
 			if (!value) return;
 			const tagged = element('pub-id', escape(value), {'pub-id-type': type});
-			// Where the words already hold the identifier it is marked there, not repeated
-			const at = text.indexOf(escape(value));
-			text = at >= 0 && !text.slice(0, at).includes('<pub-id')
-				? text.slice(0, at) + tagged + text.slice(at + escape(value).length) : `${text} ${tagged}`;
+			// Where the words already hold the identifier it is marked there, not repeated.
+			// Words already inside another identifier's tag are passed over.
+			const parts = text.split(/(<pub-id[^>]*>[^<]*<\/pub-id>)/);
+			const at = parts.findIndex((part, i) => i % 2 === 0 && part.includes(escape(value)));
+			if (at >= 0) parts[at] = parts[at].replace(escape(value), () => tagged);
+			text = at >= 0 ? parts.join('') : `${text} ${tagged}`;
 		};
 		// The identifiers recorded, or else those the words themselves state
 		const doi = doiOf(r.doi) ?? doiOf((raw.match(/\b(10\.\d{4,9}\/[^\s<>"]*[^\s<>".,;:)\]'’])/) ?? [])[1]);
