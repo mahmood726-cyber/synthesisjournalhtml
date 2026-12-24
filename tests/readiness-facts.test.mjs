@@ -1,7 +1,7 @@
 // The readiness checks must not say "met" for what an index's reviewers would not accept.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {publicAddress, distinctArticles} from '../app/readiness-facts.js';
+import {publicAddress, distinctArticles, hasFullText} from '../app/readiness-facts.js';
 import {readiness} from '../app/readiness.js';
 import {indexReadiness} from '../app/readiness-indexes.js';
 import {sample} from './looks-sample.mjs';
@@ -78,4 +78,47 @@ test('the readiness page states what PMC and NLM say of their own evaluation, an
 	assert.equal(first.met, null);
 	assert.match(first.detail, /authorship/);
 	assert.ok(you.every((i) => i.met === null), 'nothing a person must judge is reported as met');
+});
+
+test('resolver URLs and DOI prefixes count once even with different titles', () => {
+    const list = [{title: 'First', doi: '10.1234/ABC'}, {title: 'Second', doi: 'https://doi.org/10.1234/abc'},
+        {title: 'Third', doi: 'DOI: 10.1234/abc'}, {title: 'Fourth', doi: 'https://dx.doi.org/10.1234%2Fabc'}];
+    assert.equal(distinctArticles(list).duplicates, 3);
+});
+
+test('a late bridge joins earlier title and DOI matches regardless of record order', () => {
+    const list = [{title: 'First', doi: '10.1234/a'}, {title: 'Second', doi: '10.1234/b'},
+        {title: 'First', doi: '10.1234/b'}, {title: 'Distinct', doi: '10.1234/c'}];
+    for (const order of [list, [...list].reverse(), [list[2], list[1], list[3], list[0]]]) {
+        assert.equal(distinctArticles(order).articles.length, 2);
+        assert.equal(distinctArticles(order).duplicates, 2);
+    }
+});
+
+test('blank body placeholders and invisible text cannot qualify for the PMC count', () => {
+    const art = (blocks) => ({full_text: {sections: [{blocks}]}});
+    for (const blocks of [[], [{}], [{type: 'paragraph', content: [{text: '  \u200b '}] }], [{type: 'list', items: []}]]) {
+        assert.equal(hasFullText(art(blocks)), false);
+    }
+    assert.equal(hasFullText(art([{type: 'paragraph', content: [{text: 'Methods and results.'}]}])), true);
+});
+
+test('candidate count never certifies real peer review', () => {
+    const data = sample();
+    const art = data.articles.find(a => a.full_text);
+    const list = Array.from({length: 25}, (_, i) => ({...art, title: 'Trial ' + i, doi: '10.1234/' + i, submission_id: 'p' + i, volume: '1', file_extension: 'pdf'}));
+    const rows = readiness({...data, articles: list});
+    const check = find(rows, 'At least 25 articles independently');
+    assert.equal(check.met, null);
+    assert.match(find(rows, 'At least 25 candidate').detail, /Peer review and final publication are not verified/);
+});
+
+test('a valid checksum or plausible address never proves ISSN registration or public access', () => {
+    const data = sample();
+    const rows = readiness({...data, journal: {...data.journal, issn: '1234-5679'}},
+        {address: 'https://real-journal.org/private/'});
+    assert.equal(find(rows, 'An ISSN').met, true);
+    assert.equal(find(rows, 'ISSN registered').met, null);
+    assert.equal(find(rows, 'A public website').met, true);
+    assert.equal(find(rows, 'Website publicly accessible').met, null);
 });

@@ -161,19 +161,19 @@ describe('what the readiness list counts', () => {
 	test('only primary articles with full text, a PDF and a volume count towards 25', () => {
 		const journal = {issn: '1234-5679', about: {}};
 		const enough = readiness({journal, articles: [...make(20), ...make(10, 'Editorial')]});
-		assert.equal(find(enough, 'At least 25 peer-reviewed articles').met, false);
-		assert.match(find(enough, 'At least 25 peer-reviewed articles').detail, /20 articles count/);
+		assert.equal(find(enough, 'At least 25 candidate articles').met, false);
+		assert.match(find(enough, 'At least 25 candidate articles').detail, /20 articles count/);
 		const noPdf = readiness({journal, articles: make(25, 'Original research', {file_extension: null})});
-		assert.equal(find(noPdf, 'At least 25 peer-reviewed articles').met, false);
+		assert.equal(find(noPdf, 'At least 25 candidate articles').met, false);
 		const yes = readiness({journal, articles: [...make(25), ...make(3, 'Editorial')]});
-		assert.equal(find(yes, 'At least 25 peer-reviewed articles').met, true);
+		assert.equal(find(yes, 'At least 25 candidate articles').met, true);
 	});
 
 	test('a mistyped ISSN is not met, and the owner is told what only they can do', () => {
 		const wrong = readiness({journal: {issn: '1234-5678', about: {}}, articles: []});
-		assert.equal(find(wrong, 'An ISSN').met, false);
-		assert.match(find(wrong, 'An ISSN').detail, /not a valid ISSN/);
-		assert.equal(find(readiness({journal: {issn: '1234-5679', about: {}}, articles: []}), 'An ISSN').met, true);
+		assert.equal(find(wrong, 'An ISSN (checksum only)').met, false);
+		assert.match(find(wrong, 'An ISSN (checksum only)').detail, /not a valid ISSN/);
+		assert.equal(find(readiness({journal: {issn: '1234-5679', about: {}}, articles: []}), 'An ISSN (checksum only)').met, true);
 		const list = readiness({journal: {issn: '1234-5679', about: {}}, articles: []});
 		assert.ok(find(list, 'Technical Evaluation Checklist'));
 		assert.ok(find(list, 'Participation Agreement and banner'));

@@ -23,22 +23,22 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	const {articles: published, duplicates} = distinctArticles(articles.filter((a) => !retracted.has(a.submission_id) && publishedBy(a, now)));
 
 	const group1 = 'Before applying';
-	add(group1, 'must', issnValid(journal.issn), 'An ISSN', !journal.issn ? 'Apply to your national ISSN centre, then enter it.'
+	add(group1, 'must', issnValid(journal.issn), 'An ISSN (checksum only)', !journal.issn ? 'Apply to your national ISSN centre, then enter it.'
 		: issnValid(journal.issn) ? `${journal.issn}. Check that it appears in the ISSN Register, which cannot be done from here.`
 			: `${journal.issn} is not a valid ISSN: its last character does not fit the others. Check it against the ISSN Register.`);
 	// Only primary, peer-reviewed articles count, each in its final form
 	const primary = published.filter((a) => ['research-article', 'review-article', 'case-report', 'brief-report']
 		.includes(kindOf(a).jats) && hasFullText(a) && a.file_extension === 'pdf' && a.volume);
-	add(group1, 'must', primary.length >= 25, 'At least 25 peer-reviewed articles',
-		`${plural(primary.length, 'article')} count: research, review, case or brief reports with full text, a PDF and a volume, of ${plural(published.length, 'published article')}. PubMed Central also asks that they were peer reviewed.`);
+	add(group1, 'must', primary.length >= 25, 'At least 25 candidate articles',
+		`${plural(primary.length, 'article')} count as candidates: research, review, case or brief reports with full text, a PDF and a volume, of ${plural(published.length, 'published article')}. Peer review and final publication are not verified by this count.`);
 	const oldest = published.length ? Math.min(...published.map((a) => new Date(a.published_at).getTime())) : null;
 	const years = oldest === null ? 0 : (now.getTime() - oldest) / YEAR;
 	add(group1, 'should', years >= 2, 'About two years of publishing',
 		oldest === null ? 'Nothing published yet.' : `The first article is ${years.toFixed(1)} years old.`);
 	add(group1, 'must', null, 'Mostly in English (or Spanish)', 'Confirm this yourself.');
-	add(group1, 'must', publicAddress(address), 'A public website over HTTPS',
+	add(group1, 'must', publicAddress(address), 'A public website address over HTTPS (syntax only)',
 		!address ? 'Enter the web address under “Journal and website”.'
-			: publicAddress(address) ? `Given as ${address}.`
+			: publicAddress(address) ? `Given as ${address}. This is a syntactic check; public access has not been tested.`
 				: `${address} is not a public address: it must start https://, be a real domain name (not localhost, an IP number, or a name ending .test, .local or similar), and have no password in it.`);
 
 	const group2 = 'What the website states';
@@ -60,8 +60,8 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 
 	const group3 = 'The articles';
 	add(group3, 'must', duplicates === 0, 'No article entered twice',
-		duplicates ? `${plural(duplicates, 'record')} repeat an article’s title or DOI and are not counted. Remove them before applying.`
-			: 'No two records share a title or a DOI.');
+		duplicates ? `${plural(duplicates, 'record')} match another record by title or DOI and are not counted. Reconcile them before applying; do not delete records without checking.`
+			: 'No two records share a normalized title or DOI.');
 	const share = (title, level, test, advice) => {
 		const good = published.filter(test).length;
 		add(group3, level, published.length > 0 && good === published.length, title,
@@ -96,7 +96,9 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 
 	const group4 = 'Only you can confirm';
 	for (const [title, detail] of [
-		['Peer review happens as described', 'Reviewers will compare your articles with your stated process.'],
+		['ISSN registered with the ISSN Register', 'Verify the journal title and ISSN in the ISSN Register. A valid checksum is not evidence of registration.'],
+		['Website publicly accessible', 'Check the public journal and sample articles signed out, on a separate device. A valid HTTPS address is not evidence of accessible content.'],
+		['At least 25 articles independently peer reviewed', 'Confirm that at least 25 distinct candidate articles really underwent peer review and are final versions; this cannot be established by the automatic count. Reviewers will compare them with your stated process.'],
 		['Scientific and editorial quality', 'Two reviewers read about two years of articles.'],
 		['Figures at print resolution', 'TIFF or EPS originals, not screen images.'],
 		['A kept schedule', 'Publish when you said you would.'],
