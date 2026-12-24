@@ -161,12 +161,12 @@ describe('what the readiness list counts', () => {
 	test('only primary articles with full text, a PDF and a volume count towards 25', () => {
 		const journal = {issn: '1234-5679', about: {}};
 		const enough = readiness({journal, articles: [...make(20), ...make(10, 'Editorial')]});
-		assert.equal(find(enough, 'At least 25 peer-reviewed articles').met, false);
-		assert.match(find(enough, 'At least 25 peer-reviewed articles').detail, /20 articles count/);
+		assert.equal(find(enough, 'At least 25 candidate articles').met, false);
+		assert.match(find(enough, 'At least 25 candidate articles').detail, /20 articles count/);
 		const noPdf = readiness({journal, articles: make(25, 'Original research', {file_extension: null})});
-		assert.equal(find(noPdf, 'At least 25 peer-reviewed articles').met, false);
+		assert.equal(find(noPdf, 'At least 25 candidate articles').met, false);
 		const yes = readiness({journal, articles: [...make(25), ...make(3, 'Editorial')]});
-		assert.equal(find(yes, 'At least 25 peer-reviewed articles').met, true);
+		assert.equal(find(yes, 'At least 25 candidate articles').met, true);
 	});
 
 	test('a mistyped ISSN is not met, and the owner is told what only they can do', () => {

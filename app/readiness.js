@@ -29,8 +29,8 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	// Only primary, peer-reviewed articles count, each in its final form
 	const primary = published.filter((a) => ['research-article', 'review-article', 'case-report', 'brief-report']
 		.includes(kindOf(a).jats) && hasFullText(a) && a.file_extension === 'pdf' && a.volume);
-	add(group1, 'must', primary.length >= 25, 'At least 25 peer-reviewed articles',
-		`${plural(primary.length, 'article')} count: research, review, case or brief reports with full text, a PDF and a volume, of ${plural(published.length, 'published article')}. PubMed Central also asks that they were peer reviewed.`);
+	add(group1, 'must', primary.length >= 25, 'At least 25 candidate articles',
+		`${plural(primary.length, 'article')} count as candidates: research, review, case or brief reports with full text, a PDF and a volume, of ${plural(published.length, 'published article')}. Peer review and final publication are not verified by this count.`);
 	const oldest = published.length ? Math.min(...published.map((a) => new Date(a.published_at).getTime())) : null;
 	const years = oldest === null ? 0 : (now.getTime() - oldest) / YEAR;
 	add(group1, 'should', years >= 2, 'About two years of publishing',
@@ -60,8 +60,8 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 
 	const group3 = 'The articles';
 	add(group3, 'must', duplicates === 0, 'No article entered twice',
-		duplicates ? `${plural(duplicates, 'record')} repeat an article’s title or DOI and are not counted. Remove them before applying.`
-			: 'No two records share a title or a DOI.');
+		duplicates ? `${plural(duplicates, 'record')} match another record by title or DOI and are not counted. Reconcile them before applying; do not delete records without checking.`
+			: 'No two records share a normalized title or DOI.');
 	const share = (title, level, test, advice) => {
 		const good = published.filter(test).length;
 		add(group3, level, published.length > 0 && good === published.length, title,
@@ -96,7 +96,7 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 
 	const group4 = 'Only you can confirm';
 	for (const [title, detail] of [
-		['Peer review happens as described', 'Reviewers will compare your articles with your stated process.'],
+		['At least 25 articles independently peer reviewed', 'Confirm that at least 25 distinct candidate articles really underwent peer review and are final versions; this cannot be established by the automatic count. Reviewers will compare them with your stated process.'],
 		['Scientific and editorial quality', 'Two reviewers read about two years of articles.'],
 		['Figures at print resolution', 'TIFF or EPS originals, not screen images.'],
 		['A kept schedule', 'Publish when you said you would.'],

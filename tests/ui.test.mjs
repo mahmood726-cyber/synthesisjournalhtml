@@ -732,7 +732,7 @@ test('a manager adopts the policies, sees what PubMed Central asks, and reads th
 	await page.getByText('Your wording').waitFor();
 	await page.getByRole('link', {name: 'PMC readiness'}).click();
 	await heading('PMC readiness').waitFor();
-	assert.match(await mainText(), /At least 25 peer-reviewed articles/);
+	assert.match(await mainText(), /At least 25 candidate articles/);
 	assert.match(await mainText(), /MEDLINE[\s\S]*At least 40 primary[\s\S]*Web of Science[\s\S]*Publisher with a physical address/);
 	await shot('15-readiness');
 	await page.getByRole('link', {name: 'Decision record'}).click();
