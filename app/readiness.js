@@ -23,7 +23,7 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	const {articles: published, duplicates} = distinctArticles(articles.filter((a) => !retracted.has(a.submission_id) && publishedBy(a, now)));
 
 	const group1 = 'Before applying';
-	add(group1, 'must', issnValid(journal.issn), 'An ISSN', !journal.issn ? 'Apply to your national ISSN centre, then enter it.'
+	add(group1, 'must', issnValid(journal.issn), 'An ISSN (checksum only)', !journal.issn ? 'Apply to your national ISSN centre, then enter it.'
 		: issnValid(journal.issn) ? `${journal.issn}. Check that it appears in the ISSN Register, which cannot be done from here.`
 			: `${journal.issn} is not a valid ISSN: its last character does not fit the others. Check it against the ISSN Register.`);
 	// Only primary, peer-reviewed articles count, each in its final form
@@ -36,9 +36,9 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 	add(group1, 'should', years >= 2, 'About two years of publishing',
 		oldest === null ? 'Nothing published yet.' : `The first article is ${years.toFixed(1)} years old.`);
 	add(group1, 'must', null, 'Mostly in English (or Spanish)', 'Confirm this yourself.');
-	add(group1, 'must', publicAddress(address), 'A public website over HTTPS',
+	add(group1, 'must', publicAddress(address), 'A public website address over HTTPS (syntax only)',
 		!address ? 'Enter the web address under “Journal and website”.'
-			: publicAddress(address) ? `Given as ${address}.`
+			: publicAddress(address) ? `Given as ${address}. This is a syntactic check; public access has not been tested.`
 				: `${address} is not a public address: it must start https://, be a real domain name (not localhost, an IP number, or a name ending .test, .local or similar), and have no password in it.`);
 
 	const group2 = 'What the website states';
@@ -96,6 +96,8 @@ export function readiness({journal, articles, notices = []}, {address = '', now 
 
 	const group4 = 'Only you can confirm';
 	for (const [title, detail] of [
+		['ISSN registered with the ISSN Register', 'Verify the journal title and ISSN in the ISSN Register. A valid checksum is not evidence of registration.'],
+		['Website publicly accessible', 'Check the public journal and sample articles signed out, on a separate device. A valid HTTPS address is not evidence of accessible content.'],
 		['At least 25 articles independently peer reviewed', 'Confirm that at least 25 distinct candidate articles really underwent peer review and are final versions; this cannot be established by the automatic count. Reviewers will compare them with your stated process.'],
 		['Scientific and editorial quality', 'Two reviewers read about two years of articles.'],
 		['Figures at print resolution', 'TIFF or EPS originals, not screen images.'],

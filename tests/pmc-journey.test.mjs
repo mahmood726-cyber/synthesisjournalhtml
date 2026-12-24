@@ -171,9 +171,9 @@ describe('what the readiness list counts', () => {
 
 	test('a mistyped ISSN is not met, and the owner is told what only they can do', () => {
 		const wrong = readiness({journal: {issn: '1234-5678', about: {}}, articles: []});
-		assert.equal(find(wrong, 'An ISSN').met, false);
-		assert.match(find(wrong, 'An ISSN').detail, /not a valid ISSN/);
-		assert.equal(find(readiness({journal: {issn: '1234-5679', about: {}}, articles: []}), 'An ISSN').met, true);
+		assert.equal(find(wrong, 'An ISSN (checksum only)').met, false);
+		assert.match(find(wrong, 'An ISSN (checksum only)').detail, /not a valid ISSN/);
+		assert.equal(find(readiness({journal: {issn: '1234-5679', about: {}}, articles: []}), 'An ISSN (checksum only)').met, true);
 		const list = readiness({journal: {issn: '1234-5679', about: {}}, articles: []});
 		assert.ok(find(list, 'Technical Evaluation Checklist'));
 		assert.ok(find(list, 'Participation Agreement and banner'));

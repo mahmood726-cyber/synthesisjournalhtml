@@ -70,7 +70,7 @@ test('readiness says what is missing and claims nothing it cannot see', () => {
 	const now = new Date('2026-11-28T00:00:00Z');
 	const item = (list, title) => list.find((i) => i.title === title);
 	const empty = readiness({journal: {...journal, issn: null}, articles: []}, {now});
-	assert.equal(item(empty, 'An ISSN').met, false);
+	assert.equal(item(empty, 'An ISSN (checksum only)').met, false);
 	assert.equal(item(empty, 'At least 25 candidate articles').met, false);
 	assert.equal(item(empty, 'Abstract').met, false);
 	assert.ok(empty.filter((i) => i.level === 'you').every((i) => i.met === null));
@@ -80,7 +80,7 @@ test('readiness says what is missing and claims nothing it cannot see', () => {
 	const board = 'A | Editor | U | 0000-0002-1825-0097';
 	const ready = readiness({journal: {...journal, about: {...full, board, policies_adopted: '2026-01-01'}}, articles},
 		{address: 'https://j.journal-site.org/', now});
-	for (const title of ['An ISSN', 'At least 25 candidate articles', 'About two years of publishing',
+	for (const title of ['An ISSN (checksum only)', 'At least 25 candidate articles', 'About two years of publishing',
 		'Policies adopted by the publisher', 'Every policy complete', 'Editorial board with affiliations']) {
 		assert.equal(item(ready, title).met, true, title);
 	}

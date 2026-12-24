@@ -112,3 +112,13 @@ test('candidate count never certifies real peer review', () => {
     assert.equal(check.met, null);
     assert.match(find(rows, 'At least 25 candidate').detail, /Peer review and final publication are not verified/);
 });
+
+test('a valid checksum or plausible address never proves ISSN registration or public access', () => {
+    const data = sample();
+    const rows = readiness({...data, journal: {...data.journal, issn: '1234-5679'}},
+        {address: 'https://real-journal.org/private/'});
+    assert.equal(find(rows, 'An ISSN').met, true);
+    assert.equal(find(rows, 'ISSN registered').met, null);
+    assert.equal(find(rows, 'A public website').met, true);
+    assert.equal(find(rows, 'Website publicly accessible').met, null);
+});
