@@ -155,6 +155,16 @@ describe('hostile files', () => {
 		assert.throws(() => openZip(new Uint8Array(31 * 1024 * 1024)), /larger than 30 MB/);
 	});
 
+	test('a corrupted stored member and a disagreeing local filename cannot silently change the manuscript', async () => {
+		const good = zipOf([['word/document.xml', 'Effect -0.57', {method: 0}]]);
+		const damaged = good.slice();
+		const dataAt = 30 + 'word/document.xml'.length;
+		damaged[dataAt + 'Effect -0.'.length] = '7'.charCodeAt(0);
+		await assert.rejects(openZip(damaged).read('word/document.xml'), /checksum/);
+		const renamed = good.slice(); renamed[30] = 'x'.charCodeAt(0);
+		await assert.rejects(openZip(renamed).read('word/document.xml'), /local name/);
+	});
+
 	test('zip bombs stop early', async () => {
 		const spaces = Buffer.alloc(5 * 1024 * 1024, 32);
 		// Says it is small, unpacks large
