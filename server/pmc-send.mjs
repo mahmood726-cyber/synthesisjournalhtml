@@ -2,7 +2,7 @@
 // journal after approval. It uses the ssh program already on the computer, so no key or password is
 // stored by the journal: "pmcDelivery" in settings.json names only the host, user and key file.
 //   node server/main.mjs pmc-send <folder>        sends the newest revision of each package in the folder, one at a time
-import {readdir, stat} from 'node:fs/promises';
+import {readdir, lstat} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import path from 'node:path';
 
@@ -24,8 +24,10 @@ export function deliverySettings(settings) {
 		if (!/^[A-Za-z0-9][A-Za-z0-9._@-]*$/.test(given[field])) throw new Error(`"pmcDelivery.${field}" is not a plain name`);
 	}
 	const directory = typeof given.directory === 'string' ? given.directory.trim() : '';
-	if (/[\r\n"]/.test(directory)) throw new Error('"pmcDelivery.directory" has a character that is not allowed');
-	return {host: given.host, user: given.user, keyFile: given.keyFile, directory, port: Number(given.port) || 22};
+	if (/[\x00-\x1f\x7f"\\]/.test(directory) || directory.startsWith('-')) throw new Error('"pmcDelivery.directory" has a character that is not allowed');
+	const port = given.port === undefined || given.port === null || given.port === '' ? 22 : Number(given.port);
+	if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('\"pmcDelivery.port\" must be an integer from 1 to 65535');
+	return {host: given.host, user: given.user, keyFile: given.keyFile, directory, port};
 }
 
 // The "download all" file holds one zip per article inside it, which PMC does not accept
@@ -45,21 +47,25 @@ function newest(names) {
 
 /** Only well-named zips, in a stable order; anything else in the folder is left alone */
 export async function packagesIn(folder) {
-	const names = newest((await readdir(folder)).filter((n) => PACKAGE.test(n) && !BUNDLE.test(n)));
-	const found = [];
+	const names = (await readdir(folder)).filter((n) => PACKAGE.test(n) && !BUNDLE.test(n));
+	const files = new Map();
 	for (const name of names) {
-		const info = await stat(path.join(folder, name));
-		if (info.isFile() && info.size > 0) found.push({name, path: path.join(folder, name), size: info.size});
+		const file = path.join(folder, name);
+		// Do not follow a symbolic link out of the selected package directory.
+		const info = await lstat(file);
+		if (info.isFile() && info.size > 0) files.set(name, {name, path: file, size: info.size});
 	}
-	return found;
+	return newest([...files.keys()]).map((name) => files.get(name));
 }
 
 /** The sftp command line and the batch of commands for one package. Pure, so it can be tested. */
 export function sftpPlan(config, file) {
-	if (/[\r\n"]/.test(file.name)) throw new Error('a package name has a character that is not allowed');
+	if (!PACKAGE.test(file.name)) throw new Error('a package name has a character that is not allowed');
+	const source = path.sep === '\\' ? file.path.replaceAll('\\', '/') : file.path;
+	if (/[\x00-\x1f\x7f"\\*?\[\]]/.test(source) || source.startsWith('-')) throw new Error('a package path has a character that is not allowed');
 	const args = ['-i', config.keyFile, '-P', String(config.port), '-o', 'BatchMode=yes',
 		'-o', 'StrictHostKeyChecking=yes', '-b', '-', `${config.user}@${config.host}`];
-	const batch = `${config.directory ? `cd "${config.directory}"\n` : ''}put "${file.path.replace(/"/g, '')}" "${file.name}"\n`;
+	const batch = `${config.directory ? `cd "${config.directory}"\n` : ''}put "${source}" "${file.name}"\n`;
 	return {command: 'sftp', args, batch};
 }
 
