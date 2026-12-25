@@ -5,6 +5,10 @@ on:
       - 'app/xml/**'
       - 'app/fulltext/**'
       - 'server/pdfa.mjs'
+      - 'server/pmc-send.mjs'
+      - 'tests/publication-stress.test.mjs'
+      - 'tests/pmc-send.test.mjs'
+      - 'tests/fulltext.test.mjs'
       - 'tests/parity.test.mjs'
       - 'tests/pdfa.test.mjs'
       - 'tests/pdfa-server.test.mjs'
@@ -15,6 +19,10 @@ on:
       - 'app/xml/**'
       - 'app/fulltext/**'
       - 'server/pdfa.mjs'
+      - 'server/pmc-send.mjs'
+      - 'tests/publication-stress.test.mjs'
+      - 'tests/pmc-send.test.mjs'
+      - 'tests/fulltext.test.mjs'
       - 'tests/parity.test.mjs'
       - 'tests/pdfa.test.mjs'
       - 'tests/pdfa-server.test.mjs'
@@ -35,4 +43,5 @@ jobs:
       - run: npm ci
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ghostscript libreoffice-writer
       - run: gs --version && soffice --version
-      - run: node --test tests/parity.test.mjs tests/pdfa.test.mjs tests/pdfa-server.test.mjs tests/pmc-journey.test.mjs tests/pmc-audit-fixes.test.mjs tests/publish-gaps.test.mjs
+      - run: node --test tests/parity.test.mjs tests/pdfa.test.mjs tests/pdfa-server.test.mjs tests/pmc-journey.test.mjs tests/pmc-audit-fixes.test.mjs tests/publish-gaps.test.mjs tests/publication-stress.test.mjs tests/pmc-send.test.mjs
+      - run: node --test tests/fulltext.test.mjs tests/access.test.mjs tests/api-keys.test.mjs tests/server.test.mjs
