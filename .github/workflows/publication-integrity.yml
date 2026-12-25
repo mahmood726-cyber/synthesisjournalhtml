@@ -1,0 +1,38 @@
+name: publication-integrity
+on:
+  push:
+    paths:
+      - 'app/xml/**'
+      - 'app/fulltext/**'
+      - 'server/pdfa.mjs'
+      - 'tests/parity.test.mjs'
+      - 'tests/pdfa.test.mjs'
+      - 'tests/pdfa-server.test.mjs'
+      - 'package*.json'
+      - '.github/workflows/publication-integrity.yml'
+  pull_request:
+    paths:
+      - 'app/xml/**'
+      - 'app/fulltext/**'
+      - 'server/pdfa.mjs'
+      - 'tests/parity.test.mjs'
+      - 'tests/pdfa.test.mjs'
+      - 'tests/pdfa-server.test.mjs'
+      - 'package*.json'
+      - '.github/workflows/publication-integrity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ghostscript libreoffice-writer
+      - run: gs --version && soffice --version
+      - run: node --test tests/parity.test.mjs tests/pdfa.test.mjs tests/pdfa-server.test.mjs tests/pmc-journey.test.mjs tests/pmc-audit-fixes.test.mjs tests/publish-gaps.test.mjs
