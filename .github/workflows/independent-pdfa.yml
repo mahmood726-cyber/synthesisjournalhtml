@@ -30,9 +30,11 @@ jobs:
           test "$(gpg --with-colons --fingerprint 78B17FE7 | awk -F: '$1=="fpr" {print $10;exit}')" = "13DD102B4DD69354D12DE5A83184863278B17FE7"
           gpg --batch --verify verapdf-installer.zip.asc verapdf-installer.zip
           unzip -q verapdf-installer.zip
-          install=$(find . -name vera-install -type f -print -quit)
+          find . -maxdepth 3 -type f -print
+          install=$(find . -iname "*installer*.jar" -type f -print -quit)
           test -n "$install"
           cd "$(dirname "$install")"
+          installer="$(basename "$install")"
           cat > auto-install.xml <<END
           <AutomatedInstallation langpack="eng">
               <com.izforge.izpack.panels.htmlhello.HTMLHelloPanel id="welcome"/>
@@ -49,7 +51,7 @@ jobs:
               <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
           </AutomatedInstallation>
           END
-          bash ./vera-install ./auto-install.xml
+          java -jar "$installer" ./auto-install.xml
           echo "$RUNNER_TEMP/verapdf" >> "$GITHUB_PATH"
       - run: verapdf --version
       - run: REQUIRE_VERAPDF=1 node --test tests/pdfa-verapdf-batch.test.mjs
