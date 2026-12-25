@@ -1,0 +1,57 @@
+name: independent-pdfa
+on:
+  push:
+    paths: ['server/pdfa.mjs', 'tests/pdfa-verapdf-batch.test.mjs', '.github/workflows/independent-pdfa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ghostscript default-jre-headless
+      - name: Download and verify the official veraPDF installer
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vera-download" "$RUNNER_TEMP/vera-gnupg"
+          chmod 700 "$RUNNER_TEMP/vera-gnupg"
+          cd "$RUNNER_TEMP/vera-download"
+          curl -fsSL --retry 2 --max-time 90 -o verapdf-installer.zip https://software.verapdf.org/releases/verapdf-installer.zip
+          curl -fsSL --retry 2 --max-time 90 -o verapdf-installer.zip.asc https://software.verapdf.org/releases/verapdf-installer.zip.asc
+          curl -fsSL --retry 2 --max-time 90 -o KEY https://software.verapdf.org/keys/KEY
+          export GNUPGHOME="$RUNNER_TEMP/vera-gnupg"
+          gpg --batch --import KEY
+          test "$(gpg --with-colons --fingerprint 78B17FE7 | awk -F: '$1=="fpr" {print $10;exit}')" = "13DD102B4DD69354D12DE5A83184863278B17FE7"
+          gpg --batch --verify verapdf-installer.zip.asc verapdf-installer.zip
+          unzip -q verapdf-installer.zip
+          find . -maxdepth 3 -type f -print
+          install=$(find . -iname "*installer*.jar" -type f -print -quit)
+          test -n "$install"
+          cd "$(dirname "$install")"
+          installer="$(basename "$install")"
+          cat > auto-install.xml <<END
+          <AutomatedInstallation langpack="eng">
+              <com.izforge.izpack.panels.htmlhello.HTMLHelloPanel id="welcome"/>
+              <com.izforge.izpack.panels.target.TargetPanel id="install_dir">
+                  <installpath>$RUNNER_TEMP/verapdf</installpath>
+              </com.izforge.izpack.panels.target.TargetPanel>
+              <com.izforge.izpack.panels.packs.PacksPanel id="sdk_pack_select">
+                  <pack index="0" name="veraPDF GUI" selected="false"/>
+                  <pack index="1" name="veraPDF CLI" selected="true"/>
+                  <pack index="2" name="veraPDF Documentation" selected="false"/>
+                  <pack index="3" name="veraPDF Sample Plugins" selected="false"/>
+              </com.izforge.izpack.panels.packs.PacksPanel>
+              <com.izforge.izpack.panels.install.InstallPanel id="install"/>
+              <com.izforge.izpack.panels.finish.FinishPanel id="finish"/>
+          </AutomatedInstallation>
+          END
+          java -jar "$installer" ./auto-install.xml
+          echo "$RUNNER_TEMP/verapdf" >> "$GITHUB_PATH"
+      - run: verapdf --version
+      - run: REQUIRE_VERAPDF=1 node --test tests/pdfa-verapdf-batch.test.mjs

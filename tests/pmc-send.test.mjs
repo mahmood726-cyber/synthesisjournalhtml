@@ -2,7 +2,7 @@
 // and the command cannot be bent by what is in a setting or a file name
 import {test, describe} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp, writeFile, mkdir, rm} from 'node:fs/promises';
+import {mkdtemp, writeFile, mkdir, rm, symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {deliverySettings, packagesIn, sftpPlan, send} from '../server/pmc-send.mjs';
@@ -29,6 +29,7 @@ describe('what is sent', () => {
 			for (const name of ['b-1-1-e2.zip', 'a-1-1-e1.zip', 'notes.txt', 'bad name.zip', '-x.zip']) await writeFile(path.join(folder, name), 'zip');
 			await writeFile(path.join(folder, 'empty.zip'), '');
 			await mkdir(path.join(folder, 'nested.zip'));
+			await symlink(path.join(folder, 'a-1-1-e1.zip'), path.join(folder, 'linked.zip'));
 			assert.deepEqual((await packagesIn(folder)).map((f) => f.name), ['a-1-1-e1.zip', 'b-1-1-e2.zip']);
 		} finally {
 			await rm(folder, {recursive: true, force: true});
@@ -51,6 +52,14 @@ describe('what is sent', () => {
 		assert.equal(plan.batch, 'cd "incoming"\nput "/tmp/x/a-1-1-e1.zip" "a-1-1-e1.zip"\n');
 		assert.throws(() => sftpPlan(deliverySettings(good), {name: 'a"\n.zip', path: 'p'}), /not allowed/);
 	});
+	test('rejects a path that could alter the SFTP batch instead of silently rewriting it', () => {
+		for (const bad of ['/tmp/line\nbreak/a.zip', '/tmp/quote"here/a.zip', '/tmp/back\\slash/a.zip']) {
+			assert.throws(() => sftpPlan(deliverySettings(good), {name: 'a-1-1-e1.zip', path: bad}), /not allowed/);
+		}
+		assert.throws(() => deliverySettings({pmcDelivery: {...good.pmcDelivery, port: -1}}), /port/);
+		assert.throws(() => deliverySettings({pmcDelivery: {...good.pmcDelivery, port: 65536}}), /port/);
+	});
+
 	test('it stops at the first failure and reports only what was sent; an empty folder is an error', async () => {
 		const folder = await mkdtemp(path.join(tmpdir(), 'pmc-send-'));
 		try {

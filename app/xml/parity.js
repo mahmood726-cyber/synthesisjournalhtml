@@ -16,6 +16,11 @@ const squash = (text) => text.replace(/\s+/g, ' ').trim();
 // miss a reversed effect direction or swapped treatment/control values.
 const NUMBER = /[+−-]?(?:\d+(?:[.,]\d+)*|\.\d+)/g;
 const numberSequence = (text) => [...text.matchAll(NUMBER)].map((m) => m[0].replace('−', '-'));
+// Compare ordered words and meaningful scientific operators too; a changed
+// negation, inequality or arm name must not pass simply because digits match.
+// Ordinary punctuation is omitted because labels/citations use different stops.
+const scientificTokens = (text) => text.normalize('NFC').match(/[\p{L}\p{M}]+|[+−-]?(?:\d+(?:[.,]\d+)*|\.\d+)|[<>≤≥=≠±%×÷]/gu)?.map((v) => v.replace('−', '-')) ?? [];
+
 
 // A displayed citation can contain other spans for ranges. Skip the entire
 // outer citation, not just up to its first closing span.
@@ -130,6 +135,7 @@ export function parityProblems({xml, html, article = null, readXml}) {
 	const pageText = unescapeHtml(withoutCitations(page).replace(/<p class="[^"]*missing"[\s\S]*?<\/p>/g, ' ')
 		.replace(/<img\b[^>]*>/g, ' ').replace(TAGS, ' '));
 	compareNumbers(jatsText, pageText, ['JATS file', 'web page'], 'the text', say);
+	if (scientificTokens(jatsText).join('|') !== scientificTokens(pageText).join('|')) say('The words or operators in the text differ between the JATS file and the web page.');
 
 	// The record: the abstract's numbers and the ORCID iDs
 	if (article) {
@@ -137,6 +143,7 @@ export function parityProblems({xml, html, article = null, readXml}) {
 		const abstract = every(root, 'abstract').find((a) => !a.attributes['abstract-type']);
 		if (abstract && article.abstract) {
 			compareNumbers(wordsOf(abstract), String(article.abstract), ['JATS abstract', 'recorded abstract'], 'the abstract', say);
+			if (scientificTokens(wordsOf(abstract)).join('|') !== scientificTokens(String(article.abstract)).join('|')) say('The words or operators in the abstract differ from the recorded abstract.');
 		}
 		const points = every(root, 'abstract').filter((a) => a.attributes['abstract-type'] === 'key-points')
 			.flatMap((a) => every(a, 'list-item')).map((item) => squash(wordsOf(item)));

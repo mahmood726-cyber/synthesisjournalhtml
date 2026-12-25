@@ -19,6 +19,9 @@ const decode = (text) => text.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-z]+);|&/g, (whol
 	return ENTITIES[name];
 });
 
+// The journal model has shallow sections, lists and MathML. Bound nesting
+// before recursive inspection so oversized outside XML cannot crash the checker.
+const MAX_XML_DEPTH = 128;
 const TOKEN = new RegExp([
 	/<!--[\s\S]*?-->/, /<\?[\s\S]*?\?>/, /<!\[CDATA\[([\s\S]*?)\]\]>/, /<!DOCTYPE([^<>[]*)>/,
 	/<\/([A-Za-z_][\w.:-]*)\s*>/,
@@ -43,6 +46,7 @@ export function readXml(xml) {
 			if (open.length < 2 || parent.name !== closing) throw new Error(`</${closing}> closes nothing open`);
 			open.pop();
 		} else if (name) {
+			if (open.length > MAX_XML_DEPTH) throw new RangeError(`the local checker supports at most ${MAX_XML_DEPTH} nested XML elements`);
 			const node = {name, attributes: {}, children: []};
 			for (const [, key, double, single] of attributes.matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
 				if (Object.hasOwn(node.attributes, key)) throw new Error(`<${name}> repeats ${key}`);
@@ -130,7 +134,7 @@ export function pmcCheck(xml, facts = {}) {
 	try {
 		parsed = readXml(String(xml));
 	} catch (error) {
-		return [{level: 'must', message: `The file is not well-formed XML: ${error.message}.`}];
+		return [{level: 'must', message: error instanceof RangeError ? `The local XML checker could not inspect the file: ${error.message}.` : `The file is not well-formed XML: ${error.message}.`}];
 	}
 	const {root, doctype} = parsed;
 	if (root.name !== 'article') return [{level: 'must', message: 'The file is not a JATS article.'}];

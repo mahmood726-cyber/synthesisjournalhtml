@@ -53,6 +53,15 @@ describe('parity of the web page and the JATS file', () => {
 		assert.ok(check({...made, article: {...made.article, abstract: made.article.abstract.replace('0.41 to 0.79', '0.79 to 0.41')}}).some((m) => /abstract/.test(m)));
 	});
 
+	test('detects lost negation and reversed inequality even when all numbers match', async () => {
+		const made = await setup();
+		const source = made.xml.replace('ratio was 0.57', 'ratio was not 0.57');
+		assert.ok(check({...made, xml: source}).some((m) => /words or operators/.test(m)));
+		const html = made.html.replace('ratio was 0.57', 'ratio was &gt;0.57');
+		const xml = made.xml.replace('ratio was 0.57', 'ratio was &lt;0.57');
+		assert.ok(check({...made, xml, html}).some((m) => /words or operators/.test(m)));
+	});
+
 	test('a lost table row, a lost cell, a lost figure or a lost formula is found', async () => {
 		const made = await setup();
 		const rows = [...made.xml.matchAll(/<tr>[\s\S]*?<\/tr>/g)];
