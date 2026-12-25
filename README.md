@@ -14,7 +14,10 @@ Try it with invented people and papers.**
   messages between authors and editors, your own review questions and e-mail
   wording, automatic reminders.
 - Author proofs after acceptance, approved or corrected before publication; the
-  full text also as EPUB.
+  full text also as HTML, JATS 1.3 XML and EPUB, with a printable PDF layout.
+- PMC-ready-format packages, local NLM Style Checker/DTD checks, and optional
+  server-side PDF/A-2b conversion (Ghostscript; LibreOffice for Word files;
+  veraPDF for independent validation). These are technical aids, not PMC approval.
 - Statements asked at submission (ethics, data, AI use, trial registration,
   funders, CRediT roles), notes for the editor only, reviewer suggestions with
   reasons, manuscript numbers, decision letters and a desk check.

@@ -46,7 +46,7 @@ const PROBLEM = /\bError\b|repair|Couldn't|could not|damaged|corrupt|xref|trunca
 
 /** The number of pages, counted by Ghostscript itself; null when it cannot be told */
 async function pageCount(file, run) {
-	const done = await run('gs', ['-q', '-dNODISPLAY', '-dNOSAFER', '-dBATCH', '-dNOPAUSE', '-c',
+	const done = await run('gs', ['-q', '-dNODISPLAY', '-dSAFER', `--permit-file-read=${file}`, '-dBATCH', '-dNOPAUSE', '-c',
 		`(${file.replace(/[()\\]/g, '')}) (r) file runpdfbegin pdfpagecount = quit`]);
 	const n = Number(String(done.stdout).trim().split(/\s+/).pop());
 	return done.code === 0 && Number.isInteger(n) && n > 0 ? n : null;
@@ -129,7 +129,10 @@ export async function toPdfA(bytes, name, {run = runProgram, title = 'Article'} 
 		const definition = path.join(dir, 'PDFA_def.ps');
 		await writeFile(definition, definitionFile(profile, title));
 		const target = path.join(dir, 'out.pdf');
-		const done = await run('gs', ['-dPDFA=2', '-dBATCH', '-dNOPAUSE', '-dQUIET', '-dNOSAFER', '-sColorConversionStrategy=RGB',
+		const done = await run('gs', ['-dPDFA=2', '-dBATCH', '-dNOPAUSE', '-dQUIET', '-dSAFER', `--permit-file-read=${profile}`, '-sColorConversionStrategy=RGB',
+			// Ghostscript 10.03+ can compress the OutputIntent dictionary into object
+			// streams; our deliberately simple byte-level fallback cannot inspect those.
+			'-dWriteObjStms=false',
 			'-sProcessColorModel=DeviceRGB', '-dPDFACompatibilityPolicy=1', '-dEmbedAllFonts=true', '-dSubsetFonts=true',
 			'-dPDFSTOPONERROR', '-sDEVICE=pdfwrite', `-sOutputFile=${target}`, definition, source]);
 		const result = await readFile(target).catch(() => null);
@@ -146,7 +149,7 @@ export async function toPdfA(bytes, name, {run = runProgram, title = 'Article'} 
 		}
 
 		const facts = pdfaFacts(result);
-		if (!facts.isPdf || facts.part !== 2 || !facts.outputIntent) throw new Error('the converted file does not declare PDF/A, so it was not used');
+		if (!facts.isPdf || facts.part !== 2 || facts.conformance !== 'B' || !facts.outputIntent) throw new Error('the converted file does not declare PDF/A, so it was not used');
 		const validated = await validate(target, {run, program: tools.verapdf});
 		if (validated && !validated.valid) throw new Error(`the converted file fails PDF/A validation: ${validated.summary.slice(0, 300)}`);
 		if (!validated) notes.push('veraPDF is not installed, so the file was not fully validated; it says it is PDF/A-2b and carries the colour profile.');

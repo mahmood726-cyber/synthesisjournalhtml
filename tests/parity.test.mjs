@@ -46,6 +46,13 @@ describe('parity of the web page and the JATS file', () => {
 		assert.ok(second.some((m) => /numbers in the text differ/.test(m)), second.join('\n'));
 	});
 
+	test('detects a reversed sign and swapped confidence limits even when unsigned digits match', async () => {
+		const made = await setup();
+		assert.ok(check({...made, xml: made.xml.replace('ratio was 0.57', 'ratio was −0.57')}).some((m) => /numbers in the text differ/.test(m)));
+		assert.ok(check({...made, xml: made.xml.replace('0.41 to 0.79) with', '0.79 to 0.41) with')}).some((m) => /numbers in the text differ/.test(m)));
+		assert.ok(check({...made, article: {...made.article, abstract: made.article.abstract.replace('0.41 to 0.79', '0.79 to 0.41')}}).some((m) => /abstract/.test(m)));
+	});
+
 	test('a lost table row, a lost cell, a lost figure or a lost formula is found', async () => {
 		const made = await setup();
 		const rows = [...made.xml.matchAll(/<tr>[\s\S]*?<\/tr>/g)];
@@ -71,6 +78,14 @@ describe('parity of the web page and the JATS file', () => {
 		const made = await setup();
 		const cited = made.html.replace(/(<span class="[^"]*cite"[^>]*>)[\s\S]*?(<\/span>)/, '$1[7–9]$2');
 		assert.deepEqual(check({...made, html: cited}), []);
+	});
+
+	test('nested range spans do not leak citation numbers into the article parity comparison', async () => {
+		const made = await setup();
+		const html = made.html.replace(/<span class="[^"]*cite"[^>]*>[\s\S]*?<\/span>/,
+			'<span class="ft-cite">[<span class="ft-range"><a href="#ft-r1">1</a>–<a href="#ft-r3">3</a></span>,<a href="#ft-r5">5</a>]</span>');
+		assert.notEqual(html, made.html);
+		assert.deepEqual(check({...made, html}), []);
 	});
 
 	test('numbers in a picture’s description are not compared: the description is not the page’s text', async () => {

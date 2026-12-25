@@ -12,7 +12,30 @@ const unescapeHtml = (text) => text.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-z]+);/g, (
 	return Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : whole;
 });
 const squash = (text) => text.replace(/\s+/g, ' ').trim();
-const NUMBER = /\d+(?:[.,]\d+)*/g;
+// Preserve signs, leading decimals and order. An unsigned bag of digits can
+// miss a reversed effect direction or swapped treatment/control values.
+const NUMBER = /[+−-]?(?:\d+(?:[.,]\d+)*|\.\d+)/g;
+const numberSequence = (text) => [...text.matchAll(NUMBER)].map((m) => m[0].replace('−', '-'));
+
+// A displayed citation can contain other spans for ranges. Skip the entire
+// outer citation, not just up to its first closing span.
+function withoutCitations(html) {
+	let depth = 0, start = 0, kept = 0, result = '';
+	for (const tag of html.matchAll(/<\/?span\b[^>]*>/gi)) {
+		const closing = tag[0].startsWith('</');
+		if (depth) {
+			depth += closing ? -1 : 1;
+			if (!depth) {
+				result += html.slice(kept, start) + ' ';
+				kept = tag.index + tag[0].length;
+			}
+		} else if (!closing && /\bclass="[^"\s]*cite"/i.test(tag[0])) {
+			start = tag.index;
+			depth = 1;
+		}
+	}
+	return result + html.slice(kept);
+}
 
 const elements = (node) => (node?.children ?? []).filter((c) => typeof c !== 'string');
 const every = (node, name, found = []) => {
@@ -30,12 +53,13 @@ const wordsOf = (node, skip = () => false) => {
 };
 const numbersOf = (text) => {
 	const counts = new Map();
-	for (const found of text.matchAll(NUMBER)) counts.set(found[0], (counts.get(found[0]) ?? 0) + 1);
+	for (const number of numberSequence(text)) counts.set(number, (counts.get(number) ?? 0) + 1);
 	return counts;
 };
 
 /** Where two counts of numbers differ, as sentences */
-function compareNumbers(one, other, names, where, say) {
+function compareNumbers(oneText, otherText, names, where, say) {
+	const one = numbersOf(oneText), other = numbersOf(otherText);
 	const differ = [];
 	for (const key of new Set([...one.keys(), ...other.keys()])) {
 		const a = one.get(key) ?? 0;
@@ -43,6 +67,9 @@ function compareNumbers(one, other, names, where, say) {
 		if (a !== b) differ.push(`${key} (${a} in ${names[0]}, ${b} in ${names[1]})`);
 	}
 	if (differ.length) say(`The numbers in ${where} differ between the ${names[0]} and the ${names[1]}: ${differ.slice(0, 5).join('; ')}${differ.length > 5 ? '; and more' : ''}.`);
+	else if (numberSequence(oneText).join('|') !== numberSequence(otherText).join('|')) {
+		say(`The numbers in ${where} differ in order between the ${names[0]} and the ${names[1]}.`);
+	}
 }
 
 /**
@@ -100,16 +127,16 @@ export function parityProblems({xml, html, article = null, readXml}) {
 	const jatsText = wordsOf(body, (n) => n.name === 'alt-text' || n.name === 'graphic' || (n.name === 'xref' && n.attributes['ref-type'] === 'bibr'));
 	// A picture's description is left out of the file's text (<alt-text>), so it is left out of the page's too: an <img alt>, or the
 	// "picture is not available" paragraph that repeats the description where no picture address is given
-	const pageText = unescapeHtml(page.replace(/<span class="[^"]*cite"[\s\S]*?<\/span>/g, ' ').replace(/<p class="[^"]*missing"[\s\S]*?<\/p>/g, ' ')
+	const pageText = unescapeHtml(withoutCitations(page).replace(/<p class="[^"]*missing"[\s\S]*?<\/p>/g, ' ')
 		.replace(/<img\b[^>]*>/g, ' ').replace(TAGS, ' '));
-	compareNumbers(numbersOf(jatsText), numbersOf(pageText), ['JATS file', 'web page'], 'the text', say);
+	compareNumbers(jatsText, pageText, ['JATS file', 'web page'], 'the text', say);
 
 	// The record: the abstract's numbers and the ORCID iDs
 	if (article) {
 		// The abstract proper: the key points are an abstract of their own
 		const abstract = every(root, 'abstract').find((a) => !a.attributes['abstract-type']);
 		if (abstract && article.abstract) {
-			compareNumbers(numbersOf(wordsOf(abstract)), numbersOf(String(article.abstract)), ['JATS abstract', 'recorded abstract'], 'the abstract', say);
+			compareNumbers(wordsOf(abstract), String(article.abstract), ['JATS abstract', 'recorded abstract'], 'the abstract', say);
 		}
 		const points = every(root, 'abstract').filter((a) => a.attributes['abstract-type'] === 'key-points')
 			.flatMap((a) => every(a, 'list-item')).map((item) => squash(wordsOf(item)));

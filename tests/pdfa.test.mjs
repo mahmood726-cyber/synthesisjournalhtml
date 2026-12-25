@@ -100,7 +100,18 @@ describe('real conversion', {skip: tools.ghostscript ? false : 'Ghostscript is n
 	test('an ordinary PDF becomes one that declares PDF/A-2B with an output intent and keeps its words', async () => {
 		const original = await realPdf('Findable words in the article');
 		assert.equal(pdfaFacts(original).part, null);
-		const made = await toPdfA(original, 'a.pdf', {title: 'Test article'});
+		const calls = [];
+		const made = await toPdfA(original, 'a.pdf', {title: 'Test article', run: async (program, args) => {
+			if (program === 'gs' && (args.includes('-dPDFA=2') || args.includes('-dNODISPLAY'))) calls.push(args);
+			return runProgram(program, args);
+		}});
+		assert.equal(calls.length, 3, 'conversion and both page counts');
+		for (const args of calls) {
+			assert.ok(args.includes('-dSAFER'));
+			assert.ok(!args.includes('-dNOSAFER'));
+			assert.ok(args.some((arg) => arg.startsWith('--permit-file-read=')));
+		}
+		assert.ok(calls[0].includes('-dWriteObjStms=false'), 'keep output-intent dictionary inspectable on Ghostscript 10.03+');
 		assert.equal(made.facts.part, 2);
 		assert.equal(made.facts.conformance, 'B');
 		assert.equal(made.facts.outputIntent, true);
